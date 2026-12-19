@@ -22,6 +22,7 @@ function copyMinimalUiFixtureRepo(tmpRoot) {
     path.join('flutter_app', 'lib', 'ui', 'screens', 'finance_view.dart'),
     path.join('flutter_app', 'lib', 'ui', 'screens', 'finance', 'finance_accounts_tab.dart'),
     path.join('flutter_app', 'lib', 'ui', 'screens', 'finance', 'finance_composer_sheet.dart'),
+    path.join('flutter_app', 'lib', 'ui', 'screens', 'finance', 'finance_more_tab.dart'),
     path.join('flutter_app', 'lib', 'ui', 'screens', 'finance', 'finance_overview_tab.dart'),
     path.join('flutter_app', 'lib', 'ui', 'screens', 'finance', 'finance_plan_tab.dart'),
     path.join('flutter_app', 'lib', 'ui', 'screens', 'finance', 'finance_reports_tab.dart'),
@@ -41,12 +42,12 @@ function copyMinimalUiFixtureRepo(tmpRoot) {
 }
 
 describe('PERMANENT FLUTTER UI CONSISTENCY & DESIGN SYSTEM GOVERNANCE', () => {
-  it('1. Live repository passes checkUiConsistency with zero raw Color(0x...), bounded allowlist, Stage 4.1–4.7 iosMigrated, and complete Flutter primitives', () => {
+  it('1. Live repository passes checkUiConsistency with zero raw Color(0x...), bounded allowlist, Stage 4.1–4.8 iosMigrated, and complete Flutter primitives', () => {
     const result = checkUiConsistency({ rootDir: REPO_ROOT, silent: true });
     assert.strictEqual(result.passed, true);
     assert.ok(result.checkedFlutterFiles >= 20, 'Expected Flutter UI files to be scanned');
     assert.strictEqual(result.flutterAllowlistCount, 2);
-    assert.strictEqual(result.iosMigratedCount, 16);
+    assert.strictEqual(result.iosMigratedCount, 17);
   });
 
   it('2. Enforces canonical Dart design token parity against design_tokens.json (fails closed on token drift)', () => {

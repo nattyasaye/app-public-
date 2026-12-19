@@ -12,8 +12,10 @@ import 'finance_composer_sheet.dart';
 import 'finance_formatters.dart';
 import 'finance_sms_drafts_sheet.dart';
 
-/// Stage 4.2 Finance Overview Tab adopting ADR-021 grouped surfaces,
-/// hairline borders, Stage 3 Finance components, and tabular numeric hierarchy.
+/// Stage 4.2 + Visual Refinement V3.1 Finance Overview Tab adopting the
+/// Quiet Ledger — Calm Emerald & Warm Paper direction with V2 Finance-scoped
+/// grouped surfaces, consolidated alert disclosure, tonal Quick Actions, and
+/// tabular numeric hierarchy.
 class FinanceOverviewTab extends StatefulWidget {
   final FinanceController controller;
   final VoidCallback? onOpenTransactions;
@@ -38,8 +40,37 @@ class FinanceOverviewTab extends StatefulWidget {
     this.onOpenPeopleBalances,
   });
 
+  static ValueKey<String> quickActionKey(String id) =>
+      ValueKey<String>('finance_overview_quick_action_$id');
+
+  static const ValueKey<String> moreAlertsButtonKey =
+      ValueKey<String>('finance_overview_more_alerts_btn');
+
+  static const ValueKey<String> horizonButtonKey =
+      ValueKey<String>('finance_overview_horizon_btn');
+
   @override
   State<FinanceOverviewTab> createState() => _FinanceOverviewTabState();
+}
+
+class _OverviewAlertItem {
+  final String id;
+  final DaywellStatusTone tone;
+  final String title;
+  final String message;
+  final String? actionLabel;
+  final VoidCallback? onActionPressed;
+  final VoidCallback? onDismiss;
+
+  const _OverviewAlertItem({
+    required this.id,
+    required this.tone,
+    required this.title,
+    required this.message,
+    this.actionLabel,
+    this.onActionPressed,
+    this.onDismiss,
+  });
 }
 
 class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
@@ -59,6 +90,123 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
         );
       },
     );
+  }
+
+  List<_OverviewAlertItem> _buildAlerts(
+    BuildContext context, {
+    required FinanceModuleState state,
+    required List<AccountReconciliationSummary> discrepancies,
+    required String horizonLabel,
+  }) {
+    final breakdown = state.availableToSpendBreakdown;
+    final alerts = <_OverviewAlertItem>[];
+
+    // Ordered by urgency so genuine exceptions always surface first, followed
+    // by actionable review notices and dismissible informational records.
+    if (state.isShortfall) {
+      alerts.add(
+        _OverviewAlertItem(
+          id: 'shortfall',
+          tone: DaywellStatusTone.error,
+          title: 'Upcoming Obligations Exceed Cash',
+          message: 'Shortfall of '
+              '${FinanceUiFormatters.formatEtbCents(
+            -breakdown.availableToSpendCents,
+          )} '
+              'through $horizonLabel.',
+          actionLabel: widget.onOpenPlan != null ? 'Review Planning' : null,
+          onActionPressed: widget.onOpenPlan,
+        ),
+      );
+    }
+
+    if (state.migrationReport != null && state.migrationReport!.hasErrors) {
+      alerts.add(
+        _OverviewAlertItem(
+          id: 'migration_error',
+          tone: DaywellStatusTone.error,
+          title: 'Ledger Migration Notices',
+          message: state.migrationReport!.summary,
+          actionLabel: widget.onOpenReports != null ? 'View Audit' : null,
+          onActionPressed: widget.onOpenReports,
+        ),
+      );
+    }
+
+    if (discrepancies.isNotEmpty) {
+      alerts.add(
+        _OverviewAlertItem(
+          id: 'sms_discrepancy',
+          tone: DaywellStatusTone.warning,
+          title: '${discrepancies.length} account balance(s) differ from '
+              'latest SMS',
+          message: 'Compare SMS and recorded balances in Accounts.',
+          actionLabel: widget.onOpenAccounts != null ? 'Check Accounts' : null,
+          onActionPressed: widget.onOpenAccounts,
+        ),
+      );
+    }
+
+    if (state.unverifiedLegacyPaidCount > 0) {
+      alerts.add(
+        _OverviewAlertItem(
+          id: 'legacy_paid_unverified',
+          tone: DaywellStatusTone.warning,
+          title: 'Legacy Paid Commitments Need Verification',
+          message: '${state.unverifiedLegacyPaidCount} migrated item(s) await '
+              'payment confirmation.',
+          actionLabel: widget.onOpenPlan != null ? 'Verify in Plan' : null,
+          onActionPressed: widget.onOpenPlan,
+        ),
+      );
+    }
+
+    if (state.migrationReport != null &&
+        !state.migrationReport!.hasErrors &&
+        state.migrationReport!.hasWarnings) {
+      alerts.add(
+        _OverviewAlertItem(
+          id: 'migration_warning',
+          tone: DaywellStatusTone.warning,
+          title: 'Ledger Migration Notices',
+          message: state.migrationReport!.summary,
+          actionLabel: widget.onOpenReports != null ? 'View Audit' : null,
+          onActionPressed: widget.onOpenReports,
+        ),
+      );
+    }
+
+    if (state.pendingSmsDraftCount > 0) {
+      alerts.add(
+        _OverviewAlertItem(
+          id: 'sms_drafts',
+          tone: DaywellStatusTone.info,
+          title: '${state.pendingSmsDraftCount} SMS draft(s) ready to review',
+          message: 'Pending drafts do not affect balances until approved.',
+          actionLabel: 'Review Drafts',
+          onActionPressed: widget.onOpenSmsDrafts ??
+              () => FinanceSmsDraftsSheet.show(
+                    context,
+                    controller: widget.controller,
+                  ),
+        ),
+      );
+    }
+
+    if (state.hasLegacyNonEtbRecords && !state.legacyNonEtbNoticeDismissed) {
+      alerts.add(
+        _OverviewAlertItem(
+          id: 'legacy_non_etb',
+          tone: DaywellStatusTone.info,
+          title: 'Historical Non-ETB Records Preserved',
+          message: 'Kept read-only in Legacy Archive and excluded from ETB '
+              'totals.',
+          onDismiss: widget.controller.dismissLegacyNonEtbNotice,
+        ),
+      );
+    }
+
+    return alerts;
   }
 
   Widget _buildContent(BuildContext context) {
@@ -110,6 +258,15 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
       state.effectivePlanningPeriodEnd,
     );
 
+    final alerts = _buildAlerts(
+      context,
+      state: state,
+      discrepancies: discrepancies,
+      horizonLabel: horizonLabel,
+    );
+
+    final Color softSeparator = semantic.separator.withValues(alpha: 0.65);
+
     return ColoredBox(
       color: semantic.groupedBackground,
       child: ListView(
@@ -120,22 +277,24 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
           metrics.spacingXl,
         ),
         children: [
-          // 1. Available to Spend Hero Card
-          DaywellCard(
-            color: semantic.groupedSecondaryBackground,
+          // 1. Available to Spend Hero Surface (borderless unless in shortfall)
+          DaywellCard.finance(
+            bordered: state.isShortfall,
             borderColor: state.isShortfall
-                ? semantic.error.withValues(alpha: isDark ? 0.45 : 0.35)
-                : semantic.separator,
-            borderWidth: hairline,
-            borderRadius: metrics.groupedSectionRadius,
-            elevation: metrics.elevationNone,
-            padding: EdgeInsets.all(metrics.spacingMd),
+                ? semantic.error.withValues(alpha: isDark ? 0.50 : 0.35)
+                : null,
+            padding: EdgeInsets.fromLTRB(
+              metrics.spacingMd,
+              metrics.spacingMd,
+              metrics.spacingMd,
+              metrics.spacingCompact,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Wrap(
                   spacing: metrics.spacingSm,
-                  runSpacing: metrics.spacingXs,
+                  runSpacing: metrics.spacingXxs,
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
@@ -147,9 +306,9 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                             header: true,
                             child: Text(
                               'Available to Spend',
-                              style: DaywellTypography.subhead(
+                              style: DaywellTypography.footnote(
                                 color: semantic.labelSecondary,
-                              ).copyWith(fontWeight: FontWeight.w600),
+                              ).copyWith(fontWeight: FontWeight.w500),
                             ),
                           ),
                         ),
@@ -171,7 +330,6 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                       ),
                   ],
                 ),
-                SizedBox(height: metrics.spacingXs),
                 FinanceAmountText(
                   text: FinanceUiFormatters.formatEtbCents(
                     breakdown.availableToSpendCents,
@@ -180,7 +338,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                   maxLines: 2,
                   color: breakdown.availableToSpendCents < 0
                       ? semantic.error
-                      : semantic.tint,
+                      : semantic.labelPrimary,
                 ),
                 if (breakdown.prepaidCardCreditCents > 0) ...[
                   SizedBox(height: metrics.spacingXs),
@@ -193,211 +351,95 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                     valueTone: FinanceAmountTone.income,
                   ),
                 ],
-                SizedBox(height: metrics.spacingCompact),
-                Wrap(
-                  spacing: metrics.spacingXs,
-                  runSpacing: metrics.spacingXs,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    DaywellButton.finance(
-                      label: 'Through $horizonLabel',
-                      leadingIcon: DaywellIcons.scheduleEvent,
-                      variant: DaywellFinanceButtonVariant.gray,
-                      size: DaywellFinanceButtonSize.small,
-                      tooltip: 'Change planning horizon',
-                      onPressed: () => _pickHorizonDate(context, state),
-                    ),
-                    DaywellButton.finance(
-                      label: 'Breakdown',
-                      leadingIcon: DaywellIcons.analytics,
-                      variant: DaywellFinanceButtonVariant.tinted,
-                      size: DaywellFinanceButtonSize.small,
-                      onPressed: () => _showBreakdownSheet(context, state),
-                    ),
-                    if (state.planningPeriodEnd != null)
-                      DaywellButton.finance(
-                        label: 'Reset Month',
-                        variant: DaywellFinanceButtonVariant.plain,
-                        size: DaywellFinanceButtonSize.small,
-                        onPressed: () =>
-                            widget.controller.setPlanningPeriodEnd(null),
-                      ),
-                  ],
+                SizedBox(height: metrics.spacingXxs),
+                _buildHeroMetaRow(
+                  context,
+                  state: state,
+                  horizonLabel: horizonLabel,
                 ),
-                SizedBox(height: metrics.spacingCompact),
+                SizedBox(height: metrics.spacingXs),
                 Divider(
                   height: hairline,
                   thickness: hairline,
-                  color: semantic.separator,
+                  color: softSeparator,
                 ),
                 SizedBox(height: metrics.spacingCompact),
-                Wrap(
-                  spacing: metrics.spacingLg,
-                  runSpacing: metrics.spacingSm,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    FinanceStatCell(
-                      label: 'Net Worth',
-                      value: FinanceUiFormatters.formatEtbCents(
-                        state.netFinancialPositionCents,
-                      ),
-                    ),
-                    FinanceStatCell(
-                      label: 'Vault Savings',
-                      value: FinanceUiFormatters.formatEtbCents(
-                        breakdown.vaultSavingsCents,
-                      ),
-                    ),
-                    if (widget.onOpenPeopleBalances != null)
-                      _buildOwedToYouLink(
-                        context,
-                        receivablesCents: breakdown.receivablesCents,
-                      )
-                    else
-                      FinanceStatCell(
-                        label: 'Owed to You',
-                        value: FinanceUiFormatters.formatEtbCents(
-                          breakdown.receivablesCents,
-                        ),
-                      ),
-                  ],
+                _buildHeroStatsStrip(
+                  context,
+                  state: state,
+                  breakdown: breakdown,
                 ),
               ],
             ),
           ),
 
-          // 2. Concise Status Alerts (only when actionable)
-          if (state.isShortfall) ...[
+          // 2. Consolidated Status Strip (+ disclosure sheet for extra notices)
+          if (alerts.isNotEmpty) ...[
             SizedBox(height: metrics.spacingCompact),
-            DaywellStatusBanner.finance(
-              tone: DaywellStatusTone.error,
-              title: 'Upcoming Obligations Exceed Cash',
-              message: 'Shortfall of '
-                  '${FinanceUiFormatters.formatEtbCents(
-                -breakdown.availableToSpendCents,
-              )} '
-                  'through $horizonLabel.',
-              actionLabel: widget.onOpenPlan != null ? 'Review Planning' : null,
-              onActionPressed: widget.onOpenPlan,
+            DaywellStatusBanner.financeCompact(
+              tone: alerts.first.tone,
+              title: alerts.first.title,
+              message: alerts.first.message,
+              actionLabel: alerts.first.actionLabel,
+              onActionPressed: alerts.first.onActionPressed,
+              onDismiss: alerts.first.onDismiss,
             ),
-          ],
-          if (state.pendingSmsDraftCount > 0) ...[
-            SizedBox(height: metrics.spacingCompact),
-            DaywellStatusBanner.finance(
-              tone: DaywellStatusTone.info,
-              title:
-                  '${state.pendingSmsDraftCount} SMS draft(s) ready to review',
-              message: 'Pending drafts do not affect balances until approved.',
-              actionLabel: 'Review Drafts',
-              onActionPressed: widget.onOpenSmsDrafts ??
-                  () => FinanceSmsDraftsSheet.show(
-                        context,
-                        controller: widget.controller,
-                      ),
-            ),
-          ],
-          if (discrepancies.isNotEmpty) ...[
-            SizedBox(height: metrics.spacingCompact),
-            DaywellStatusBanner.finance(
-              tone: DaywellStatusTone.warning,
-              title: '${discrepancies.length} account balance(s) differ from '
-                  'latest SMS',
-              message: 'Compare SMS and recorded balances in Accounts.',
-              actionLabel:
-                  widget.onOpenAccounts != null ? 'Check Accounts' : null,
-              onActionPressed: widget.onOpenAccounts,
-            ),
-          ],
-          if (state.hasLegacyNonEtbRecords &&
-              !state.legacyNonEtbNoticeDismissed) ...[
-            SizedBox(height: metrics.spacingCompact),
-            DaywellStatusBanner.finance(
-              tone: DaywellStatusTone.info,
-              title: 'Historical Non-ETB Records Preserved',
-              message: 'Kept read-only in Legacy Archive and excluded from ETB '
-                  'totals.',
-              onDismiss: widget.controller.dismissLegacyNonEtbNotice,
-            ),
-          ],
-          if (state.unverifiedLegacyPaidCount > 0) ...[
-            SizedBox(height: metrics.spacingCompact),
-            DaywellStatusBanner.finance(
-              tone: DaywellStatusTone.warning,
-              title: 'Legacy Paid Commitments Need Verification',
-              message:
-                  '${state.unverifiedLegacyPaidCount} migrated item(s) await '
-                  'payment confirmation.',
-              actionLabel: widget.onOpenPlan != null ? 'Verify in Plan' : null,
-              onActionPressed: widget.onOpenPlan,
-            ),
-          ],
-          if (state.migrationReport != null &&
-              (state.migrationReport!.hasErrors ||
-                  state.migrationReport!.hasWarnings)) ...[
-            SizedBox(height: metrics.spacingCompact),
-            DaywellStatusBanner.finance(
-              tone: state.migrationReport!.hasErrors
-                  ? DaywellStatusTone.error
-                  : DaywellStatusTone.warning,
-              title: 'Ledger Migration Notices',
-              message: state.migrationReport!.summary,
-              actionLabel: widget.onOpenReports != null ? 'View Audit' : null,
-              onActionPressed: widget.onOpenReports,
-            ),
+            if (alerts.length > 1) ...[
+              SizedBox(height: metrics.spacingXxs),
+              _buildMoreAlertsLink(context, alerts.sublist(1)),
+            ],
           ],
           SizedBox(height: metrics.spacingLg),
 
-          // 3. Focused Quick Actions
+          // 3. Restrained Tonal Quick Actions (single selective emerald primary)
           const FinanceSectionBar(title: 'Quick Actions'),
           SizedBox(height: metrics.spacingSm),
-          Wrap(
-            spacing: metrics.spacingSm,
-            runSpacing: metrics.spacingSm,
-            children: [
-              DaywellButton.finance(
+          _buildQuickActionsRow(
+            context,
+            actions: [
+              _QuickActionSpec(
+                id: 'expense',
                 label: 'Expense',
-                leadingIcon: DaywellIcons.removeCircle,
-                variant: DaywellFinanceButtonVariant.filled,
-                size: DaywellFinanceButtonSize.medium,
-                onPressed: () => FinanceComposerSheet.show(
+                icon: DaywellIcons.removeCircle,
+                isPrimary: true,
+                onTap: () => FinanceComposerSheet.show(
                   context,
                   controller: widget.controller,
                   initialMode: FinanceComposerMode.expense,
                 ),
               ),
-              DaywellButton.finance(
+              _QuickActionSpec(
+                id: 'income',
                 label: 'Income',
-                leadingIcon: DaywellIcons.addCircle,
-                variant: DaywellFinanceButtonVariant.tinted,
-                size: DaywellFinanceButtonSize.medium,
-                onPressed: () => FinanceComposerSheet.show(
+                icon: DaywellIcons.addCircle,
+                isTinted: true,
+                onTap: () => FinanceComposerSheet.show(
                   context,
                   controller: widget.controller,
                   initialMode: FinanceComposerMode.income,
                 ),
               ),
-              DaywellButton.finance(
+              _QuickActionSpec(
+                id: 'transfer',
                 label: 'Transfer',
-                leadingIcon: DaywellIcons.transfer,
-                variant: DaywellFinanceButtonVariant.gray,
-                size: DaywellFinanceButtonSize.medium,
-                onPressed: () => FinanceComposerSheet.show(
+                icon: DaywellIcons.transfer,
+                onTap: () => FinanceComposerSheet.show(
                   context,
                   controller: widget.controller,
                   initialMode: FinanceComposerMode.transfer,
                 ),
               ),
-              DaywellButton.finance(
+              _QuickActionSpec(
+                id: 'more',
                 label: _showMoreQuickActions ? 'Less' : 'More',
-                leadingIcon: _showMoreQuickActions
+                icon: _showMoreQuickActions
                     ? DaywellIcons.expandLess
                     : DaywellIcons.expandMore,
-                variant: DaywellFinanceButtonVariant.plain,
-                size: DaywellFinanceButtonSize.medium,
+                isTinted: _showMoreQuickActions,
                 tooltip: _showMoreQuickActions
                     ? 'Show fewer quick actions'
                     : 'Show more quick actions',
-                onPressed: () => setState(
+                onTap: () => setState(
                   () => _showMoreQuickActions = !_showMoreQuickActions,
                 ),
               ),
@@ -405,53 +447,47 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
           ),
           if (_showMoreQuickActions) ...[
             SizedBox(height: metrics.spacingSm),
-            Wrap(
-              spacing: metrics.spacingSm,
-              runSpacing: metrics.spacingSm,
-              children: [
-                DaywellButton.finance(
+            _buildQuickActionsRow(
+              context,
+              actions: [
+                _QuickActionSpec(
+                  id: 'split',
                   label: 'Split Expense',
-                  leadingIcon: DaywellIcons.split,
-                  variant: DaywellFinanceButtonVariant.gray,
-                  size: DaywellFinanceButtonSize.medium,
-                  onPressed: () => FinanceComposerSheet.show(
+                  icon: DaywellIcons.split,
+                  onTap: () => FinanceComposerSheet.show(
                     context,
                     controller: widget.controller,
                     initialMode: FinanceComposerMode.split,
                   ),
                 ),
-                DaywellButton.finance(
+                _QuickActionSpec(
+                  id: 'lend',
                   label: 'Lend',
-                  leadingIcon: DaywellIcons.arrowUp,
-                  variant: DaywellFinanceButtonVariant.gray,
-                  size: DaywellFinanceButtonSize.medium,
-                  onPressed: () => FinanceComposerSheet.show(
+                  icon: DaywellIcons.arrowUp,
+                  onTap: () => FinanceComposerSheet.show(
                     context,
                     controller: widget.controller,
                     initialMode: FinanceComposerMode.lend,
                   ),
                 ),
-                DaywellButton.finance(
+                _QuickActionSpec(
+                  id: 'borrow',
                   label: 'Borrow',
-                  leadingIcon: DaywellIcons.arrowDown,
-                  variant: DaywellFinanceButtonVariant.gray,
-                  size: DaywellFinanceButtonSize.medium,
-                  onPressed: () => FinanceComposerSheet.show(
+                  icon: DaywellIcons.arrowDown,
+                  onTap: () => FinanceComposerSheet.show(
                     context,
                     controller: widget.controller,
                     initialMode: FinanceComposerMode.borrow,
                   ),
                 ),
-                DaywellButton.finance(
+                _QuickActionSpec(
+                  id: 'sms_drafts',
                   label: state.pendingSmsDraftCount > 0
                       ? 'SMS Drafts (${state.pendingSmsDraftCount})'
                       : 'SMS Drafts',
-                  leadingIcon: DaywellIcons.sms,
-                  variant: state.pendingSmsDraftCount > 0
-                      ? DaywellFinanceButtonVariant.tinted
-                      : DaywellFinanceButtonVariant.gray,
-                  size: DaywellFinanceButtonSize.medium,
-                  onPressed: widget.onOpenSmsDrafts ??
+                  icon: DaywellIcons.sms,
+                  isTinted: state.pendingSmsDraftCount > 0,
+                  onTap: widget.onOpenSmsDrafts ??
                       () => FinanceSmsDraftsSheet.show(
                             context,
                             controller: widget.controller,
@@ -462,7 +498,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
           ],
           SizedBox(height: metrics.spacingLg),
 
-          // 4. This Month Summary
+          // 4. This Month Summary (borderless grouped surface)
           FinanceSectionBar(
             title: 'This Month',
             subtitle: monthPeriod.label,
@@ -476,12 +512,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                 : null,
           ),
           SizedBox(height: metrics.spacingSm),
-          DaywellCard(
-            color: semantic.groupedSecondaryBackground,
-            borderColor: semantic.separator,
-            borderWidth: hairline,
-            borderRadius: metrics.groupedSectionRadius,
-            elevation: metrics.elevationNone,
+          DaywellCard.finance(
             padding: EdgeInsets.all(metrics.spacingMd),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -506,7 +537,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                   child: Divider(
                     height: hairline,
                     thickness: hairline,
-                    color: semantic.separator,
+                    color: softSeparator,
                   ),
                 ),
                 FinanceMetricRow(
@@ -526,14 +557,14 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                   Divider(
                     height: hairline,
                     thickness: hairline,
-                    color: semantic.separator,
+                    color: softSeparator,
                   ),
                   SizedBox(height: metrics.spacingCompact),
                   Text(
                     'Top Spending',
                     style: DaywellTypography.footnote(
                       color: semantic.labelSecondary,
-                    ).copyWith(fontWeight: FontWeight.w600),
+                    ).copyWith(fontWeight: FontWeight.w500),
                   ),
                   SizedBox(height: metrics.spacingSm),
                   for (final row in monthCategories.rows.take(3))
@@ -553,7 +584,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
           ),
           SizedBox(height: metrics.spacingLg),
 
-          // 5. Account Balances Snapshot
+          // 5. Account Balances Snapshot (borderless grouped list)
           FinanceSectionBar(
             title: 'Accounts',
             count: activeUserAccounts.length,
@@ -578,9 +609,10 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
               grouped: true,
             )
           else
-            DaywellGroupedSection(
+            DaywellGroupedSection.finance(
               separatorIndent: DaywellGroupedSection.leadingIconSeparatorIndent(
                 context,
+                leadingWidth: 32.0,
               ),
               children: [
                 for (final account in activeUserAccounts.take(6))
@@ -593,12 +625,15 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                 if (activeUserAccounts.length > 6 &&
                     widget.onOpenAccounts != null)
                   DaywellListRow(
-                    leadingIcon: DaywellIcons.wallet,
-                    leadingIconColor: semantic.tint,
+                    leading: _buildAccountIconCircle(
+                      context,
+                      icon: DaywellIcons.wallet,
+                      color: semantic.tint,
+                    ),
                     title: 'View All ${activeUserAccounts.length} Accounts',
                     titleStyle: DaywellTypography.subhead(
                       color: semantic.tint,
-                    ).copyWith(fontWeight: FontWeight.w600),
+                    ).copyWith(fontWeight: FontWeight.w500),
                     showChevron: true,
                     onTap: widget.onOpenAccounts,
                   ),
@@ -657,11 +692,204 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     );
   }
 
+  Widget _buildHeroMetaRow(
+    BuildContext context, {
+    required FinanceModuleState state,
+    required String horizonLabel,
+  }) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+
+    final Widget horizonLink = Semantics(
+      button: true,
+      label: 'Through $horizonLabel, change planning horizon',
+      child: Tooltip(
+        message: 'Change planning horizon',
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: FinanceOverviewTab.horizonButtonKey,
+            borderRadius: BorderRadius.circular(metrics.smallRadius),
+            onTap: () => _pickHorizonDate(context, state),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: metrics.minTouchTarget),
+              child: Padding(
+                padding: EdgeInsets.only(right: metrics.spacingXs),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ExcludeSemantics(
+                      child: Icon(
+                        DaywellIcons.scheduleEvent,
+                        size: DaywellIconSize.xs,
+                        color: semantic.labelSecondary,
+                      ),
+                    ),
+                    SizedBox(width: metrics.spacingXs),
+                    Flexible(
+                      child: Text(
+                        'Through $horizonLabel',
+                        style: DaywellTypography.footnote(
+                          color: semantic.labelSecondary,
+                        ).copyWith(fontWeight: FontWeight.w500),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    return Wrap(
+      spacing: metrics.spacingXs,
+      runSpacing: 0,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        horizonLink,
+        DaywellButton.finance(
+          label: 'Breakdown',
+          trailingIcon: DaywellIcons.chevronRight,
+          variant: DaywellFinanceButtonVariant.plain,
+          size: DaywellFinanceButtonSize.small,
+          onPressed: () => _showBreakdownSheet(context, state),
+        ),
+        if (state.planningPeriodEnd != null)
+          DaywellButton.finance(
+            label: 'Reset Month',
+            variant: DaywellFinanceButtonVariant.plain,
+            size: DaywellFinanceButtonSize.small,
+            onPressed: () => widget.controller.setPlanningPeriodEnd(null),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildHeroStatsStrip(
+    BuildContext context, {
+    required FinanceModuleState state,
+    required AvailableToSpendBreakdown breakdown,
+  }) {
+    final metrics = context.daywellMetrics;
+    final double textScale = MediaQuery.textScalerOf(context).scale(1.0);
+
+    final Widget netWorthCell = _buildQuietStatItem(
+      context,
+      label: 'Net Worth',
+      value: FinanceUiFormatters.formatEtbCents(
+        state.netFinancialPositionCents,
+      ),
+    );
+    final Widget vaultCell = _buildQuietStatItem(
+      context,
+      label: 'Vault Savings',
+      value: FinanceUiFormatters.formatEtbCents(
+        breakdown.vaultSavingsCents,
+      ),
+    );
+    final Widget owedCell = widget.onOpenPeopleBalances != null
+        ? _buildOwedToYouLink(
+            context,
+            receivablesCents: breakdown.receivablesCents,
+          )
+        : _buildQuietStatItem(
+            context,
+            label: 'Owed to You',
+            value: FinanceUiFormatters.formatEtbCents(
+              breakdown.receivablesCents,
+            ),
+          );
+
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final bool stackOrWrap =
+            constraints.maxWidth < 312.0 || textScale >= 1.35;
+
+        if (stackOrWrap) {
+          return Wrap(
+            spacing: metrics.spacingLg,
+            runSpacing: metrics.spacingSm,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              netWorthCell,
+              vaultCell,
+              owedCell,
+            ],
+          );
+        }
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(child: netWorthCell),
+            SizedBox(width: metrics.spacingSm),
+            Expanded(child: vaultCell),
+            SizedBox(width: metrics.spacingSm),
+            Expanded(child: owedCell),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildQuietStatItem(
+    BuildContext context, {
+    required String label,
+    required String value,
+    bool showTrailingChevron = false,
+  }) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: DaywellTypography.caption1(
+                  color: semantic.labelSecondary,
+                ),
+              ),
+            ),
+            if (showTrailingChevron) ...[
+              SizedBox(width: metrics.spacingXxs),
+              ExcludeSemantics(
+                child: Icon(
+                  DaywellIcons.chevronRight,
+                  size: DaywellIconSize.xs,
+                  color: semantic.tint,
+                ),
+              ),
+            ],
+          ],
+        ),
+        SizedBox(height: metrics.spacingXxs),
+        Text(
+          value,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: DaywellTypography.withTabularFigures(
+            DaywellTypography.footnote(color: semantic.labelPrimary),
+          ).copyWith(fontWeight: FontWeight.w600),
+        ),
+      ],
+    );
+  }
+
   Widget _buildOwedToYouLink(
     BuildContext context, {
     required int receivablesCents,
   }) {
-    final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
     final formatted = FinanceUiFormatters.formatEtbCents(receivablesCents);
 
@@ -669,31 +897,108 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
       button: true,
       label: 'Owed to You, open People & Balances',
       child: Material(
-        color: semantic.fillTertiary,
-        borderRadius: BorderRadius.circular(metrics.smallRadius),
-        clipBehavior: Clip.antiAlias,
+        color: Colors.transparent,
         child: InkWell(
           key: const ValueKey<String>('finance_overview_owed_to_you_btn'),
           borderRadius: BorderRadius.circular(metrics.smallRadius),
           onTap: widget.onOpenPeopleBalances,
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: metrics.minTouchTarget),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              widthFactor: 1.0,
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: metrics.spacingXs),
+                child: _buildQuietStatItem(
+                  context,
+                  label: 'Owed to You',
+                  value: formatted,
+                  showTrailingChevron: true,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMoreAlertsLink(
+    BuildContext context,
+    List<_OverviewAlertItem> remainingAlerts,
+  ) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final int errorCount = remainingAlerts
+        .where((a) => a.tone == DaywellStatusTone.error)
+        .length;
+    final int warningCount = remainingAlerts
+        .where((a) => a.tone == DaywellStatusTone.warning)
+        .length;
+    final int attentionCount = errorCount + warningCount;
+    final bool hasUrgent = errorCount > 0;
+    final bool hasWarning = warningCount > 0;
+
+    final String label = attentionCount > 0
+        ? '${remainingAlerts.length} more '
+            '${remainingAlerts.length == 1 ? 'alert' : 'alerts'} '
+            '· $attentionCount need attention'
+        : '${remainingAlerts.length} more '
+            '${remainingAlerts.length == 1 ? 'notice' : 'notices'}';
+
+    final Color indicatorColor = hasUrgent
+        ? semantic.error
+        : (hasWarning ? semantic.warning : semantic.labelTertiary);
+
+    return Semantics(
+      button: true,
+      label: '$label. View all notices',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: FinanceOverviewTab.moreAlertsButtonKey,
+          borderRadius: BorderRadius.circular(metrics.smallRadius),
+          onTap: () => _showAlertsSheet(context),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: metrics.minTouchTarget),
             child: Padding(
               padding: EdgeInsets.symmetric(
-                horizontal: metrics.spacingSm,
+                horizontal: metrics.spacingCompact,
                 vertical: metrics.spacingXs,
               ),
               child: Row(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Flexible(
-                    child: FinanceStatCell(
-                      label: 'Owed to You',
-                      value: formatted,
+                  ExcludeSemantics(
+                    child: Container(
+                      width: 6.0,
+                      height: 6.0,
+                      decoration: BoxDecoration(
+                        color: indicatorColor,
+                        shape: BoxShape.circle,
+                      ),
                     ),
                   ),
-                  SizedBox(width: metrics.spacingXs),
+                  SizedBox(width: metrics.spacingSm),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: DaywellTypography.footnote(
+                        color: attentionCount > 0
+                            ? semantic.labelPrimary
+                            : semantic.labelSecondary,
+                      ).copyWith(fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                  SizedBox(width: metrics.spacingSm),
+                  Text(
+                    'View all',
+                    style: DaywellTypography.footnote(
+                      color: semantic.tint,
+                    ).copyWith(fontWeight: FontWeight.w500),
+                  ),
+                  SizedBox(width: metrics.spacingXxs),
                   ExcludeSemantics(
                     child: Icon(
                       DaywellIcons.chevronRight,
@@ -710,6 +1015,159 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     );
   }
 
+  Widget _buildQuickActionsRow(
+    BuildContext context, {
+    required List<_QuickActionSpec> actions,
+  }) {
+    final metrics = context.daywellMetrics;
+    final double textScale = MediaQuery.textScalerOf(context).scale(1.0);
+
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final bool useWrap =
+            constraints.maxWidth < 280.0 || textScale >= 1.5;
+
+        if (useWrap) {
+          return Wrap(
+            spacing: metrics.spacingSm,
+            runSpacing: metrics.spacingSm,
+            alignment: WrapAlignment.spaceEvenly,
+            children: [
+              for (final action in actions)
+                SizedBox(
+                  width: ((constraints.maxWidth - metrics.spacingSm) / 2)
+                      .clamp(84.0, 160.0),
+                  child: _buildQuickActionTile(context, action),
+                ),
+            ],
+          );
+        }
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var i = 0; i < actions.length; i++) ...[
+              if (i > 0) SizedBox(width: metrics.spacingXs),
+              Expanded(child: _buildQuickActionTile(context, actions[i])),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildQuickActionTile(
+    BuildContext context,
+    _QuickActionSpec action,
+  ) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final colorScheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    final Color circleBackground;
+    final Color iconColor;
+    if (action.isPrimary) {
+      circleBackground = semantic.tint;
+      iconColor = colorScheme.onPrimary;
+    } else if (action.isTinted) {
+      circleBackground = colorScheme.primaryContainer;
+      iconColor = semantic.tint;
+    } else {
+      circleBackground = isDark
+          ? semantic.fillSecondary
+          : semantic.groupedSecondaryBackground;
+      iconColor = semantic.labelPrimary;
+    }
+
+    Widget tile = Semantics(
+      button: true,
+      label: action.tooltip ?? action.label,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: FinanceOverviewTab.quickActionKey(action.id),
+          borderRadius: BorderRadius.circular(metrics.cardRadius),
+          onTap: action.onTap,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minWidth: metrics.minTouchTarget,
+              minHeight: metrics.minTouchTarget,
+            ),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: metrics.spacingXxs,
+                vertical: metrics.spacingXs,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 44.0,
+                    height: 44.0,
+                    decoration: BoxDecoration(
+                      color: circleBackground,
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      action.icon,
+                      size: DaywellIconSize.md,
+                      color: iconColor,
+                    ),
+                  ),
+                  SizedBox(height: metrics.spacingXs),
+                  Text(
+                    action.label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: DaywellTypography.caption1(
+                      color: action.isPrimary
+                          ? semantic.labelPrimary
+                          : semantic.labelSecondary,
+                    ).copyWith(
+                      fontWeight:
+                          action.isPrimary ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (action.tooltip != null && action.tooltip!.isNotEmpty) {
+      tile = Tooltip(message: action.tooltip!, child: tile);
+    }
+
+    return tile;
+  }
+
+  Widget _buildAccountIconCircle(
+    BuildContext context, {
+    required IconData icon,
+    required Color color,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      width: 32.0,
+      height: 32.0,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: isDark ? 0.18 : 0.10),
+        shape: BoxShape.circle,
+      ),
+      alignment: Alignment.center,
+      child: Icon(
+        icon,
+        size: DaywellIconSize.compact,
+        color: color,
+      ),
+    );
+  }
+
   Widget _buildAccountSnapshotRow(
     BuildContext context, {
     required FinanceModuleState state,
@@ -717,6 +1175,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     required AccountReconciliationSummary? summary,
   }) {
     final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
     final balanceCents = state.getAccountBalanceCents(account);
     final isLiability = account.type == AccountType.liability;
     final hasDiscrepancy = summary?.isDiscrepancy == true;
@@ -738,24 +1197,157 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
         : semantic.labelPrimary;
 
     return DaywellListRow(
-      leadingIcon: FinanceUiFormatters.accountSubTypeIcon(account.subType),
-      leadingIconColor: iconColor,
+      leading: _buildAccountIconCircle(
+        context,
+        icon: FinanceUiFormatters.accountSubTypeIcon(account.subType),
+        color: iconColor,
+      ),
       title: account.name,
       titleMaxLines: 1,
-      subtitle: subTypeLabel,
-      trailingValue: amountText,
-      trailingValueColor: valueColor,
-      statusIndicator: hasDiscrepancy
-          ? const DaywellStatusBadge.finance(
-              label: 'SMS differs',
-              tone: DaywellStatusTone.warning,
-              compact: true,
+      titleStyle: DaywellTypography.subhead(
+        color: semantic.labelPrimary,
+      ).copyWith(fontWeight: FontWeight.w500),
+      subtitle: hasDiscrepancy ? null : subTypeLabel,
+      subtitleWidget: hasDiscrepancy
+          ? Wrap(
+              spacing: metrics.spacingXs,
+              runSpacing: metrics.spacingXxs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  subTypeLabel,
+                  style: DaywellTypography.footnote(
+                    color: semantic.labelSecondary,
+                  ),
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ExcludeSemantics(
+                      child: Container(
+                        width: 6.0,
+                        height: 6.0,
+                        decoration: BoxDecoration(
+                          color: semantic.warning,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: metrics.spacingXxs),
+                    Text(
+                      'SMS differs',
+                      style: DaywellTypography.caption1(
+                        color: semantic.onWarningContainer,
+                      ).copyWith(fontWeight: FontWeight.w500),
+                    ),
+                  ],
+                ),
+              ],
             )
           : null,
+      trailingValue: amountText,
+      trailingValueColor: valueColor,
+      trailingValueStyle: DaywellTypography.subhead(
+        color: valueColor,
+      ).copyWith(fontWeight: FontWeight.w600),
       showChevron: widget.onOpenAccounts != null,
       onTap: widget.onOpenAccounts,
       semanticLabel: '${account.name}, $subTypeLabel, $amountText'
           '${hasDiscrepancy ? ', SMS differs' : ''}',
+    );
+  }
+
+  Future<void> _showAlertsSheet(BuildContext context) async {
+    await showDaywellSheet<void>(
+      context: context,
+      useFinanceTheme: true,
+      builder: (BuildContext sheetCtx) {
+        return ListenableBuilder(
+          listenable: widget.controller,
+          builder: (BuildContext ctx, _) {
+            final semantic = ctx.daywellColors;
+            final metrics = ctx.daywellMetrics;
+            final state = widget.controller.state;
+            final summaries = FinanceReconciliationHelper.buildAccountSummaries(
+              accounts: state.accounts,
+              entries: state.journalEntries,
+              postings: state.postings,
+              smsDrafts: state.smsDrafts,
+            );
+            final discrepancies =
+                summaries.where((s) => s.isDiscrepancy).toList(growable: false);
+            final horizonLabel = SharedDateFormatter.formatGregorianShort(
+              state.effectivePlanningPeriodEnd,
+            );
+            final alerts = _buildAlerts(
+              context,
+              state: state,
+              discrepancies: discrepancies,
+              horizonLabel: horizonLabel,
+            );
+
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                metrics.screenMarginHorizontal,
+                metrics.spacingXs,
+                metrics.screenMarginHorizontal,
+                metrics.spacingMd,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        'Attention & Notices',
+                        style: DaywellTypography.title3(
+                          color: semantic.labelPrimary,
+                        ).copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    SizedBox(height: metrics.spacingCompact),
+                    if (alerts.isEmpty)
+                      const DaywellEmptyState.finance(
+                        icon: DaywellIcons.checkCircleOutline,
+                        message: 'No active notices',
+                        compact: true,
+                        grouped: true,
+                      )
+                    else
+                      for (var i = 0; i < alerts.length; i++) ...[
+                        if (i > 0) SizedBox(height: metrics.spacingSm),
+                        DaywellStatusBanner.finance(
+                          tone: alerts[i].tone,
+                          title: alerts[i].title,
+                          message: alerts[i].message,
+                          actionLabel: alerts[i].actionLabel,
+                          onActionPressed: alerts[i].onActionPressed != null
+                              ? () {
+                                  final action = alerts[i].onActionPressed!;
+                                  Navigator.of(sheetCtx).pop();
+                                  action();
+                                }
+                              : null,
+                          onDismiss: alerts[i].onDismiss,
+                        ),
+                      ],
+                    SizedBox(height: metrics.spacingMd),
+                    DaywellButton.finance(
+                      label: 'Close',
+                      fullWidth: true,
+                      variant: DaywellFinanceButtonVariant.gray,
+                      size: DaywellFinanceButtonSize.large,
+                      onPressed: () => Navigator.of(sheetCtx).pop(),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -808,7 +1400,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                     'Available to Spend Breakdown',
                     style: DaywellTypography.title3(
                       color: semantic.labelPrimary,
-                    ).copyWith(fontWeight: FontWeight.w700),
+                    ).copyWith(fontWeight: FontWeight.w600),
                   ),
                 ),
                 SizedBox(height: metrics.spacingXxs),
@@ -819,7 +1411,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                   ),
                 ),
                 SizedBox(height: metrics.spacingCompact),
-                DaywellGroupedSection(
+                DaywellGroupedSection.finance(
                   showSeparators: false,
                   cardPadding: EdgeInsets.all(metrics.spacingMd),
                   children: [
@@ -858,7 +1450,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                       value: FinanceUiFormatters.formatEtbCents(
                         -b.dueNonDebtCommitmentsCents,
                       ),
-                      valueColor: semantic.warning,
+                      valueColor: semantic.onWarningContainer,
                     ),
                     FinanceMetricRow(
                       label: '− Virtual Savings Reserves',
@@ -874,7 +1466,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                       child: Divider(
                         height: hairline,
                         thickness: hairline,
-                        color: semantic.separator,
+                        color: semantic.separator.withValues(alpha: 0.65),
                       ),
                     ),
                     FinanceMetricRow(
@@ -884,7 +1476,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                       ),
                       valueColor: b.availableToSpendCents < 0
                           ? semantic.error
-                          : semantic.tint,
+                          : semantic.labelPrimary,
                       emphasize: true,
                     ),
                   ],
@@ -919,4 +1511,24 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
       },
     );
   }
+}
+
+class _QuickActionSpec {
+  final String id;
+  final String label;
+  final IconData icon;
+  final bool isPrimary;
+  final bool isTinted;
+  final String? tooltip;
+  final VoidCallback onTap;
+
+  const _QuickActionSpec({
+    required this.id,
+    required this.label,
+    required this.icon,
+    this.isPrimary = false,
+    this.isTinted = false,
+    this.tooltip,
+    required this.onTap,
+  });
 }

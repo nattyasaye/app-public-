@@ -17,6 +17,8 @@ class DaywellCard extends StatelessWidget {
   final String? semanticLabel;
   final double borderRadius;
   final Clip clipBehavior;
+  final bool _useFinanceStyle;
+  final bool _financeBordered;
 
   const DaywellCard({
     super.key,
@@ -32,15 +34,61 @@ class DaywellCard extends StatelessWidget {
     this.semanticLabel,
     this.borderRadius = SharedDesignTokens.radiusMd,
     this.clipBehavior = Clip.antiAlias,
-  });
+  })  : _useFinanceStyle = false,
+        _financeBordered = false;
+
+  /// Creates a Finance-scoped inset surface following the Quiet Ledger
+  /// hierarchy: borderless [groupedSecondaryBackground] in light mode, subtle
+  /// DPR-aware hairline edge in dark mode, and optional [bordered] opt-in for
+  /// active selections or alerts. Leaves non-Finance [DaywellCard] defaults
+  /// unchanged.
+  const DaywellCard.finance({
+    super.key,
+    required this.child,
+    this.padding,
+    this.margin,
+    this.color,
+    this.borderColor,
+    this.borderWidth,
+    this.elevation,
+    this.onTap,
+    this.onLongPress,
+    this.semanticLabel,
+    this.borderRadius = SharedDesignTokens.layoutGroupedSectionRadius,
+    this.clipBehavior = Clip.antiAlias,
+    bool bordered = false,
+  })  : _useFinanceStyle = true,
+        _financeBordered = bordered;
 
   @override
   Widget build(BuildContext context) {
-    final semantic = context.daywellColors;
-    final cardBg = color ?? semantic.card;
-    final effectiveBorderColor = borderColor ?? semantic.border;
-    final effectiveBorderWidth = borderWidth ?? 1.0;
-    final effectiveElevation = elevation ?? SharedDesignTokens.elevationNone;
+    final bool resolveFinance = _useFinanceStyle;
+    final ThemeData resolvedTheme = resolveFinance
+        ? (DaywellFinanceTheme.isActive(context)
+            ? Theme.of(context)
+            : DaywellFinanceTheme.fromContext(context))
+        : Theme.of(context);
+    final semantic = resolvedTheme.extension<DaywellSemanticColors>() ??
+        context.daywellColors;
+    final metrics = resolvedTheme.extension<DaywellLayoutMetrics>() ??
+        context.daywellMetrics;
+    final bool isDark = resolvedTheme.brightness == Brightness.dark;
+    final double hairline = metrics.hairlineThickness(context);
+
+    final Color cardBg = color ??
+        (resolveFinance ? semantic.groupedSecondaryBackground : semantic.card);
+    final Color effectiveBorderColor = borderColor ??
+        (resolveFinance
+            ? (_financeBordered
+                ? semantic.separator
+                : semantic.separator.withValues(alpha: 0.55))
+            : semantic.border);
+    final double effectiveBorderWidth = borderWidth ??
+        (resolveFinance
+            ? (_financeBordered || isDark ? hairline : 0.0)
+            : 1.0);
+    final double effectiveElevation =
+        elevation ?? SharedDesignTokens.elevationNone;
 
     final Widget paddedChild =
         padding != null ? Padding(padding: padding!, child: child) : child;

@@ -341,6 +341,7 @@ class DailyFinanceCloseCard extends StatelessWidget {
   final String? errorMessage;
   final VoidCallback onConfirmClose;
   final VoidCallback? onFilterToday;
+  final bool _useFinanceCompact;
 
   const DailyFinanceCloseCard({
     super.key,
@@ -351,10 +352,28 @@ class DailyFinanceCloseCard extends StatelessWidget {
     this.errorMessage,
     required this.onConfirmClose,
     this.onFilterToday,
-  });
+  }) : _useFinanceCompact = false;
+
+  /// Creates a compact Finance-scoped daily review strip targeting 52–60dp
+  /// when content permits, preserving all Daily Rhythm close/reconfirm states,
+  /// callbacks, and error messaging without altering non-Finance usage.
+  const DailyFinanceCloseCard.finance({
+    super.key,
+    required this.summary,
+    required this.record,
+    this.isShowingTodayFilter = false,
+    this.isSaving = false,
+    this.errorMessage,
+    required this.onConfirmClose,
+    this.onFilterToday,
+  }) : _useFinanceCompact = true;
 
   @override
   Widget build(BuildContext context) {
+    if (_useFinanceCompact) {
+      return _buildFinanceCompact(context);
+    }
+
     final semantic = context.daywellColors;
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
@@ -500,5 +519,214 @@ class DailyFinanceCloseCard extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  Widget _buildFinanceCompact(BuildContext context) {
+    final bool alreadyScoped = DaywellFinanceTheme.isActive(context);
+    final ThemeData financeTheme = alreadyScoped
+        ? Theme.of(context)
+        : DaywellFinanceTheme.fromContext(context);
+    final DaywellSemanticColors semantic =
+        financeTheme.extension<DaywellSemanticColors>() ??
+            context.daywellColors;
+    final DaywellLayoutMetrics metrics =
+        financeTheme.extension<DaywellLayoutMetrics>() ??
+            context.daywellMetrics;
+    final bool isClosed = record.isFinanceComplete;
+    final bool needsReconfirmation = record.financeCloseStatus ==
+        DailyRhythmFinanceCloseStatuses.needsReconfirmation;
+    final String? closedTime = _formatEthiopiaTime(record.financeClosedAt);
+    final bool showTodayFilter = onFilterToday != null && !isShowingTodayFilter;
+    final bool hasError =
+        errorMessage != null && errorMessage!.trim().isNotEmpty;
+
+    final IconData statusIcon;
+    final Color statusColor;
+    final String titleText;
+    final String subtitleText;
+    final String actionLabel;
+    final DaywellFinanceButtonVariant actionVariant;
+
+    if (needsReconfirmation) {
+      statusIcon = DaywellIcons.warning;
+      statusColor = semantic.warning;
+      titleText = 'Ledger changed today';
+      subtitleText = summary.hasTransactions
+          ? '${summary.transactionCount} active today · reconfirm close'
+          : 'No active entries · reconfirm close';
+      actionLabel = isSaving ? 'Saving...' : 'Reconfirm';
+      actionVariant = DaywellFinanceButtonVariant.tinted;
+    } else if (isClosed) {
+      statusIcon = DaywellIcons.checkCircleOutline;
+      statusColor = semantic.success;
+      titleText = closedTime != null
+          ? 'Reviewed · $closedTime'
+          : 'Daily review complete';
+      subtitleText = summary.hasTransactions
+          ? '${summary.transactionCount} entry(s) today'
+          : 'No transactions today';
+      actionLabel = isSaving ? 'Saving...' : 'Reconfirm';
+      actionVariant = DaywellFinanceButtonVariant.plain;
+    } else {
+      statusIcon = DaywellIcons.time;
+      statusColor = semantic.labelSecondary;
+      titleText = 'Daily Finance review';
+      subtitleText = summary.hasTransactions
+          ? '${summary.transactionCount} entry(s) today'
+          : 'No entries today';
+      actionLabel = isSaving ? 'Saving...' : 'Confirm';
+      actionVariant = DaywellFinanceButtonVariant.tinted;
+    }
+
+    final DaywellStatusTonePalette? warnPalette = needsReconfirmation
+        ? DaywellStatusTonePalette.resolveFromSemantic(
+            semantic,
+            DaywellStatusTone.warning,
+          )
+        : null;
+
+    final Widget primaryAction = DaywellButton.finance(
+      label: actionLabel,
+      variant: actionVariant,
+      size: DaywellFinanceButtonSize.small,
+      onPressed: isSaving ? null : onConfirmClose,
+    );
+
+    final Widget? filterAction = showTodayFilter
+        ? DaywellButton.finance(
+            label: 'Today',
+            variant: DaywellFinanceButtonVariant.plain,
+            size: DaywellFinanceButtonSize.small,
+            onPressed: onFilterToday,
+          )
+        : null;
+
+    final Widget content = DaywellCard.finance(
+      bordered: needsReconfirmation,
+      color: warnPalette?.background,
+      borderColor: warnPalette?.border.withValues(alpha: 0.45),
+      padding: EdgeInsets.fromLTRB(
+        metrics.spacingCompact,
+        metrics.spacingXxs,
+        metrics.spacingXs,
+        metrics.spacingXxs,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              final double textScale =
+                  MediaQuery.textScalerOf(context).scale(1.0);
+              final bool wrapActions =
+                  constraints.maxWidth < 300.0 || textScale >= 1.5;
+
+              final Widget copyBlock = Semantics(
+                container: true,
+                label: '$titleText. $subtitleText',
+                excludeSemantics: true,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      titleText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: DaywellTypography.footnote(
+                        color: warnPalette?.foreground ?? semantic.labelPrimary,
+                      ).copyWith(
+                        fontWeight: FontWeight.w500,
+                        inherit: false,
+                      ),
+                    ),
+                    Text(
+                      subtitleText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: DaywellTypography.caption1(
+                        color: warnPalette?.foreground
+                                .withValues(alpha: 0.85) ??
+                            semantic.labelSecondary,
+                      ).copyWith(inherit: false),
+                    ),
+                  ],
+                ),
+              );
+
+              final Widget leadingIcon = ExcludeSemantics(
+                child: Icon(
+                  statusIcon,
+                  size: DaywellIconSize.sm,
+                  color: warnPalette?.foreground ?? statusColor,
+                ),
+              );
+
+              if (wrapActions) {
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.symmetric(vertical: metrics.spacingXs),
+                      child: Row(
+                        children: [
+                          leadingIcon,
+                          SizedBox(width: metrics.spacingSm),
+                          Expanded(child: copyBlock),
+                        ],
+                      ),
+                    ),
+                    Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: metrics.spacingXs,
+                      runSpacing: metrics.spacingXxs,
+                      children: [
+                        if (filterAction != null) filterAction,
+                        primaryAction,
+                      ],
+                    ),
+                  ],
+                );
+              }
+
+              return ConstrainedBox(
+                constraints: BoxConstraints(minHeight: metrics.minTouchTarget),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    leadingIcon,
+                    SizedBox(width: metrics.spacingSm),
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          vertical: metrics.spacingXs,
+                        ),
+                        child: copyBlock,
+                      ),
+                    ),
+                    if (filterAction != null) filterAction,
+                    primaryAction,
+                  ],
+                ),
+              );
+            },
+          ),
+          if (hasError) ...[
+            SizedBox(height: metrics.spacingXs),
+            Padding(
+              padding: EdgeInsets.only(bottom: metrics.spacingXs),
+              child: DaywellStatusBanner.financeCompact(
+                tone: DaywellStatusTone.error,
+                message: errorMessage!,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    return alreadyScoped ? content : Theme(data: financeTheme, child: content);
   }
 }

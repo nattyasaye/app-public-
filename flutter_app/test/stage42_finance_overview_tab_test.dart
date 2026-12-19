@@ -284,16 +284,27 @@ void main() {
         await _settle(tester);
         expect(openedPeople, 1);
 
-        // Concise alerts via DaywellStatusBanner.finance.
+        // Consolidated alerts: highest-priority exception strip + disclosure sheet.
+        expect(find.byType(DaywellStatusBanner), findsOneWidget);
+        expect(find.text('Check Accounts'), findsOneWidget);
+        expect(
+          find.byKey(FinanceOverviewTab.moreAlertsButtonKey),
+          findsOneWidget,
+        );
+        expect(find.text('2 more notices'), findsOneWidget);
+
+        // Open Attention & Notices sheet to verify every alert & action remain available.
+        await tester.tap(find.byKey(FinanceOverviewTab.moreAlertsButtonKey));
+        await _settle(tester);
+        expect(find.text('Attention & Notices'), findsOneWidget);
         expect(find.byType(DaywellStatusBanner), findsAtLeastNWidgets(3));
         expect(find.text('Review Drafts'), findsOneWidget);
-        expect(find.text('Check Accounts'), findsOneWidget);
         expect(
           find.text('Historical Non-ETB Records Preserved'),
           findsOneWidget,
         );
 
-        // Dismiss non-ETB notice safely.
+        // Dismiss non-ETB notice safely from the disclosure sheet.
         await tester.ensureVisible(find.byTooltip('Dismiss'));
         await _settle(tester);
         await tester.tap(find.byTooltip('Dismiss'));
@@ -302,6 +313,11 @@ void main() {
           find.text('Historical Non-ETB Records Preserved'),
           findsNothing,
         );
+        await tester.ensureVisible(find.text('Close'));
+        await _settle(tester);
+        await tester.tap(find.text('Close'));
+        await _settle(tester);
+        expect(find.text('1 more notice'), findsOneWidget);
 
         // This Month summary + DaywellProgressBar.finance Top Spending.
         await tester.ensureVisible(find.text('This Month'));
@@ -401,22 +417,21 @@ void main() {
         await _settle(tester);
         expect(find.text('Available to Spend Breakdown'), findsNothing);
 
-        // Quick Actions (Expense/Income/Transfer + More toggle + SMS Drafts).
-        for (final label in const ['Expense', 'Income', 'Transfer', 'More']) {
-          final btnFinder = find.widgetWithText(DaywellButton, label);
-          expect(
-            tester.getSize(btnFinder).height,
-            greaterThanOrEqualTo(48.0),
-          );
+        // Quick Actions (tonal circular tiles with >=48dp touch targets).
+        for (final id in const ['expense', 'income', 'transfer', 'more']) {
+          final tileFinder = find.byKey(FinanceOverviewTab.quickActionKey(id));
+          final tileSize = tester.getSize(tileFinder);
+          expect(tileSize.height, greaterThanOrEqualTo(48.0));
+          expect(tileSize.width, greaterThanOrEqualTo(48.0));
         }
 
-        await tester.tap(find.text('Expense'));
+        await tester.tap(find.byKey(FinanceOverviewTab.quickActionKey('expense')));
         await _settle(tester);
         expect(find.byType(FinanceComposerSheet), findsOneWidget);
         await tester.binding.handlePopRoute();
         await _settle(tester);
 
-        await tester.tap(find.text('More'));
+        await tester.tap(find.byKey(FinanceOverviewTab.quickActionKey('more')));
         await _settle(tester);
         expect(find.text('Less'), findsOneWidget);
         expect(find.text('Split Expense'), findsOneWidget);
@@ -574,6 +589,37 @@ void main() {
 
           expect(tester.takeException(), isNull);
         }
+
+        // 360dp standard Android phone width sanity check.
+        await tester.binding.setSurfaceSize(const Size(360, 800));
+        await tester.pumpWidget(
+          _wrapHost(
+            FinanceOverviewTab(
+              controller: fixture.controller,
+              onOpenReports: () {},
+              onOpenAccounts: () {},
+              onOpenPlan: () {},
+              onOpenPeopleBalances: () {},
+            ),
+          ),
+        );
+        await _settle(tester);
+        expect(find.text('Available to Spend'), findsOneWidget);
+        expect(find.byType(DaywellStatusBanner), findsOneWidget);
+        expect(
+          find.byKey(FinanceOverviewTab.moreAlertsButtonKey),
+          findsOneWidget,
+        );
+        expect(find.textContaining('need attention'), findsOneWidget);
+        expect(
+          tester.getSize(find.byKey(FinanceOverviewTab.horizonButtonKey)).height,
+          greaterThanOrEqualTo(48.0),
+        );
+        expect(
+          tester.getSize(find.byKey(FinanceOverviewTab.moreAlertsButtonKey)).height,
+          greaterThanOrEqualTo(48.0),
+        );
+        expect(tester.takeException(), isNull);
 
         // Wide viewport sanity.
         await tester.binding.setSurfaceSize(const Size(1024, 820));

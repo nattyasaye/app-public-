@@ -33,6 +33,7 @@ class DaywellStatusBadge extends StatelessWidget {
   final bool compact;
   final bool _useFinanceStyle;
   final DaywellFinanceStatusKind? _financeKind;
+  final bool _quiet;
 
   const DaywellStatusBadge({
     super.key,
@@ -43,10 +44,14 @@ class DaywellStatusBadge extends StatelessWidget {
     this.semanticLabel,
     this.compact = false,
   })  : _useFinanceStyle = false,
-        _financeKind = null;
+        _financeKind = null,
+        _quiet = false;
 
   /// Creates a restrained Finance-scoped status badge consuming
   /// [DaywellFinanceTheme] semantic tokens and DPR-aware hairlines.
+  ///
+  /// When [quiet] is `true`, renders an unboxed inline label with no fill or
+  /// border for routine metadata. Neutral badges omit outer outlines by default.
   const DaywellStatusBadge.finance({
     super.key,
     required this.label,
@@ -56,8 +61,10 @@ class DaywellStatusBadge extends StatelessWidget {
     this.semanticLabel,
     this.compact = false,
     bool neutral = false,
+    bool quiet = false,
   })  : _useFinanceStyle = true,
-        _financeKind = neutral ? DaywellFinanceStatusKind.neutral : null;
+        _financeKind = neutral ? DaywellFinanceStatusKind.neutral : null,
+        _quiet = quiet;
 
   /// Creates a restrained Finance-scoped status badge mapped to an existing
   /// Daywell [DaywellFinanceStatusKind] state.
@@ -69,6 +76,7 @@ class DaywellStatusBadge extends StatelessWidget {
     bool showIcon = true,
     bool compact = false,
     String? semanticLabel,
+    bool quiet = false,
   }) {
     final DaywellStatusTone resolvedTone;
     final String defaultLabel;
@@ -121,6 +129,7 @@ class DaywellStatusBadge extends StatelessWidget {
       compact: compact,
       semanticLabel: semanticLabel,
       financeKind: kind,
+      quiet: quiet,
     );
   }
 
@@ -133,8 +142,10 @@ class DaywellStatusBadge extends StatelessWidget {
     required this.compact,
     required this.semanticLabel,
     required DaywellFinanceStatusKind financeKind,
+    required bool quiet,
   })  : _useFinanceStyle = true,
-        _financeKind = financeKind;
+        _financeKind = financeKind,
+        _quiet = quiet;
 
   @override
   Widget build(BuildContext context) {
@@ -210,16 +221,26 @@ class DaywellStatusBadge extends StatelessWidget {
 
     final DaywellStatusTonePalette palette =
         DaywellStatusTonePalette.resolveFromSemantic(semantic, tone);
+    final bool isDark = financeTheme.brightness == Brightness.dark;
     final bool isNeutralSurface =
         _financeKind == DaywellFinanceStatusKind.neutral ||
             _financeKind == DaywellFinanceStatusKind.draft;
+    final bool isExceptionBadge = !isNeutralSurface &&
+        (tone == DaywellStatusTone.error || tone == DaywellStatusTone.warning);
 
-    final Color background =
-        isNeutralSurface ? semantic.fillTertiary : palette.background;
+    final Color background = _quiet
+        ? Colors.transparent
+        : (isNeutralSurface
+            ? semantic.fillTertiary.withValues(alpha: isDark ? 0.65 : 0.85)
+            : palette.background);
     final Color foreground =
         isNeutralSurface ? semantic.labelSecondary : palette.foreground;
-    final Color borderColor =
-        isNeutralSurface ? semantic.separator : palette.border;
+    final Border? badgeBorder = (!_quiet && isExceptionBadge)
+        ? Border.all(
+            color: palette.border.withValues(alpha: isDark ? 0.55 : 0.45),
+            width: hairline,
+          )
+        : null;
 
     final IconData effectiveIcon = icon ?? palette.defaultIcon;
     final String semanticPrefix = switch (_financeKind) {
@@ -239,7 +260,10 @@ class DaywellStatusBadge extends StatelessWidget {
     final TextStyle labelStyle = (compact
             ? DaywellTypography.caption2(color: foreground)
             : DaywellTypography.caption1(color: foreground))
-        .copyWith(fontWeight: FontWeight.w600, inherit: false);
+        .copyWith(
+      fontWeight: isNeutralSurface || _quiet ? FontWeight.w500 : FontWeight.w600,
+      inherit: false,
+    );
 
     return Semantics(
       label: semanticLabel ?? '$semanticPrefix: $label',
@@ -248,13 +272,15 @@ class DaywellStatusBadge extends StatelessWidget {
         constraints: BoxConstraints(maxWidth: maxFallbackWidth),
         child: Container(
           padding: EdgeInsets.symmetric(
-            horizontal: metrics.spacingSm,
-            vertical: compact ? metrics.spacingXxs : metrics.spacingXs,
+            horizontal: _quiet ? metrics.spacingXxs : metrics.spacingSm,
+            vertical: _quiet
+                ? 0.0
+                : (compact ? metrics.spacingXxs : metrics.spacingXs),
           ),
           decoration: BoxDecoration(
             color: background,
             borderRadius: BorderRadius.circular(metrics.smallRadius),
-            border: Border.all(color: borderColor, width: hairline),
+            border: badgeBorder,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,

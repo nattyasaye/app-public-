@@ -23,6 +23,7 @@ class DaywellStatusBanner extends StatelessWidget {
   final String? semanticLabel;
   final bool liveRegion;
   final bool _useFinanceStyle;
+  final bool _compactFinance;
 
   const DaywellStatusBanner({
     super.key,
@@ -35,10 +36,14 @@ class DaywellStatusBanner extends StatelessWidget {
     this.onDismiss,
     this.semanticLabel,
     this.liveRegion = false,
-  }) : _useFinanceStyle = false;
+  })  : _useFinanceStyle = false,
+        _compactFinance = false;
 
   /// Creates a Finance-scoped inline status banner using [DaywellFinanceTheme]
   /// typography, hairline borders, and [DaywellButton.finance] actions.
+  ///
+  /// Pass [compact]: `true` (or use [DaywellStatusBanner.financeCompact]) for
+  /// a slim single-row strip with an inline trailing action.
   const DaywellStatusBanner.finance({
     super.key,
     required this.message,
@@ -50,7 +55,26 @@ class DaywellStatusBanner extends StatelessWidget {
     this.onDismiss,
     this.semanticLabel,
     this.liveRegion = false,
-  }) : _useFinanceStyle = true;
+    bool compact = false,
+  })  : _useFinanceStyle = true,
+        _compactFinance = compact;
+
+  /// Creates a slim Finance-scoped status strip with a small leading icon,
+  /// concise message, and optional inline trailing action without stacking a
+  /// separate 48dp button row beneath the text.
+  const DaywellStatusBanner.financeCompact({
+    super.key,
+    required this.message,
+    this.title,
+    this.tone = DaywellStatusTone.info,
+    this.icon,
+    this.actionLabel,
+    this.onActionPressed,
+    this.onDismiss,
+    this.semanticLabel,
+    this.liveRegion = false,
+  })  : _useFinanceStyle = true,
+        _compactFinance = true;
 
   @override
   Widget build(BuildContext context) {
@@ -190,13 +214,16 @@ class DaywellStatusBanner extends StatelessWidget {
     final DaywellStatusTonePalette palette =
         DaywellStatusTonePalette.resolveFromSemantic(semantic, tone);
 
+    final bool isDark = financeTheme.brightness == Brightness.dark;
     final bool emphasizeSurface =
         tone == DaywellStatusTone.error || tone == DaywellStatusTone.warning;
     final Color surfaceColor = emphasizeSurface
         ? palette.background
         : semantic.groupedSecondaryBackground;
-    final Color borderColor =
-        emphasizeSurface ? palette.border : semantic.separator;
+    final Color borderColor = emphasizeSurface
+        ? palette.border.withValues(alpha: isDark ? 0.55 : 0.45)
+        : semantic.separator.withValues(alpha: 0.55);
+    final bool showBorder = emphasizeSurface || isDark;
     final Color titleColor =
         emphasizeSurface ? palette.foreground : semantic.labelPrimary;
     final Color bodyColor =
@@ -204,6 +231,9 @@ class DaywellStatusBanner extends StatelessWidget {
     final Color iconColor =
         tone == DaywellStatusTone.info ? semantic.tint : palette.foreground;
     final IconData effectiveIcon = icon ?? palette.defaultIcon;
+    final bool hasAction = actionLabel != null &&
+        actionLabel!.trim().isNotEmpty &&
+        onActionPressed != null;
 
     final String bannerDetail =
         title != null && title!.isNotEmpty ? '$title. $message' : message;
@@ -213,6 +243,151 @@ class DaywellStatusBanner extends StatelessWidget {
     final double? mediaWidth = MediaQuery.maybeSizeOf(context)?.width;
     final double maxFallbackWidth =
         (mediaWidth != null && mediaWidth > 0) ? mediaWidth : 360.0;
+
+    if (_compactFinance) {
+      final Widget inlineAction = hasAction
+          ? DaywellButton.finance(
+              label: actionLabel!,
+              variant: DaywellFinanceButtonVariant.plain,
+              size: DaywellFinanceButtonSize.small,
+              onPressed: onActionPressed,
+            )
+          : const SizedBox.shrink();
+
+      final Widget compactBanner = Semantics(
+        container: true,
+        explicitChildNodes: true,
+        liveRegion: liveRegion,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: maxFallbackWidth,
+            minHeight: metrics.minTouchTarget,
+          ),
+          child: Container(
+            width: double.infinity,
+            padding: EdgeInsets.fromLTRB(
+              metrics.spacingCompact,
+              metrics.spacingXxs,
+              (onDismiss != null || hasAction)
+                  ? metrics.spacingXs
+                  : metrics.spacingCompact,
+              metrics.spacingXxs,
+            ),
+            decoration: BoxDecoration(
+              color: surfaceColor,
+              borderRadius: BorderRadius.circular(metrics.cardRadius),
+              border: showBorder
+                  ? Border.all(color: borderColor, width: hairline)
+                  : null,
+            ),
+            child: LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints constraints) {
+                final double textScale =
+                    MediaQuery.textScalerOf(context).scale(1.0);
+                final bool wrapAction = hasAction &&
+                    (constraints.maxWidth < 260.0 || textScale >= 1.6);
+
+                final Widget copyBlock = Semantics(
+                  label: effectiveMessageLabel,
+                  excludeSemantics: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (title != null && title!.isNotEmpty)
+                        Text(
+                          title!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: DaywellTypography.footnote(
+                            color: titleColor,
+                          ).copyWith(
+                            fontWeight: FontWeight.w600,
+                            inherit: false,
+                          ),
+                        ),
+                      Text(
+                        message,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: DaywellTypography.footnote(
+                          color: bodyColor,
+                        ).copyWith(inherit: false),
+                      ),
+                    ],
+                  ),
+                );
+
+                final Widget leadingIcon = ExcludeSemantics(
+                  child: Icon(
+                    effectiveIcon,
+                    size: DaywellIconSize.sm,
+                    color: iconColor,
+                  ),
+                );
+
+                final Widget? dismissButton = onDismiss != null
+                    ? DaywellIconButton(
+                        icon: DaywellIcons.close,
+                        tooltip: 'Dismiss',
+                        iconSize: DaywellIconSize.sm,
+                        foregroundColor: bodyColor,
+                        onPressed: onDismiss,
+                      )
+                    : null;
+
+                if (wrapAction) {
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          leadingIcon,
+                          SizedBox(width: metrics.spacingSm),
+                          Expanded(child: copyBlock),
+                          if (dismissButton != null) dismissButton,
+                        ],
+                      ),
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: inlineAction,
+                      ),
+                    ],
+                  );
+                }
+
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    leadingIcon,
+                    SizedBox(width: metrics.spacingSm),
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          vertical: metrics.spacingXs,
+                        ),
+                        child: copyBlock,
+                      ),
+                    ),
+                    if (hasAction) ...[
+                      SizedBox(width: metrics.spacingXs),
+                      inlineAction,
+                    ],
+                    if (dismissButton != null) dismissButton,
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      return alreadyScoped
+          ? compactBanner
+          : Theme(data: financeTheme, child: compactBanner);
+    }
 
     final Widget banner = Semantics(
       container: true,
@@ -226,7 +401,9 @@ class DaywellStatusBanner extends StatelessWidget {
           decoration: BoxDecoration(
             color: surfaceColor,
             borderRadius: BorderRadius.circular(metrics.cardRadius),
-            border: Border.all(color: borderColor, width: hairline),
+            border: showBorder
+                ? Border.all(color: borderColor, width: hairline)
+                : null,
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,

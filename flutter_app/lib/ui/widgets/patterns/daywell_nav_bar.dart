@@ -72,8 +72,9 @@ class DaywellNavBar extends StatelessWidget {
         (useFinance ? semantic.groupedBackground : semantic.surfaceSubtle);
     final Color titleColor =
         useFinance ? semantic.labelPrimary : semantic.textPrimary;
-    final Color separatorColor =
-        useFinance ? semantic.separator : semantic.divider;
+    final Color separatorColor = useFinance
+        ? semantic.separator.withValues(alpha: 0.72)
+        : semantic.divider;
 
     final bool hasTitle =
         titleWidget != null || (title != null && title!.trim().isNotEmpty);
@@ -111,9 +112,10 @@ class DaywellNavBar extends StatelessWidget {
         header: true,
         child: Text(
           title!,
-          style: DaywellTypography.largeTitle(color: titleColor).copyWith(
-            fontWeight: FontWeight.w700,
-          ),
+          style: (useFinance
+                  ? DaywellTypography.title1(color: titleColor)
+                  : DaywellTypography.largeTitle(color: titleColor))
+              .copyWith(fontWeight: FontWeight.w700),
         ),
       );
     }
@@ -193,9 +195,9 @@ class DaywellNavBar extends StatelessWidget {
                 Padding(
                   padding: EdgeInsets.fromLTRB(
                     metrics.screenMarginHorizontal,
-                    metrics.spacingXxs,
+                    useFinance ? 0.0 : metrics.spacingXxs,
                     metrics.screenMarginHorizontal,
-                    metrics.spacingSm,
+                    useFinance ? metrics.spacingXs : metrics.spacingSm,
                   ),
                   child: buildLargeTitleNode(),
                 ),
@@ -205,7 +207,7 @@ class DaywellNavBar extends StatelessWidget {
                     metrics.screenMarginHorizontal,
                     0,
                     metrics.screenMarginHorizontal,
-                    metrics.spacingCompact,
+                    useFinance ? metrics.spacingSm : metrics.spacingCompact,
                   ),
                   child: bottom!,
                 ),

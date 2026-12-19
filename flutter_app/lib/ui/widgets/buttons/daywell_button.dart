@@ -215,16 +215,19 @@ class DaywellButton extends StatelessWidget {
           fontWeight: FontWeight.w600,
         );
       case DaywellFinanceButtonSize.small:
-        minHeight = 36.0;
+        minHeight = 32.0;
         padding = EdgeInsets.symmetric(
           horizontal: metrics.spacingCompact,
-          vertical: metrics.spacingXs,
+          vertical: metrics.spacingXxs,
         );
         borderRadius = metrics.smallRadius;
         iconSize = DaywellIconSize.sm;
         iconGap = metrics.spacingXs;
         baseTextStyle = DaywellTypography.footnote().copyWith(
-          fontWeight: FontWeight.w600,
+          fontWeight: (resolvedVariant == DaywellFinanceButtonVariant.plain ||
+                  resolvedVariant == DaywellFinanceButtonVariant.gray)
+              ? FontWeight.w500
+              : FontWeight.w600,
         );
     }
 
@@ -244,10 +247,12 @@ class DaywellButton extends StatelessWidget {
         overlayBase = semantic.tint;
         enabledSide = BorderSide.none;
       case DaywellFinanceButtonVariant.gray:
-        enabledBackground = semantic.fillSecondary;
+        enabledBackground = isDark
+            ? semantic.fillSecondary
+            : semantic.fillSecondary.withValues(alpha: 0.78);
         enabledForeground = semantic.labelPrimary;
         overlayBase = semantic.labelPrimary;
-        enabledSide = BorderSide(color: semantic.separator, width: hairline);
+        enabledSide = BorderSide.none;
       case DaywellFinanceButtonVariant.plain:
         enabledBackground = Colors.transparent;
         enabledForeground = semantic.tint;
@@ -257,10 +262,12 @@ class DaywellButton extends StatelessWidget {
         enabledBackground = semantic.errorContainer;
         enabledForeground = semantic.onErrorContainer;
         overlayBase = semantic.onErrorContainer;
-        enabledSide = BorderSide(
-          color: semantic.error.withValues(alpha: isDark ? 0.35 : 0.20),
-          width: hairline,
-        );
+        enabledSide = isDark
+            ? BorderSide(
+                color: semantic.error.withValues(alpha: 0.35),
+                width: hairline,
+              )
+            : BorderSide.none;
     }
 
     final Color backgroundColor = isVisuallyDisabled

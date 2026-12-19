@@ -77,6 +77,7 @@ class FinanceAmountText extends StatelessWidget {
   final Color? color;
   final FinanceAmountTone tone;
   final bool isHero;
+  final bool isSectionTotal;
   final bool isProminent;
   final bool isMuted;
   final bool strikethrough;
@@ -89,6 +90,7 @@ class FinanceAmountText extends StatelessWidget {
     this.color,
     this.tone = FinanceAmountTone.neutral,
     this.isHero = false,
+    this.isSectionTotal = false,
     this.isProminent = false,
     this.isMuted = false,
     this.strikethrough = false,
@@ -108,16 +110,17 @@ class FinanceAmountText extends StatelessWidget {
     final TextDecoration? decoration =
         strikethrough ? TextDecoration.lineThrough : null;
 
+    final bool useProminentScale = isSectionTotal || isProminent;
     final TextStyle baseStyle = isHero
         ? DaywellTypography.withTabularFigures(
             DaywellTypography.numericHero(color: resolvedColor),
           ).copyWith(decoration: decoration)
         : DaywellTypography.withTabularFigures(
-            isProminent
+            useProminentScale
                 ? DaywellTypography.headline(color: resolvedColor)
                 : DaywellTypography.subhead(color: resolvedColor),
           ).copyWith(
-            fontWeight: isProminent ? FontWeight.w700 : FontWeight.w600,
+            fontWeight: useProminentScale ? FontWeight.w600 : FontWeight.w500,
             decoration: decoration,
           );
 
@@ -428,6 +431,7 @@ class FinanceSectionBar extends StatelessWidget {
   final Widget? trailing;
   final String? infoTitle;
   final String? infoMessage;
+  final bool prominent;
 
   const FinanceSectionBar({
     super.key,
@@ -437,6 +441,7 @@ class FinanceSectionBar extends StatelessWidget {
     this.trailing,
     this.infoTitle,
     this.infoMessage,
+    this.prominent = false,
   });
 
   @override
@@ -453,9 +458,13 @@ class FinanceSectionBar extends StatelessWidget {
           title,
           maxLines: wrap ? 2 : 1,
           overflow: TextOverflow.ellipsis,
-          style: DaywellTypography.headline(
-            color: semantic.labelPrimary,
-          ).copyWith(fontWeight: FontWeight.w700),
+          style: prominent
+              ? DaywellTypography.headline(
+                  color: semantic.labelPrimary,
+                ).copyWith(fontWeight: FontWeight.w600)
+              : DaywellTypography.footnote(
+                  color: semantic.labelSecondary,
+                ).copyWith(fontWeight: FontWeight.w500),
         ),
       );
 
@@ -464,12 +473,16 @@ class FinanceSectionBar extends StatelessWidget {
         children: [
           bounded ? Flexible(child: titleText) : titleText,
           if (count != null) ...[
-            SizedBox(width: metrics.spacingSm),
-            DaywellStatusBadge.finance(
-              label: '$count',
-              tone: DaywellStatusTone.info,
-              showIcon: false,
-              compact: true,
+            SizedBox(width: metrics.spacingXs),
+            Semantics(
+              label: '$count items',
+              excludeSemantics: true,
+              child: Text(
+                '· $count',
+                style: DaywellTypography.withTabularFigures(
+                  DaywellTypography.footnote(color: semantic.labelTertiary),
+                ).copyWith(fontWeight: FontWeight.w500),
+              ),
             ),
           ],
           if (infoTitle != null && infoMessage != null)
@@ -577,13 +590,12 @@ class FinanceCollapsibleCard extends StatelessWidget {
     final metrics = context.daywellMetrics;
     final hairline = context.daywellHairline;
 
-    return DaywellCard(
-      color: semantic.groupedSecondaryBackground,
-      borderColor: semantic.separator,
-      borderWidth: hairline,
-      borderRadius: metrics.groupedSectionRadius,
-      elevation: metrics.elevationNone,
-      padding: padding ?? EdgeInsets.all(metrics.spacingCompact),
+    return DaywellCard.finance(
+      padding: padding ??
+          EdgeInsets.symmetric(
+            horizontal: metrics.spacingCompact,
+            vertical: metrics.spacingXxs,
+          ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -608,8 +620,8 @@ class FinanceCollapsibleCard extends StatelessWidget {
                         if (leadingIcon != null) ...[
                           Icon(
                             leadingIcon,
-                            size: DaywellIconSize.md,
-                            color: leadingIconColor ?? semantic.tint,
+                            size: DaywellIconSize.compact,
+                            color: leadingIconColor ?? semantic.labelSecondary,
                           ),
                           SizedBox(width: metrics.spacingCompact),
                         ],
@@ -627,7 +639,7 @@ class FinanceCollapsibleCard extends StatelessWidget {
                                     title,
                                     style: DaywellTypography.subhead(
                                       color: semantic.labelPrimary,
-                                    ).copyWith(fontWeight: FontWeight.w700),
+                                    ).copyWith(fontWeight: FontWeight.w500),
                                   ),
                                   if (badge != null) badge!,
                                 ],
@@ -664,10 +676,11 @@ class FinanceCollapsibleCard extends StatelessWidget {
             Divider(
               height: hairline,
               thickness: hairline,
-              color: semantic.separator,
+              color: semantic.separator.withValues(alpha: 0.65),
             ),
-            SizedBox(height: metrics.spacingXs),
+            SizedBox(height: metrics.spacingSm),
             child,
+            SizedBox(height: metrics.spacingSm),
           ],
         ],
       ),

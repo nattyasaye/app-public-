@@ -162,65 +162,86 @@ class _DaywellSearchFieldState extends State<DaywellSearchField> {
         context.daywellMetrics;
     final hairline = metrics.hairlineThickness(context);
 
+    final bool isDark = financeTheme.brightness == Brightness.dark;
     final Color textColor =
         widget.enabled ? semantic.labelPrimary : semantic.labelQuaternary;
     final Color hintColor =
         widget.enabled ? semantic.labelTertiary : semantic.labelQuaternary;
-    final BorderRadius fieldRadius = BorderRadius.circular(metrics.cardRadius);
+    final Color fillColor = isDark
+        ? semantic.groupedSecondaryBackground
+        : semantic.fillSecondary.withValues(alpha: 0.72);
+    final BorderRadius fieldRadius = BorderRadius.circular(metrics.smallRadius + 2);
     OutlineInputBorder buildBorder(Color color, double width) {
       return OutlineInputBorder(
         borderRadius: fieldRadius,
-        borderSide: BorderSide(color: color, width: width),
+        borderSide:
+            width > 0 ? BorderSide(color: color, width: width) : BorderSide.none,
       );
     }
 
     final Widget searchField = _wrapSemantics(
-      TextField(
-        controller: _activeController,
-        focusNode: widget.focusNode,
-        enabled: widget.enabled,
-        autofocus: widget.autofocus,
-        textInputAction: TextInputAction.search,
-        onChanged: widget.onChanged,
-        onSubmitted: widget.onSubmitted,
-        cursorColor: semantic.tint,
-        style: DaywellTypography.semanticBody(color: textColor).copyWith(
-          inherit: false,
-        ),
-        decoration: InputDecoration(
-          filled: true,
-          fillColor: semantic.fillTertiary,
-          isDense: true,
-          constraints: BoxConstraints(minHeight: metrics.minTouchTarget),
-          contentPadding: EdgeInsets.symmetric(
-            horizontal: metrics.spacingCompact,
-            vertical: metrics.spacingSm,
+      ConstrainedBox(
+        constraints: BoxConstraints(minHeight: metrics.minTouchTarget),
+        child: Center(
+          heightFactor: 1.0,
+          child: TextField(
+            controller: _activeController,
+            focusNode: widget.focusNode,
+            enabled: widget.enabled,
+            autofocus: widget.autofocus,
+            textInputAction: TextInputAction.search,
+            onChanged: widget.onChanged,
+            onSubmitted: widget.onSubmitted,
+            cursorColor: semantic.tint,
+            style: DaywellTypography.subhead(color: textColor).copyWith(
+              inherit: false,
+            ),
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: fillColor,
+              isDense: true,
+              constraints: const BoxConstraints(minHeight: 38.0),
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: metrics.spacingCompact,
+                vertical: 7.0,
+              ),
+              hintText: widget.hintText,
+              hintStyle: DaywellTypography.subhead(color: hintColor).copyWith(
+                inherit: false,
+              ),
+              prefixIcon: Icon(
+                DaywellIcons.search,
+                size: DaywellIconSize.compact,
+                color: hintColor,
+              ),
+              prefixIconConstraints: const BoxConstraints(
+                minWidth: 38.0,
+                minHeight: 36.0,
+              ),
+              suffixIcon: _hasText && widget.enabled
+                  ? DaywellIconButton(
+                      icon: DaywellIcons.clear,
+                      tooltip: widget.clearTooltip,
+                      iconSize: DaywellIconSize.compact,
+                      foregroundColor: semantic.labelSecondary,
+                      onPressed: _handleClear,
+                    )
+                  : null,
+              border: buildBorder(
+                semantic.separator.withValues(alpha: 0.55),
+                isDark ? hairline : 0.0,
+              ),
+              enabledBorder: buildBorder(
+                semantic.separator.withValues(alpha: 0.55),
+                isDark ? hairline : 0.0,
+              ),
+              disabledBorder: buildBorder(
+                semantic.opaqueSeparator.withValues(alpha: 0.45),
+                isDark ? hairline : 0.0,
+              ),
+              focusedBorder: buildBorder(semantic.tint, 1.25),
+            ),
           ),
-          hintText: widget.hintText,
-          hintStyle: DaywellTypography.semanticBody(color: hintColor).copyWith(
-            inherit: false,
-          ),
-          prefixIcon: Icon(
-            DaywellIcons.search,
-            size: DaywellIconSize.md,
-            color: hintColor,
-          ),
-          suffixIcon: _hasText && widget.enabled
-              ? DaywellIconButton(
-                  icon: DaywellIcons.clear,
-                  tooltip: widget.clearTooltip,
-                  iconSize: DaywellIconSize.md,
-                  foregroundColor: semantic.labelSecondary,
-                  onPressed: _handleClear,
-                )
-              : null,
-          border: buildBorder(semantic.separator, hairline),
-          enabledBorder: buildBorder(semantic.separator, hairline),
-          disabledBorder: buildBorder(
-            semantic.opaqueSeparator.withValues(alpha: 0.5),
-            hairline,
-          ),
-          focusedBorder: buildBorder(semantic.tint, 1.5),
         ),
       ),
     );

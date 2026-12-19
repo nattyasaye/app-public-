@@ -34,6 +34,9 @@ class DaywellGroupedSection extends StatelessWidget {
   final EdgeInsetsGeometry? cardPadding;
   final double? headerSpacing;
   final double? footerSpacing;
+  final bool _useFinanceStyle;
+  final bool _borderless;
+  final bool _quietHeader;
 
   const DaywellGroupedSection({
     super.key,
@@ -61,7 +64,44 @@ class DaywellGroupedSection extends StatelessWidget {
     this.cardPadding,
     this.headerSpacing,
     this.footerSpacing,
-  });
+  })  : _useFinanceStyle = false,
+        _borderless = false,
+        _quietHeader = false;
+
+  /// Creates a Finance-scoped inset grouped section following Quiet Ledger:
+  /// borderless white surface in light mode, subtle hairline edge in dark mode,
+  /// and restrained medium-weight secondary section header typography.
+  const DaywellGroupedSection.finance({
+    super.key,
+    required this.children,
+    this.title,
+    this.subtitle,
+    this.actionLabel,
+    this.onActionPressed,
+    this.actionKey,
+    this.headerTrailing,
+    this.footerText,
+    this.footer,
+    this.showSeparators = true,
+    this.separatorIndent,
+    this.separatorEndIndent = 0.0,
+    this.separatorColor,
+    this.backgroundColor,
+    this.borderColor,
+    this.borderWidth,
+    this.borderRadius,
+    this.padding,
+    this.margin,
+    this.headerPadding,
+    this.footerPadding,
+    this.cardPadding,
+    this.headerSpacing,
+    this.footerSpacing,
+    bool bordered = false,
+    bool quietHeader = true,
+  })  : _useFinanceStyle = true,
+        _borderless = !bordered,
+        _quietHeader = quietHeader;
 
   /// Returns the standard leading-edge separator indent when all rows in this
   /// grouped section share a leading icon or fixed-width leading visual.
@@ -79,9 +119,17 @@ class DaywellGroupedSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final semantic = context.daywellColors;
-    final metrics = context.daywellMetrics;
-    final hairline = context.daywellHairline;
+    final ThemeData resolvedTheme = _useFinanceStyle
+        ? (DaywellFinanceTheme.isActive(context)
+            ? Theme.of(context)
+            : DaywellFinanceTheme.fromContext(context))
+        : Theme.of(context);
+    final semantic = resolvedTheme.extension<DaywellSemanticColors>() ??
+        context.daywellColors;
+    final metrics = resolvedTheme.extension<DaywellLayoutMetrics>() ??
+        context.daywellMetrics;
+    final isDark = resolvedTheme.brightness == Brightness.dark;
+    final hairline = metrics.hairlineThickness(context);
 
     final hasTitle = title != null && title!.trim().isNotEmpty;
     final hasSubtitle = subtitle != null && subtitle!.trim().isNotEmpty;
@@ -127,7 +175,10 @@ class DaywellGroupedSection extends StatelessWidget {
                   title!,
                   style: DaywellTypography.footnote(
                     color: semantic.labelSecondary,
-                  ).copyWith(fontWeight: FontWeight.w600),
+                  ).copyWith(
+                    fontWeight:
+                        _quietHeader ? FontWeight.w500 : FontWeight.w600,
+                  ),
                 ),
               ),
             if (hasSubtitle) ...[
@@ -223,9 +274,16 @@ class DaywellGroupedSection extends StatelessWidget {
         Widget? groupedCard;
         if (children.isNotEmpty) {
           final effectiveRadius = borderRadius ?? metrics.groupedSectionRadius;
-          final effectiveBorderWidth = borderWidth ?? hairline;
-          final effectiveBorderColor = borderColor ?? semantic.separator;
-          final effectiveSeparatorColor = separatorColor ?? semantic.separator;
+          final effectiveBorderWidth = borderWidth ??
+              (_borderless ? (isDark ? hairline : 0.0) : hairline);
+          final effectiveBorderColor = borderColor ??
+              (_borderless
+                  ? semantic.separator.withValues(alpha: 0.55)
+                  : semantic.separator);
+          final effectiveSeparatorColor = separatorColor ??
+              (_useFinanceStyle
+                  ? semantic.separator.withValues(alpha: 0.72)
+                  : semantic.separator);
           final effectiveIndent = separatorIndent ?? metrics.spacingMd;
 
           Widget rowsColumn = Column(

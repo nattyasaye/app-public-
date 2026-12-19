@@ -23,6 +23,7 @@
     "iosMigrated": [
       "flutter_app/lib/ui/screens/finance/finance_accounts_tab.dart",
       "flutter_app/lib/ui/screens/finance/finance_composer_sheet.dart",
+      "flutter_app/lib/ui/screens/finance/finance_more_tab.dart",
       "flutter_app/lib/ui/screens/finance/finance_overview_tab.dart",
       "flutter_app/lib/ui/screens/finance/finance_plan_tab.dart",
       "flutter_app/lib/ui/screens/finance/finance_reports_tab.dart",

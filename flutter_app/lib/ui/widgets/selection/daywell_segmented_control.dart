@@ -104,13 +104,29 @@ class DaywellSegmentedControl<T> extends StatelessWidget {
         context.daywellMetrics;
     final hairline = metrics.hairlineThickness(context);
 
-    final Color trackColor =
-        resolveFinance ? semantic.fillTertiary : semantic.surfaceSubtle;
+    final bool isDark = resolvedTheme.brightness == Brightness.dark;
+    final Color trackColor = resolveFinance
+        ? semantic.fillSecondary.withValues(alpha: isDark ? 0.65 : 0.72)
+        : semantic.surfaceSubtle;
     final Color thumbColor = resolveFinance
-        ? semantic.groupedSecondaryBackground
+        ? (isDark
+            ? semantic.groupedElevatedBackground
+            : semantic.groupedSecondaryBackground)
         : semantic.elevated;
-    final Color dividerColor =
-        resolveFinance ? semantic.separator : semantic.divider;
+    final Color dividerColor = resolveFinance
+        ? semantic.separator.withValues(alpha: 0.72)
+        : semantic.divider;
+    final List<BoxShadow> financeThumbShadow =
+        (resolveFinance && !isDark && metrics.floatingShadow.isNotEmpty)
+            ? <BoxShadow>[
+                BoxShadow(
+                  color: metrics.floatingShadow.first.color
+                      .withValues(alpha: 0.08),
+                  offset: const Offset(0.0, 1.0),
+                  blurRadius: 3.0,
+                ),
+              ]
+            : const <BoxShadow>[];
     final Color selectedTextColor =
         resolveFinance ? semantic.labelPrimary : semantic.textPrimary;
     final Color unselectedTextColor =
@@ -161,10 +177,13 @@ class DaywellSegmentedControl<T> extends StatelessWidget {
             constraints.maxWidth < 260.0 ||
             (!isAhemTestFont && totalRequiredWidth > availableWidth);
 
+        final bool compactFinanceTrack = resolveFinance && textScale < 1.35;
         final BoxDecoration trackDecoration = BoxDecoration(
           color: trackColor,
           borderRadius: BorderRadius.circular(metrics.smallRadius + 2),
-          border: Border.all(color: dividerColor, width: hairline),
+          border: resolveFinance
+              ? null
+              : Border.all(color: dividerColor, width: hairline),
         );
 
         if (stackVertically) {
@@ -191,7 +210,10 @@ class DaywellSegmentedControl<T> extends StatelessWidget {
                   _buildSegmentTile(
                     option: options[i],
                     isVertical: true,
+                    useFinanceStyle: resolveFinance,
+                    compactFinanceTrack: false,
                     thumbColor: thumbColor,
+                    thumbShadow: financeThumbShadow,
                     dividerColor: dividerColor,
                     selectedTextColor: selectedTextColor,
                     unselectedTextColor: unselectedTextColor,
@@ -223,7 +245,10 @@ class DaywellSegmentedControl<T> extends StatelessWidget {
                   child: _buildSegmentTile(
                     option: options[i],
                     isVertical: false,
+                    useFinanceStyle: resolveFinance,
+                    compactFinanceTrack: compactFinanceTrack,
                     thumbColor: thumbColor,
+                    thumbShadow: financeThumbShadow,
                     dividerColor: dividerColor,
                     selectedTextColor: selectedTextColor,
                     unselectedTextColor: unselectedTextColor,
@@ -237,7 +262,10 @@ class DaywellSegmentedControl<T> extends StatelessWidget {
                 _buildSegmentTile(
                   option: options[i],
                   isVertical: false,
+                  useFinanceStyle: resolveFinance,
+                  compactFinanceTrack: compactFinanceTrack,
                   thumbColor: thumbColor,
+                  thumbShadow: financeThumbShadow,
                   dividerColor: dividerColor,
                   selectedTextColor: selectedTextColor,
                   unselectedTextColor: unselectedTextColor,
@@ -249,6 +277,25 @@ class DaywellSegmentedControl<T> extends StatelessWidget {
             ],
           ],
         );
+
+        if (compactFinanceTrack) {
+          return Stack(
+            alignment: Alignment.center,
+            children: [
+              Positioned(
+                left: 0.0,
+                right: 0.0,
+                top: 6.0,
+                bottom: 6.0,
+                child: DecoratedBox(decoration: trackDecoration),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2.0),
+                child: row,
+              ),
+            ],
+          );
+        }
 
         return Container(
           padding: const EdgeInsets.all(2.0),
@@ -277,7 +324,10 @@ class DaywellSegmentedControl<T> extends StatelessWidget {
   Widget _buildSegmentTile({
     required DaywellSegmentOption<T> option,
     required bool isVertical,
+    required bool useFinanceStyle,
+    required bool compactFinanceTrack,
     required Color thumbColor,
+    required List<BoxShadow> thumbShadow,
     required Color dividerColor,
     required Color selectedTextColor,
     required Color unselectedTextColor,
@@ -329,6 +379,57 @@ class DaywellSegmentedControl<T> extends StatelessWidget {
       ],
     );
 
+    final Color resolvedThumbColor = isSelected
+        ? (isOptionInteractive ? thumbColor : thumbColor.withValues(alpha: 0.7))
+        : Colors.transparent;
+
+    if (compactFinanceTrack) {
+      return Semantics(
+        button: true,
+        selected: isSelected,
+        enabled: isOptionInteractive,
+        label: option.semanticLabel ?? option.label,
+        child: ExcludeSemantics(
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              key: option.key,
+              borderRadius: BorderRadius.circular(metrics.smallRadius),
+              onTap: isOptionInteractive
+                  ? () {
+                      if (!isSelected) {
+                        onChanged!(option.value);
+                      }
+                    }
+                  : null,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: metrics.minTouchTarget),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8.0),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 32.0),
+                    alignment: Alignment.center,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: metrics.spacingCompact,
+                    ),
+                    decoration: isSelected
+                        ? BoxDecoration(
+                            color: resolvedThumbColor,
+                            borderRadius:
+                                BorderRadius.circular(metrics.smallRadius),
+                            boxShadow: thumbShadow,
+                          )
+                        : null,
+                    child: labelChild,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Semantics(
       button: true,
       selected: isSelected,
@@ -336,11 +437,7 @@ class DaywellSegmentedControl<T> extends StatelessWidget {
       label: option.semanticLabel ?? option.label,
       child: ExcludeSemantics(
         child: Material(
-          color: isSelected
-              ? (isOptionInteractive
-                  ? thumbColor
-                  : thumbColor.withValues(alpha: 0.7))
-              : Colors.transparent,
+          color: resolvedThumbColor,
           borderRadius: BorderRadius.circular(metrics.smallRadius),
           child: InkWell(
             key: option.key,
@@ -362,10 +459,13 @@ class DaywellSegmentedControl<T> extends StatelessWidget {
               decoration: isSelected
                   ? BoxDecoration(
                       borderRadius: BorderRadius.circular(metrics.smallRadius),
-                      border: Border.all(
-                        color: dividerColor,
-                        width: hairline,
-                      ),
+                      border: useFinanceStyle
+                          ? null
+                          : Border.all(
+                              color: dividerColor,
+                              width: hairline,
+                            ),
+                      boxShadow: useFinanceStyle ? thumbShadow : null,
                     )
                   : null,
               child: labelChild,

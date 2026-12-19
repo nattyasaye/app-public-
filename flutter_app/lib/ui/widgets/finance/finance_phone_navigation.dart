@@ -181,12 +181,19 @@ class _FinanceSectionPickerFallback extends StatelessWidget {
           constraints: BoxConstraints(minHeight: metrics.minTouchTarget),
           padding: EdgeInsets.symmetric(
             horizontal: metrics.spacingCompact,
-            vertical: metrics.spacingSm,
+            vertical: metrics.spacingXs,
           ),
           decoration: BoxDecoration(
-            color: semantic.groupedSecondaryBackground,
-            borderRadius: BorderRadius.circular(metrics.groupedSectionRadius),
-            border: Border.all(color: semantic.separator, width: hairline),
+            color: Theme.of(context).brightness == Brightness.dark
+                ? semantic.groupedSecondaryBackground
+                : semantic.fillSecondary.withValues(alpha: 0.72),
+            borderRadius: BorderRadius.circular(metrics.smallRadius + 2),
+            border: Theme.of(context).brightness == Brightness.dark
+                ? Border.all(
+                    color: semantic.separator.withValues(alpha: 0.55),
+                    width: hairline,
+                  )
+                : null,
           ),
           child: Row(
             children: [

@@ -179,7 +179,12 @@ void main() {
         expect(find.text('Advanced Tools & Setup'), findsNothing);
 
         // Toggle to Income Categories.
-        await tester.tap(find.widgetWithText(ChoiceChip, 'Income Categories'));
+        await tester.tap(
+          find.descendant(
+            of: find.byType(DaywellSegmentedControl<String>),
+            matching: find.text('Income Categories'),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(find.text('Freelance Custom'), findsOneWidget);
         expect(find.text('Books Custom'), findsNothing);
@@ -205,7 +210,12 @@ void main() {
 
         await tester.tap(find.textContaining('Categories ('));
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(ChoiceChip, 'Income Categories'));
+        await tester.tap(
+          find.descendant(
+            of: find.byType(DaywellSegmentedControl<String>),
+            matching: find.text('Income Categories'),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(find.text('Freelance Custom'), findsOneWidget);
 
@@ -220,10 +230,11 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final incomeChip = tester.widget<ChoiceChip>(
-          find.widgetWithText(ChoiceChip, 'Income Categories'),
+        final categoryControl =
+            tester.widget<DaywellSegmentedControl<String>>(
+          find.byType(DaywellSegmentedControl<String>),
         );
-        expect(incomeChip.selected, isTrue);
+        expect(categoryControl.selectedValue, 'income');
         expect(find.text('Freelance Custom'), findsOneWidget);
         expect(find.text('Books Custom'), findsNothing);
       },
@@ -250,7 +261,7 @@ void main() {
             .firstWhere((c) => c.type == 'expense' && c.isDefault);
         final defaultTile = find.ancestor(
           of: find.text(defaultExpense.name),
-          matching: find.byType(ListTile),
+          matching: find.byType(DaywellListRow),
         );
         expect(
           find.descendant(
@@ -281,7 +292,7 @@ void main() {
         // 9. Edit existing category.
         final booksTile = find.ancestor(
           of: find.text('Books Custom'),
-          matching: find.byType(ListTile),
+          matching: find.byType(DaywellListRow),
         );
         await tester.tap(
           find.descendant(
@@ -308,7 +319,7 @@ void main() {
         // 10. Archive and restore toggle.
         final updatedTile = find.ancestor(
           of: find.text('Books Updated'),
-          matching: find.byType(ListTile),
+          matching: find.byType(DaywellListRow),
         );
         await tester.tap(
           find.descendant(
