@@ -10,11 +10,11 @@ import '../../widgets/finance/finance_account_sheets.dart';
 import '../../widgets/finance/finance_account_transaction_history.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
 import '../../widgets/shared_ui_widgets.dart';
-import 'finance_sms_drafts_sheet.dart';
 
-/// Card-first Accounts Workspace: pinned collapsible payment-card-inspired
-/// Daywell account header with circular swipe navigation and embedded
-/// account-specific transaction history.
+/// Card-first Accounts Workspace: full payment-card-inspired Daywell account
+/// carousel with circular swipe navigation and embedded account-specific
+/// transaction history. The card scrolls naturally out of view as you browse
+/// history and reappears when scrolling back to the top.
 ///
 /// Account creation, inspection actions, starting-balance adjustments,
 /// balance-check navigation, and account lifecycle actions live in Finance
@@ -138,9 +138,6 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
     final state = widget.controller.state;
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
-    final brightness = Theme.of(context).brightness;
-    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
 
     final activeUserAccounts = state.activeEtbUserAccounts;
     final archivedAccounts = state.archivedEtbAccounts;
@@ -154,7 +151,6 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
       smsDrafts: state.smsDrafts,
     );
     final summaryById = {for (final s in summaries) s.accountId: s};
-    final discrepancyCount = summaries.where((s) => s.isDiscrepancy).length;
     final resolvedSelectedId = _resolveSelectedAccountId(activeUserAccounts);
     final carouselItems = [
       for (final account in activeUserAccounts)
@@ -202,21 +198,6 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                 return map;
               })();
 
-    final Widget? discrepancyBanner = discrepancyCount > 0
-        ? DaywellStatusBanner.financeCompact(
-            tone: DaywellStatusTone.warning,
-            title: '$discrepancyCount account(s) differ from latest SMS',
-            message:
-                'Tap the account card to compare SMS details or add an entry.',
-            actionLabel: 'Review in Transactions',
-            onActionPressed: widget.onOpenSmsDrafts ??
-                () => FinanceSmsDraftsSheet.openReviewScreen(
-                      context,
-                      controller: widget.controller,
-                      startInSingleDraftReview: false,
-                    ),
-          )
-        : null;
     final Widget? secondaryArchiveSections = _buildSecondaryArchiveSections(
       context,
       archivedAccounts: archivedAccounts,
@@ -246,10 +227,6 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (discrepancyBanner != null) ...[
-                          discrepancyBanner,
-                          SizedBox(height: metrics.spacingCompact),
-                        ],
                         DaywellEmptyState.finance(
                           icon: DaywellIcons.wallet,
                           message: 'No active accounts yet',
@@ -285,50 +262,34 @@ class _FinanceAccountsTabState extends State<FinanceAccountsTab> {
             key: FinanceAccountsTab.scrollViewKey,
             controller: _scrollCtrl,
             slivers: [
-              SliverPersistentHeader(
-                pinned: true,
-                delegate: FinanceAccountHeaderSliverDelegate(
-                  items: carouselItems,
-                  selectedAccountId: resolvedSelectedId,
-                  expandedHeight: headerExtents.maxExtent,
-                  collapsedHeight: headerExtents.minExtent,
-                  cardHeight: headerExtents.cardHeight,
-                  availableWidth: availableWidth,
-                  textScale: textScale,
-                  brightness: brightness,
-                  disableAnimations: disableAnimations,
-                  onSelectedAccountChanged: _handleSelectAccount,
-                  onOpenDetails: (item) =>
-                      FinanceAccountSheets.openAccountDetailSheet(
-                    context,
-                    controller: widget.controller,
-                    account: item.account,
-                    initialSummary: item.summary,
-                    onOpenTransactions: widget.onOpenTransactions,
-                    onOpenMoreReconciliation: widget.onOpenMoreReconciliation,
-                    onOpenSmsDrafts: widget.onOpenSmsDrafts,
-                    onInspectSmsDraft: widget.onInspectSmsDraft,
-                    onOpenPeopleBalances: widget.onOpenPeopleBalances,
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: metrics.spacingXs),
+                  child: FinanceAccountCarousel(
+                    items: carouselItems,
+                    selectedAccountId: resolvedSelectedId,
+                    fixedCardHeight: headerExtents.cardHeight,
+                    onSelectedAccountChanged: _handleSelectAccount,
+                    onOpenDetails: (item) =>
+                        FinanceAccountSheets.openAccountDetailSheet(
+                      context,
+                      controller: widget.controller,
+                      account: item.account,
+                      initialSummary: item.summary,
+                      onOpenTransactions: widget.onOpenTransactions,
+                      onOpenMoreReconciliation: widget.onOpenMoreReconciliation,
+                      onOpenSmsDrafts: widget.onOpenSmsDrafts,
+                      onInspectSmsDraft: widget.onInspectSmsDraft,
+                      onOpenPeopleBalances: widget.onOpenPeopleBalances,
+                    ),
                   ),
                 ),
               ),
-              if (discrepancyBanner != null)
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    hMargin,
-                    metrics.spacingSm,
-                    hMargin,
-                    0.0,
-                  ),
-                  sliver: SliverToBoxAdapter(child: discrepancyBanner),
-                ),
               if (resolvedSelectedItem != null)
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(
                     hMargin,
-                    discrepancyBanner != null
-                        ? metrics.spacingCompact
-                        : metrics.spacingSm,
+                    metrics.spacingSm,
                     hMargin,
                     0.0,
                   ),

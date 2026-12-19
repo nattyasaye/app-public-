@@ -28,6 +28,24 @@ Future<void> _settle(WidgetTester tester) {
   );
 }
 
+void _expectAccountSelectorPosition(
+  WidgetTester tester,
+  int position,
+  int total,
+) {
+  expect(find.text('$position of $total'), findsNothing);
+  final handle = tester.ensureSemantics();
+  try {
+    final selector = find.byKey(FinanceAccountCarousel.accountSelectorKey);
+    expect(
+      tester.getSemantics(selector).label,
+      contains('Account $position of $total'),
+    );
+  } finally {
+    handle.dispose();
+  }
+}
+
 Widget _wrapHost(
   Widget child, {
   ThemeMode themeMode = ThemeMode.light,
@@ -224,7 +242,7 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(find.text('1 of 4'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 1, 4);
 
         // Verify tabular numeric styling on the prominent account card balance.
         final amountText = tester.widget<Text>(
@@ -247,7 +265,7 @@ void main() {
         await _settle(tester);
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
-        expect(find.text('2 of 4'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 2, 4);
         expect(
           find.descendant(
             of: find.byKey(FinanceAccountCarousel.cardKey('acc-card')),
@@ -259,19 +277,19 @@ void main() {
 
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
-        expect(find.text('3 of 4'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 3, 4);
         expect(find.text('Vault · Protected'), findsOneWidget);
         expect(find.text('Protected Vault Balance'), findsOneWidget);
 
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
-        expect(find.text('4 of 4'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 4, 4);
         expect(find.text('Activity for Telebirr Wallet'), findsOneWidget);
 
         // Pressing Next on 4 of 4 wraps circularly back to 1 of 4.
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
-        expect(find.text('1 of 4'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 1, 4);
         expect(find.text('Activity for CBE Checking'), findsOneWidget);
       },
     );
@@ -298,20 +316,13 @@ void main() {
         );
         await _settle(tester);
 
-        // Discrepancy banner & SMS review callback work cleanly.
+        // Duplicate SMS discrepancy card below the account card is removed;
+        // subtle indicator remains on the card itself.
         expect(
           find.text('1 account(s) differ from latest SMS'),
-          findsOneWidget,
+          findsNothing,
         );
-        final smsDraftsBtn = find.text('Review in Transactions');
-        await Scrollable.ensureVisible(
-          tester.element(smsDraftsBtn),
-          alignment: 0.5,
-        );
-        await _settle(tester);
-        await tester.tap(smsDraftsBtn);
-        await _settle(tester);
-        expect(smsDraftsTapped, 1);
+        expect(smsDraftsTapped, 0);
 
         // Top everyday Balance Check button is moved into Settings.
         expect(
@@ -336,10 +347,10 @@ void main() {
           const Offset(-320, 0),
         );
         await _settle(tester);
-        expect(find.text('2 of 4'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 2, 4);
         expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
 
-        // Accessible account counter opens DaywellOptionPicker and selects
+        // Accessible account selector opens DaywellOptionPicker and selects
         // Telebirr Wallet (4 of 4, which has the seeded SMS discrepancy).
         scrollView.controller!.jumpTo(0.0);
         await _settle(tester);
@@ -350,7 +361,7 @@ void main() {
         expect(find.text('Select Account'), findsOneWidget);
         await tester.tap(find.text('Telebirr Wallet').last);
         await _settle(tester);
-        expect(find.text('4 of 4'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 4, 4);
         expect(find.text('Activity for Telebirr Wallet'), findsOneWidget);
         expect(find.text('SMS differs'), findsOneWidget);
         expect(find.textContaining('1 SMS pending'), findsOneWidget);
@@ -365,7 +376,7 @@ void main() {
         expect(find.text('Select Account'), findsOneWidget);
         await tester.tap(find.text('Emergency Vault').last);
         await _settle(tester);
-        expect(find.text('3 of 4'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 3, 4);
         expect(find.text('Activity for Emergency Vault'), findsOneWidget);
 
         // Tapping active selected card opens Account Detail sheet.
@@ -481,7 +492,7 @@ void main() {
         );
         await _settle(tester);
         expect(find.byType(FinanceAccountsTab), findsOneWidget);
-        expect(find.text('2 of 4'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 2, 4);
         expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
 
         // Wide (>=840dp) FinanceView preserves selection too.
@@ -501,7 +512,7 @@ void main() {
           ),
         );
         await _settle(tester);
-        expect(find.text('2 of 4'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 2, 4);
         expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
 
         // Archived & Legacy Non-ETB Archive sections preserve functionality.
@@ -799,7 +810,7 @@ void main() {
         });
         await _settle(tester);
         expect(tester.takeException(), isNull);
-        expect(find.text('1 of 2'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 1, 2);
         // Alphabetical DB order places Second Wallet ahead of Solo Checking.
         expect(find.text('Activity for Second Wallet'), findsOneWidget);
 
@@ -816,7 +827,7 @@ void main() {
               .timeout(const Duration(seconds: 10));
         });
         await _settle(tester);
-        expect(find.text('1 of 3'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 1, 3);
 
         final scrollView = find.byKey(FinanceAccountsTab.scrollViewKey);
         tester.widget<CustomScrollView>(scrollView).controller!.jumpTo(0.0);
@@ -827,7 +838,7 @@ void main() {
         await _settle(tester);
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
-        expect(find.text('3 of 3'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 3, 3);
         expect(find.text('Activity for Third Vault'), findsOneWidget);
 
         // 3 -> 2 accounts while 3rd account selected: keeps Third Vault.
@@ -840,7 +851,7 @@ void main() {
         );
         await _settle(tester);
         expect(tester.takeException(), isNull);
-        expect(find.text('2 of 2'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 2, 2);
         expect(find.text('Activity for Third Vault'), findsOneWidget);
 
         // 2 -> 1 by archiving currently selected non-first account via
@@ -926,13 +937,13 @@ void main() {
           reason: 'addAccount did not complete; '
               'error=${fixture.controller.state.errorMessage}',
         );
-        expect(find.text('1 of 2'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 1, 2);
 
         tester.widget<CustomScrollView>(scrollView).controller!.jumpTo(0.0);
         await _settle(tester);
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
-        expect(find.text('2 of 2'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 2, 2);
         expect(find.text('Activity for Temp Wallet'), findsOneWidget);
 
         final tempWallet = fixture.controller.state.accounts
@@ -1015,14 +1026,14 @@ void main() {
         await _settle(tester);
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
-        expect(find.text('3 of 4'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 3, 4);
         expect(find.text('Activity for Emergency Vault'), findsOneWidget);
 
         // Cross above 680dp and verify selection & navigation controls hold.
         await tester.binding.setSurfaceSize(const Size(760, 820));
         await _settle(tester);
         expect(tester.takeException(), isNull);
-        expect(find.text('3 of 4'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 3, 4);
         expect(find.text('Activity for Emergency Vault'), findsOneWidget);
 
         tester
@@ -1034,29 +1045,29 @@ void main() {
         await _settle(tester);
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
-        expect(find.text('4 of 4'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 4, 4);
         expect(find.text('Activity for Telebirr Wallet'), findsOneWidget);
 
         await tester.tap(find.byKey(FinanceAccountCarousel.previousButtonKey));
         await _settle(tester);
-        expect(find.text('3 of 4'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 3, 4);
         expect(find.text('Activity for Emergency Vault'), findsOneWidget);
 
         // Cross cleanly across 670 -> 690 -> 400 near the 680dp threshold.
         await tester.binding.setSurfaceSize(const Size(670, 820));
         await _settle(tester);
         expect(tester.takeException(), isNull);
-        expect(find.text('3 of 4'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 3, 4);
 
         await tester.binding.setSurfaceSize(const Size(690, 820));
         await _settle(tester);
         expect(tester.takeException(), isNull);
-        expect(find.text('3 of 4'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 3, 4);
 
         await tester.binding.setSurfaceSize(const Size(400, 820));
         await _settle(tester);
         expect(tester.takeException(), isNull);
-        expect(find.text('3 of 4'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 3, 4);
         expect(find.text('Activity for Emergency Vault'), findsOneWidget);
 
         tester
@@ -1068,7 +1079,7 @@ void main() {
         await _settle(tester);
         await tester.tap(find.byKey(FinanceAccountCarousel.previousButtonKey));
         await _settle(tester);
-        expect(find.text('2 of 4'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 2, 4);
         expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
       },
     );
@@ -1322,7 +1333,7 @@ void main() {
         await _settle(tester);
         await tester.tap(find.text('Telebirr Main').last);
         await _settle(tester);
-        expect(find.text('4 of 4'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 4, 4);
         expect(find.text('SMS matched'), findsOneWidget);
       },
     );
@@ -1351,7 +1362,7 @@ void main() {
         await _settle(tester);
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
-        expect(find.text('2 of 4'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 2, 4);
         expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
 
         // Unmount FinanceAccountsTab while keeping the PageStorageBucket alive.
@@ -1377,7 +1388,7 @@ void main() {
         );
         await _settle(tester);
         expect(tester.takeException(), isNull);
-        expect(find.text('2 of 4'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 2, 4);
         expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
       },
     );

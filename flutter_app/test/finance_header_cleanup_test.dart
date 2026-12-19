@@ -167,11 +167,24 @@ void main() {
         expect(find.byTooltip('Quick Capture'), findsNothing);
         expect(find.byTooltip('1-Tap Quick Capture'), findsNothing);
 
-        // Finance More and global More & Settings stay on one aligned row.
+        // Finance header uses compact single-row mode with Finance identity
+        // aligned directly beside Finance More and global More & Settings.
+        final navBar = tester.widget<DaywellNavBar>(find.byType(DaywellNavBar));
+        expect(navBar.largeTitle, isFalse);
+        final financeTitle = find.descendant(
+          of: find.byType(DaywellNavBar),
+          matching: find.text('Finance'),
+        );
         final phoneMore = find.byKey(FinanceView.phoneMoreButtonKey);
         final globalMore = find.byKey(FinanceView.moreSettingsButtonKey);
+        expect(financeTitle, findsOneWidget);
         expect(phoneMore, findsOneWidget);
         expect(globalMore, findsOneWidget);
+        expect(
+          (tester.getCenter(financeTitle).dy - tester.getCenter(globalMore).dy)
+              .abs(),
+          lessThan(4.0),
+        );
         expect(
           (tester.getCenter(phoneMore).dy - tester.getCenter(globalMore).dy)
               .abs(),
@@ -631,6 +644,56 @@ void main() {
         expect(find.byKey(FinanceView.quickCaptureButtonKey), findsNothing);
         expect(find.byKey(FinanceView.phoneMoreButtonKey), findsOneWidget);
         expect(find.byKey(FinanceView.moreSettingsButtonKey), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Compact Finance header handles 320dp + 2.0x text scale cleanly with '
+      'global module access, Finance More, and global More & Settings intact',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(320, 760));
+        addTearDown(() => unawaited(tester.binding.setSurfaceSize(null)));
+        tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+        final created = await _createShellFixture(tester);
+        final shell = DaywellShellController();
+        addTearDown(shell.dispose);
+
+        await tester.pumpWidget(
+          DaywellApp(
+            stateManager: created.state,
+            shellController: shell,
+          ),
+        );
+        await _settle(tester);
+
+        await tester.tap(
+          find.descendant(
+            of: find.byType(NavigationBar),
+            matching: find.text('Finance'),
+          ),
+        );
+        await _settle(tester);
+
+        expect(find.byType(DaywellNavBar), findsOneWidget);
+        expect(
+          tester.widget<DaywellNavBar>(find.byType(DaywellNavBar)).largeTitle,
+          isFalse,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(DaywellNavBar),
+            matching: find.text('Finance'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byKey(FinanceView.phoneMoreButtonKey), findsOneWidget);
+        expect(find.byKey(FinanceView.moreSettingsButtonKey), findsOneWidget);
+        expect(find.byKey(FinanceView.recordButtonKey), findsNothing);
+        expect(find.byKey(FinanceView.quickCaptureButtonKey), findsNothing);
+        expect(find.byType(NavigationBar), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

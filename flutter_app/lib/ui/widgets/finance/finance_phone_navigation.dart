@@ -247,11 +247,16 @@ class FinancePhoneMoreScreen extends StatelessWidget {
     'finance_phone_more_account_management',
   );
 
+  static const Key resetDailyReviewKey = ValueKey<String>(
+    'finance_phone_more_reset_daily_review',
+  );
+
   final FinanceModuleState financeState;
   final bool showLegacyArchive;
   final ValueChanged<FinanceDestination> onSelectDestination;
   final VoidCallback onReopenSetup;
   final VoidCallback? onOpenAccountManagement;
+  final VoidCallback? onResetTodayFinanceReview;
 
   const FinancePhoneMoreScreen({
     super.key,
@@ -260,6 +265,7 @@ class FinancePhoneMoreScreen extends StatelessWidget {
     required this.onSelectDestination,
     required this.onReopenSetup,
     this.onOpenAccountManagement,
+    this.onResetTodayFinanceReview,
   });
 
   Widget _buildMoreRow({
@@ -427,6 +433,15 @@ class FinancePhoneMoreScreen extends StatelessWidget {
                     'Open guided account setup again while keeping existing accounts and entries safe',
                 onTap: onReopenSetup,
               ),
+              if (onResetTodayFinanceReview != null)
+                _buildMoreRow(
+                  key: resetDailyReviewKey,
+                  icon: DaywellIcons.eventAvailable,
+                  title: "Reset Today's Finance Review",
+                  subtitle:
+                      "Show today's daily review confirmation again after 20:00 without changing any entries",
+                  onTap: onResetTodayFinanceReview!,
+                ),
             ],
           ),
         ],

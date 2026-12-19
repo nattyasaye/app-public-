@@ -6,6 +6,7 @@ import '../../domain/daily_rhythm/daily_rhythm_engine.dart';
 import '../../domain/daily_rhythm/daily_rhythm_models.dart';
 import '../../domain/daily_rhythm/daily_rhythm_workflows.dart';
 import '../../domain/finance/double_entry_engine.dart';
+import '../../domain/finance/finance_sms_models.dart';
 import '../../domain/tasks/task_models.dart';
 import './daily_rhythm_state.dart';
 
@@ -197,6 +198,61 @@ class DailyRhythmController extends ChangeNotifier {
     if (!affectedToday) return null;
 
     final existing = _state.dayFor(todayIso);
+    final result = DailyRhythmEngine.applyFinanceLedgerChange(
+      record: existing,
+      dateIso: todayIso,
+      nowIso: nowIso,
+      today: resolvedToday,
+      todayInstant: todayInstant,
+    );
+    return _commitMutation(
+      result,
+      today: resolvedToday,
+      todayInstant: todayInstant,
+    );
+  }
+
+  Future<DailyRhythmMutationResult> reopenFinanceDay({
+    required String dateIso,
+    String targetStatus = DailyRhythmFinanceCloseStatuses.open,
+    String? nowIso,
+    CalendarDate? today,
+    DateTime? todayInstant,
+  }) async {
+    final existing = _state.dayFor(dateIso);
+    final result = DailyRhythmEngine.reopenFinanceDay(
+      record: existing,
+      dateIso: dateIso,
+      targetStatus: targetStatus,
+      nowIso: nowIso,
+      today: today,
+      todayInstant: todayInstant,
+    );
+    return _commitMutation(result, today: today, todayInstant: todayInstant);
+  }
+
+  /// Reopens today's confirmed daily Finance review (as a single
+  /// `needs_reconfirmation` status) when one or more genuinely new, relevant
+  /// SMS transaction drafts arrive after confirmation.
+  Future<DailyRhythmMutationResult?> handleFinanceSmsDraftsImported({
+    required List<FinanceSmsDraftModel> newlyImportedDrafts,
+    String? nowIso,
+    CalendarDate? today,
+    DateTime? todayInstant,
+  }) async {
+    final resolvedToday = DailyRhythmEngine.resolveToday(
+      today: today,
+      todayInstant: todayInstant,
+    );
+    final todayIso = resolvedToday.toIsoString();
+    final existing = _state.dayFor(todayIso);
+    final relevant = DailyRhythmWorkflows.filterSmsDraftsReopeningFinanceReview(
+      newlyImportedDrafts: newlyImportedDrafts,
+      todayRecord: existing,
+      todayIso: todayIso,
+    );
+    if (relevant.isEmpty) return null;
+
     final result = DailyRhythmEngine.applyFinanceLedgerChange(
       record: existing,
       dateIso: todayIso,

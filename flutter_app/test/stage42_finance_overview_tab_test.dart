@@ -9,7 +9,6 @@ import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
-import 'package:personal_management_app/ui/screens/finance/finance_composer_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_overview_tab.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_shared_widgets.dart';
@@ -226,8 +225,8 @@ void main() {
 
   group('Stage 4.2 — FinanceOverviewTab Visual Migration & Regression', () {
     testWidgets(
-      'Renders Hero Card, Prepaid Credit, This Month Top Spending progress, '
-      'DaywellGroupedSection Accounts snapshot, and Legacy Archive',
+      'Renders Hero Card, Prepaid Credit, Income vs Expenses snapshot, '
+      'Spending Breakdown, 7-Day Trend, Recent Activity, and Legacy Archive',
       (WidgetTester tester) async {
         final fixture = await _createOverviewFixture(
           tester,
@@ -237,6 +236,7 @@ void main() {
         );
 
         var openedReports = 0;
+        var openedTransactions = 0;
         var openedAccounts = 0;
         var openedPeople = 0;
         var openedLegacy = 0;
@@ -246,6 +246,7 @@ void main() {
             FinanceOverviewTab(
               controller: fixture.controller,
               onOpenReports: () => openedReports += 1,
+              onOpenTransactions: () => openedTransactions += 1,
               onOpenAccounts: () => openedAccounts += 1,
               onOpenPeopleBalances: () => openedPeople += 1,
               onOpenLegacyArchive: () => openedLegacy += 1,
@@ -319,29 +320,47 @@ void main() {
         await _settle(tester);
         expect(find.text('1 more notice'), findsOneWidget);
 
-        // This Month summary + DaywellProgressBar.finance Top Spending.
+        // This Month summary + Spending Breakdown + 7-Day Trend + Recent Activity.
         await tester.ensureVisible(find.text('This Month'));
         await _settle(tester);
         expect(find.text('This Month'), findsOneWidget);
-        expect(find.text('Income'), findsOneWidget);
+        expect(find.text('Income'), findsWidgets);
         expect(find.text('Expenses'), findsOneWidget);
         expect(find.text('Net'), findsOneWidget);
-        expect(find.text('Top Spending'), findsOneWidget);
+        expect(find.text('Spending Breakdown'), findsOneWidget);
         expect(find.byType(DaywellProgressBar), findsAtLeastNWidgets(1));
 
         await tester.tap(find.text('Full Report'));
         await _settle(tester);
         expect(openedReports, 1);
 
-        // Accounts snapshot using DaywellGroupedSection & DaywellListRow.
-        await tester.ensureVisible(find.text('CBE Checking 5678'));
+        // 7-Day Trend renders when real activity exists.
+        await tester.ensureVisible(find.text('7-Day Trend'));
         await _settle(tester);
-        expect(find.byType(DaywellGroupedSection), findsAtLeastNWidgets(1));
-        expect(find.byType(DaywellListRow), findsAtLeastNWidgets(3));
-        expect(find.text('SMS differs'), findsOneWidget);
-        expect(find.text('Prepaid 500.00 ETB'), findsOneWidget);
+        expect(find.byKey(FinanceOverviewTab.trendChartCardKey), findsOneWidget);
 
-        await tester.tap(find.text('Manage'));
+        // Recent Activity replaces embedded Accounts snapshot on Overview.
+        expect(find.text('Manage'), findsNothing);
+        expect(find.text('CBE Checking 5678'), findsNothing);
+        expect(find.text('SMS differs'), findsNothing);
+        expect(find.text('Prepaid 500.00 ETB'), findsNothing);
+
+        await tester.ensureVisible(find.text('Recent Activity'));
+        await _settle(tester);
+        expect(
+          find.byKey(FinanceOverviewTab.recentActivitySectionKey),
+          findsOneWidget,
+        );
+        expect(find.byType(DaywellGroupedSection), findsAtLeastNWidgets(1));
+        expect(find.byType(DaywellListRow), findsAtLeastNWidgets(1));
+        await tester.tap(find.text('View All'));
+        await _settle(tester);
+        expect(openedTransactions, 1);
+
+        // Tapping the alert strip still navigates to Accounts.
+        await tester.ensureVisible(find.text('Check Accounts'));
+        await _settle(tester);
+        await tester.tap(find.text('Check Accounts'));
         await _settle(tester);
         expect(openedAccounts, 1);
 
@@ -363,8 +382,8 @@ void main() {
     );
 
     testWidgets(
-      'Shortfall badge & banner, Breakdown sheet, Quick Actions, >6 Accounts '
-      '"View All" row, and empty Accounts state work properly',
+      'Shortfall badge & banner, Breakdown sheet, omitted recording actions '
+      '& Accounts, hidden empty 7-Day Trend, and empty Recent Activity work',
       (WidgetTester tester) async {
         final manyAccounts = <AccountModel>[
           for (var i = 1; i <= 7; i++)
@@ -384,7 +403,7 @@ void main() {
         );
 
         var openedPlan = 0;
-        var openedAccounts = 0;
+        var openedTransactions = 0;
         var openedSmsDrafts = 0;
 
         await tester.pumpWidget(
@@ -392,7 +411,7 @@ void main() {
             FinanceOverviewTab(
               controller: fixture.controller,
               onOpenPlan: () => openedPlan += 1,
-              onOpenAccounts: () => openedAccounts += 1,
+              onOpenTransactions: () => openedTransactions += 1,
               onOpenSmsDrafts: () => openedSmsDrafts += 1,
             ),
           ),
@@ -417,43 +436,19 @@ void main() {
         await _settle(tester);
         expect(find.text('Available to Spend Breakdown'), findsNothing);
 
-        // Quick Actions (tonal circular tiles with >=48dp touch targets).
-        for (final id in const ['expense', 'income', 'transfer', 'more']) {
-          final tileFinder = find.byKey(FinanceOverviewTab.quickActionKey(id));
-          final tileSize = tester.getSize(tileFinder);
-          expect(tileSize.height, greaterThanOrEqualTo(48.0));
-          expect(tileSize.width, greaterThanOrEqualTo(48.0));
-        }
+        // Quick Actions & embedded Accounts are removed from Overview.
+        expect(find.text('Expense'), findsNothing);
+        expect(find.text('Transfer'), findsNothing);
+        expect(find.text('Split Expense'), findsNothing);
+        expect(find.text('Lend'), findsNothing);
+        expect(find.text('Borrow'), findsNothing);
+        expect(find.text('SMS Import'), findsNothing);
+        expect(find.text('View All 7 Accounts'), findsNothing);
+        expect(find.text('ETB Account 1'), findsNothing);
 
-        await tester
-            .tap(find.byKey(FinanceOverviewTab.quickActionKey('expense')));
-        await _settle(tester);
-        expect(find.byType(FinanceComposerSheet), findsOneWidget);
-        await tester.binding.handlePopRoute();
-        await _settle(tester);
-
-        await tester.tap(find.byKey(FinanceOverviewTab.quickActionKey('more')));
-        await _settle(tester);
-        expect(find.text('Less'), findsOneWidget);
-        expect(find.text('Split Expense'), findsOneWidget);
-        expect(find.text('Lend'), findsOneWidget);
-        expect(find.text('Borrow'), findsOneWidget);
-        expect(find.text('SMS Import'), findsOneWidget);
-
-        await tester.ensureVisible(find.text('SMS Import'));
-        await _settle(tester);
-        await tester.tap(find.text('SMS Import'));
-        await _settle(tester);
-        expect(openedSmsDrafts, 1);
-
-        // >6 Accounts snapshot caps at 6 rows + "View All 7 Accounts" row.
-        await tester.ensureVisible(find.text('View All 7 Accounts'));
-        await _settle(tester);
-        expect(find.text('ETB Account 6'), findsOneWidget);
-        expect(find.text('ETB Account 7'), findsNothing);
-        await tester.tap(find.text('View All 7 Accounts'));
-        await _settle(tester);
-        expect(openedAccounts, 1);
+        // No real daily activity -> 7-Day Trend card is hidden (no fake chart).
+        expect(find.byKey(FinanceOverviewTab.trendChartCardKey), findsNothing);
+        expect(openedSmsDrafts, 0);
 
         // Planning horizon date picker & Reset Month button.
         final nextEnd = CalendarDate(year: 2026, month: 12, day: 28);
@@ -499,7 +494,7 @@ void main() {
         await tester.binding.handlePopRoute();
         await _settle(tester);
 
-        // Empty Accounts uses DaywellEmptyState.finance compact grouped.
+        // Empty Recent Activity routes cleanly to Transactions.
         final emptyFixture = await _createOverviewFixture(
           tester,
           initialAccounts: const <AccountModel>[],
@@ -508,17 +503,17 @@ void main() {
           _wrapHost(
             FinanceOverviewTab(
               controller: emptyFixture.controller,
-              onOpenAccounts: () => openedAccounts += 1,
+              onOpenTransactions: () => openedTransactions += 1,
             ),
           ),
         );
         await _settle(tester);
-        await tester.ensureVisible(find.text('No active accounts yet'));
+        await tester.ensureVisible(find.text('No recent activity yet'));
         await _settle(tester);
         expect(find.byType(DaywellEmptyState), findsOneWidget);
-        await tester.tap(find.text('Go to Accounts'));
+        await tester.tap(find.text('Go to Transactions'));
         await _settle(tester);
-        expect(openedAccounts, 2);
+        expect(openedTransactions, 1);
       },
     );
 
@@ -555,21 +550,11 @@ void main() {
           );
           await _settle(tester);
 
-          // Expand Quick Actions & Breakdown sheet under 320dp + 2.0x scale.
+          // Scroll full snapshot & open Breakdown sheet under 320dp + 2.0x scale.
           final listScrollable = find.descendant(
             of: find.byType(ListView),
             matching: find.byType(Scrollable),
           );
-          await tester.scrollUntilVisible(
-            find.text('More'),
-            200,
-            scrollable: listScrollable,
-          );
-          await tester.ensureVisible(find.text('More'));
-          await _settle(tester);
-          await tester.tap(find.text('More'));
-          await _settle(tester);
-
           await tester.drag(
             find.byType(ListView),
             const Offset(0, -1400),

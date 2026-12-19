@@ -1,5 +1,6 @@
 import '../../core/date/shared_date.dart';
 import '../finance/double_entry_engine.dart';
+import '../finance/finance_sms_models.dart';
 import '../tasks/daily_planning_engine.dart';
 import '../tasks/task_models.dart';
 import './daily_rhythm_engine.dart';
@@ -431,6 +432,95 @@ class DailyRhythmWorkflows {
           ? "I've reviewed today's transactions"
           : 'No transactions today',
     );
+  }
+
+  /// Hour threshold in Africa/Addis_Ababa local time (UTC+3, no DST) when the
+  /// daily Finance review card becomes visible.
+  static const int financeReviewStartHour = 20;
+
+  /// Returns `true` when [nowLocal] (or [nowUtc] converted to Ethiopia UTC+3)
+  /// is at or after 20:00 local time.
+  static bool isFinanceReviewWindowOpen({
+    DateTime? nowUtc,
+    LocalDateTime? nowLocal,
+  }) {
+    final LocalDateTime resolved = nowLocal ??
+        LocalDateTime.fromUtcInstant((nowUtc ?? EthiopiaClock.nowUtc()).toUtc());
+    return resolved.hour >= financeReviewStartHour;
+  }
+
+  /// Determines whether the daily Finance review confirmation card should be
+  /// visible in Transactions for [dateIso].
+  ///
+  /// - Hidden strictly before 20:00 Africa/Addis_Ababa (UTC+3).
+  /// - At or after 20:00, visible if [record] is missing, for another date,
+  ///   or not yet confirmed (including `needs_reconfirmation`).
+  static bool shouldShowFinanceReviewCard({
+    required DailyRhythmDayEntity? record,
+    required String dateIso,
+    DateTime? nowUtc,
+    LocalDateTime? nowLocal,
+  }) {
+    if (!isFinanceReviewWindowOpen(nowUtc: nowUtc, nowLocal: nowLocal)) {
+      return false;
+    }
+    if (record == null || record.dateIso != dateIso) {
+      return true;
+    }
+    return !DailyRhythmFinanceCloseStatuses.isClosed(
+      record.financeCloseStatus,
+    );
+  }
+
+  /// Filters newly inserted SMS drafts to only those genuinely relevant new
+  /// transaction arrivals that should reopen an already-confirmed daily review.
+  ///
+  /// Safeguards:
+  /// - Only evaluates when [todayRecord] is already closed (`closed_*`).
+  /// - Excludes non-`needsReview` drafts (`unrecognized`, `dismissed`,
+  ///   `approved`), non-ledger notices, and zero-amount alerts.
+  /// - Excludes historical SMS whose effective Ethiopia date is not [todayIso].
+  /// - Excludes SMS received at or before the confirmation timestamp.
+  /// - Callers must only pass newly inserted drafts (duplicates and existing
+  ///   drafts are never passed here).
+  static List<FinanceSmsDraftModel> filterSmsDraftsReopeningFinanceReview({
+    required List<FinanceSmsDraftModel> newlyImportedDrafts,
+    required DailyRhythmDayEntity? todayRecord,
+    required String todayIso,
+  }) {
+    if (newlyImportedDrafts.isEmpty || todayRecord == null) {
+      return const <FinanceSmsDraftModel>[];
+    }
+    if (!DailyRhythmFinanceCloseStatuses.isClosed(
+      todayRecord.financeCloseStatus,
+    )) {
+      return const <FinanceSmsDraftModel>[];
+    }
+
+    final DateTime? closedAtUtc = todayRecord.financeClosedAt != null
+        ? DateTime.tryParse(todayRecord.financeClosedAt!)?.toUtc()
+        : null;
+
+    final matches = <FinanceSmsDraftModel>[];
+    for (final draft in newlyImportedDrafts) {
+      if (draft.status != SmsDraftStatus.needsReview) continue;
+      if (draft.isNonLedgerNotice) continue;
+      if (draft.principalCents <= 0) continue;
+
+      final CalendarDate effectiveDate =
+          CalendarDate.tryParse(draft.transactionDateIso) ??
+              CalendarDate.fromUtcInstantInEthiopia(draft.receivedAtUtc);
+      if (effectiveDate.toIsoString() != todayIso) continue;
+
+      if (closedAtUtc != null &&
+          !draft.receivedAtUtc.toUtc().isAfter(closedAtUtc)) {
+        continue;
+      }
+
+      matches.add(draft);
+    }
+
+    return List<FinanceSmsDraftModel>.unmodifiable(matches);
   }
 
   static List<String> _buildDateLedgerSignatures(

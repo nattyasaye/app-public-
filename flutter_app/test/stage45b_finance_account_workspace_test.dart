@@ -29,6 +29,24 @@ Future<void> _settle(WidgetTester tester) {
   );
 }
 
+void _expectAccountSelectorPosition(
+  WidgetTester tester,
+  int position,
+  int total,
+) {
+  expect(find.text('$position of $total'), findsNothing);
+  final handle = tester.ensureSemantics();
+  try {
+    final selector = find.byKey(FinanceAccountCarousel.accountSelectorKey);
+    expect(
+      tester.getSemantics(selector).label,
+      contains('Account $position of $total'),
+    );
+  } finally {
+    handle.dispose();
+  }
+}
+
 Widget _wrapHost(
   Widget child, {
   ThemeMode themeMode = ThemeMode.light,
@@ -381,8 +399,8 @@ void main() {
         );
         await _settle(tester);
 
-        // Selected: CBE Checking (1 of 5).
-        expect(find.text('1 of 5'), findsOneWidget);
+        // Selected: CBE Checking (1 of 5, exposed via Semantics only).
+        _expectAccountSelectorPosition(tester, 1, 5);
         final scrollView = find.byKey(FinanceAccountsTab.scrollViewKey);
         await tester.dragUntilVisible(
           find.text('Activity for CBE Checking'),
@@ -480,7 +498,7 @@ void main() {
           const Offset(-340, 0),
         );
         await _settle(tester);
-        expect(find.text('2 of 5'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 2, 5);
         await tester.dragUntilVisible(
           find.text('Activity for Dashen Credit Card'),
           scrollView,
@@ -503,7 +521,7 @@ void main() {
         expect(find.text('Select Account'), findsOneWidget);
         await tester.tap(find.text('Telebirr Wallet').last);
         await _settle(tester);
-        expect(find.text('5 of 5'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 5, 5);
         await tester.dragUntilVisible(
           find.text('Activity for Telebirr Wallet'),
           scrollView,
@@ -528,7 +546,7 @@ void main() {
         await _settle(tester);
         await tester.tap(find.byKey(FinanceAccountCarousel.previousButtonKey));
         await _settle(tester);
-        expect(find.text('4 of 5'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 4, 5);
         await tester.dragUntilVisible(
           find.text('No transactions for Quiet Cash Pocket yet'),
           scrollView,
@@ -538,17 +556,9 @@ void main() {
           find.text('No transactions for Quiet Cash Pocket yet'),
           findsOneWidget,
         );
-        final recordTransactionButton = find.text('Record Transaction');
-        await Scrollable.ensureVisible(
-          tester.element(recordTransactionButton),
-          alignment: 0.5,
-        );
-        await _settle(tester);
-        await tester.tap(recordTransactionButton);
-        await _settle(tester);
-        expect(find.text('Record Transaction'), findsWidgets);
-        await tester.tap(find.byTooltip('Close').last);
-        await _settle(tester);
+        // Record shortcut is intentionally removed from Accounts.
+        expect(find.text('+ Record'), findsNothing);
+        expect(find.text('Record Transaction'), findsNothing);
 
         // Circular forward swipe from last account (5 of 5) wraps to 1 of 5.
         jumpToTop();
@@ -557,13 +567,13 @@ void main() {
         await _settle(tester);
         await tester.tap(find.text('Telebirr Wallet').last);
         await _settle(tester);
-        expect(find.text('5 of 5'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 5, 5);
         await tester.drag(
           find.byKey(FinanceAccountCarousel.pageViewKey),
           const Offset(-340, 0),
         );
         await _settle(tester);
-        expect(find.text('1 of 5'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 1, 5);
         expect(find.text('Activity for CBE Checking'), findsOneWidget);
 
         // Circular backward swipe from first account (1 of 5) wraps to 5 of 5.
@@ -572,35 +582,19 @@ void main() {
           const Offset(340, 0),
         );
         await _settle(tester);
-        expect(find.text('5 of 5'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 5, 5);
         expect(find.text('Activity for Telebirr Wallet'), findsOneWidget);
       },
     );
 
     testWidgets(
-      '2. Collapses expanded Daywell card into pinned sticky summary on '
-      'scroll down, supports switching while collapsed, and restores on scroll '
-      'back up',
+      '2. Scrolls full account card completely away with no compact sticky '
+      'summary bar and reveals it again when scrolling back to the top',
       (WidgetTester tester) async {
         final fixture = await _createWorkspaceFixture(
           tester,
           extraCbeExpenses: 22,
         );
-        // Seed enough Emergency Vault rows via transfers (Savings Vaults reject
-        // direct income) so switching to it while scrolled keeps scroll extent
-        // past the collapse threshold and keeps the sticky bar pinned.
-        await tester.runAsync(() async {
-          for (var i = 0; i < 12; i++) {
-            final day = (1 + i).toString().padLeft(2, '0');
-            await fixture.controller.recordTransfer(
-              fromAssetAccountId: 'acc-cbe',
-              toAssetAccountId: 'acc-vault',
-              amountCents: 10000 + i * 500,
-              date: '2026-10-$day',
-              description: 'Vault Scroll Transfer #$i',
-            );
-          }
-        });
 
         await tester.binding.setSurfaceSize(const Size(420, 820));
         addTearDown(() => unawaited(tester.binding.setSurfaceSize(null)));
@@ -610,7 +604,7 @@ void main() {
         );
         await _settle(tester);
 
-        // Expanded card visible at top; sticky summary bar hidden.
+        // Full account card visible at top; no compact sticky summary bar.
         expect(find.text('DAYWELL'), findsWidgets);
         expect(
           find.byKey(FinanceAccountStickySummaryBar.barKey),
@@ -623,72 +617,17 @@ void main() {
         await _settle(tester);
         expect(tester.takeException(), isNull);
 
-        // Sticky summary bar is pinned showing selected account & amount
-        // without prominent Switch or management action buttons.
-        final stickyBar = find.byKey(FinanceAccountStickySummaryBar.barKey);
-        expect(stickyBar, findsOneWidget);
+        // Full card scrolls away completely and is NOT replaced by sticky bar.
         expect(
-          find.descendant(
-            of: stickyBar,
-            matching: find.text('CBE Checking'),
-          ),
-          findsOneWidget,
+          find.byKey(FinanceAccountStickySummaryBar.barKey),
+          findsNothing,
         );
-        expect(find.text('Switch'), findsNothing);
-        expect(find.byTooltip('Selected account actions'), findsNothing);
+        expect(
+          find.byKey(FinanceAccountCarousel.pageViewKey),
+          findsNothing,
+        );
 
-        // Circular backward swipe on sticky bar from 1st account wraps to last
-        // account (Telebirr Wallet, 5 of 5) and updates history.
-        await tester.fling(stickyBar, const Offset(320, 0), 800);
-        await _settle(tester);
-        expect(tester.takeException(), isNull);
-        expect(
-          find.descendant(
-            of: stickyBar,
-            matching: find.text('Telebirr Wallet'),
-          ),
-          findsOneWidget,
-        );
-        expect(find.text('Activity for Telebirr Wallet'), findsOneWidget);
-        expect(find.text('Telebirr Coffee Shop'), findsOneWidget);
-
-        // Circular forward swipe from last account wraps back to CBE Checking
-        // (1 of 5), then forward again to Dashen Credit Card (2 of 5).
-        await tester.fling(stickyBar, const Offset(-320, 0), 800);
-        await _settle(tester);
-        expect(
-          find.descendant(
-            of: stickyBar,
-            matching: find.text('CBE Checking'),
-          ),
-          findsOneWidget,
-        );
-        await tester.fling(stickyBar, const Offset(-320, 0), 800);
-        await _settle(tester);
-        expect(
-          find.descendant(
-            of: stickyBar,
-            matching: find.text('Dashen Credit Card'),
-          ),
-          findsOneWidget,
-        );
-        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
-        expect(find.text('Card Supermarket'), findsOneWidget);
-
-        // Swipe forward once more to Emergency Vault (3 of 5).
-        await tester.fling(stickyBar, const Offset(-320, 0), 800);
-        await _settle(tester);
-        expect(
-          find.descendant(
-            of: stickyBar,
-            matching: find.text('Emergency Vault'),
-          ),
-          findsOneWidget,
-        );
-        expect(find.text('Activity for Emergency Vault'), findsOneWidget);
-
-        // Scroll back to the top -> restores expanded card synced on Emergency
-        // Vault (3 of 5).
+        // Scroll back to the top -> full account card reveals naturally.
         await tester.drag(scrollView, const Offset(0, 720));
         await _settle(tester);
         expect(tester.takeException(), isNull);
@@ -696,9 +635,12 @@ void main() {
           find.byKey(FinanceAccountStickySummaryBar.barKey),
           findsNothing,
         );
-        expect(find.text('3 of 5'), findsOneWidget);
-        expect(find.text('Emergency Vault'), findsWidgets);
-        expect(find.text('Activity for Emergency Vault'), findsOneWidget);
+        expect(
+          find.byKey(FinanceAccountCarousel.pageViewKey),
+          findsOneWidget,
+        );
+        _expectAccountSelectorPosition(tester, 1, 5);
+        expect(find.text('Activity for CBE Checking'), findsOneWidget);
       },
     );
 
@@ -758,7 +700,7 @@ void main() {
           ),
         );
         await _settle(tester);
-        expect(find.text('2 of 5'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 2, 5);
         await tester.dragUntilVisible(
           find.text('Activity for Dashen Credit Card'),
           find.byKey(FinanceAccountsTab.scrollViewKey),
@@ -829,7 +771,7 @@ void main() {
           ),
         );
         await _settle(tester);
-        expect(find.text('2 of 5'), findsOneWidget);
+        _expectAccountSelectorPosition(tester, 2, 5);
         await tester.dragUntilVisible(
           find.text('Activity for Dashen Credit Card'),
           find.byKey(FinanceAccountsTab.scrollViewKey),
@@ -840,8 +782,8 @@ void main() {
     );
 
     testWidgets(
-      '4. Handles 320dp + 2.0x text scale across Light & Dark modes, sticky '
-      'bar >=48dp touch targets, TalkBack semantics, pagination, and '
+      '4. Handles 320dp + 2.0x text scale across Light & Dark modes, no '
+      'compact sticky bar on scroll, pagination, and '
       'non-Finance DaywellTheme isolation',
       (WidgetTester tester) async {
         final fixture = await _createWorkspaceFixture(
@@ -863,35 +805,15 @@ void main() {
           await _settle(tester);
           expect(tester.takeException(), isNull);
 
-          // Scroll down to activate sticky bar at 320dp + 2.0x scale.
+          // Scroll deeply down at 320dp + 2.0x scale: no sticky bar shown.
           final scrollView = find.byKey(FinanceAccountsTab.scrollViewKey);
           tester.widget<CustomScrollView>(scrollView).controller!.jumpTo(640.0);
           await _settle(tester);
           expect(tester.takeException(), isNull);
-
-          final stickyBar = find.byKey(FinanceAccountStickySummaryBar.barKey);
-          expect(stickyBar, findsOneWidget);
-
-          final summaryTrigger = find.descendant(
-            of: stickyBar,
-            matching: find.byType(InkWell),
-          );
           expect(
-            tester.getSize(summaryTrigger.first).height,
-            greaterThanOrEqualTo(48.0),
+            find.byKey(FinanceAccountStickySummaryBar.barKey),
+            findsNothing,
           );
-
-          final summarySemantics = find.descendant(
-            of: stickyBar,
-            matching: find.byWidgetPredicate(
-              (w) =>
-                  w is Semantics &&
-                  (w.properties.label?.startsWith('CBE Checking,') ?? false) &&
-                  (w.properties.label?.contains('Swipe left or right') ??
-                      false),
-            ),
-          );
-          expect(summarySemantics, findsOneWidget);
         }
 
         // Load More pagination in Light mode at standard scale.

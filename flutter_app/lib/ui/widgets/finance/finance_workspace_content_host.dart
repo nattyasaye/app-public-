@@ -254,6 +254,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
       FinanceDestination.legacyMore => FinanceMoreTab(
           key: key,
           controller: controller,
+          dailyRhythmController: dailyRhythmController,
           onOpenAccounts: () =>
               onSelectDestination(FinanceDestination.accounts),
           onOpenAccountManagement: onOpenAccountManagement,

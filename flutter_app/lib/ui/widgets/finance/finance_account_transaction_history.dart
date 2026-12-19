@@ -7,7 +7,6 @@ import '../../../core/date/shared_date.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/unified_transaction_presenter.dart';
-import '../../screens/finance/finance_composer_sheet.dart';
 import '../shared_ui_widgets.dart';
 import 'finance_shared_widgets.dart';
 import 'finance_transaction_detail_sheet.dart';
@@ -544,15 +543,6 @@ class _FinanceAccountTransactionHistoryState
           title: 'Account Transactions',
           subtitle: 'Activity for ${widget.account.name}',
           count: historyData.etbEntries.length,
-          trailing: DaywellButton.finance(
-            label: '+ Record',
-            variant: DaywellFinanceButtonVariant.tinted,
-            size: DaywellFinanceButtonSize.small,
-            onPressed: () => FinanceComposerSheet.show(
-              context,
-              controller: widget.controller,
-            ),
-          ),
         ),
         if (showVoidedToggle) ...[
           SizedBox(height: metrics.spacingSm),
@@ -586,18 +576,13 @@ class _FinanceAccountTransactionHistoryState
                 ? '${historyData.hiddenVoidedEtbCount} voided or superseded '
                     'entry(s) hidden.'
                 : 'Income, expenses, transfers, splits, and settlements for '
-                    'this account appear here.',
-            actionLabel: 'Record Transaction',
-            actionIcon: DaywellIcons.add,
-            onActionPressed: () => FinanceComposerSheet.show(
-              context,
-              controller: widget.controller,
-            ),
-            secondaryActionLabel:
+                    'this account appear here. Record new entries in '
+                    'Transactions.',
+            actionLabel:
                 historyData.hiddenVoidedEtbCount > 0 && !widget.showVoided
                     ? 'Show Voided (${historyData.hiddenVoidedEtbCount})'
                     : null,
-            onSecondaryActionPressed:
+            onActionPressed:
                 historyData.hiddenVoidedEtbCount > 0 && !widget.showVoided
                     ? () => widget.onShowVoidedChanged(true)
                     : null,

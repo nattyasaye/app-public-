@@ -18,6 +18,8 @@ class FinanceController extends ChangeNotifier {
   final DateTime Function() _nowUtcProvider;
   final Future<void> Function(List<FinanceSmsDraftModel> persistedDrafts)?
       _onSmsDraftsPersisted;
+  final Future<void> Function(List<FinanceSmsDraftModel> importedDrafts)?
+      _onSmsDraftsImported;
   final Uuid _uuid = const Uuid();
   FinanceModuleState _state;
   Future<SmsInboxScanResult>? _inFlightSmsScanFuture;
@@ -29,11 +31,14 @@ class FinanceController extends ChangeNotifier {
     DateTime Function()? nowUtcProvider,
     Future<void> Function(List<FinanceSmsDraftModel> persistedDrafts)?
         onSmsDraftsPersisted,
+    Future<void> Function(List<FinanceSmsDraftModel> importedDrafts)?
+        onSmsDraftsImported,
     FinanceModuleState? initialState,
   })  : _repository = repository,
         _smsInboxService = smsInboxService,
         _nowUtcProvider = nowUtcProvider ?? EthiopiaClock.nowUtc,
         _onSmsDraftsPersisted = onSmsDraftsPersisted,
+        _onSmsDraftsImported = onSmsDraftsImported,
         _state = initialState ?? const FinanceModuleState();
 
   FinanceModuleState get state => _state;
@@ -1954,6 +1959,13 @@ class FinanceController extends ChangeNotifier {
         providerHint: providerHint,
         receivedAtUtc: receivedAtUtc,
       );
+      if (result.importedDrafts.isNotEmpty && _onSmsDraftsImported != null) {
+        try {
+          await _onSmsDraftsImported(result.importedDrafts);
+        } catch (_) {
+          // Review-reopen errors never fail committed SMS persistence.
+        }
+      }
       await _refreshAccountsAndLedger();
       return result;
     } catch (e) {
@@ -2683,12 +2695,20 @@ class FinanceController extends ChangeNotifier {
         recordCompletionSuccess: false,
       );
 
-      if (committed.batch.importedDrafts.isNotEmpty &&
-          _onSmsDraftsPersisted != null) {
-        try {
-          await _onSmsDraftsPersisted(committed.batch.importedDrafts);
-        } catch (_) {
-          // Notification delivery errors never fail committed SMS persistence.
+      if (committed.batch.importedDrafts.isNotEmpty) {
+        if (_onSmsDraftsImported != null) {
+          try {
+            await _onSmsDraftsImported(committed.batch.importedDrafts);
+          } catch (_) {
+            // Review-reopen errors never fail committed SMS persistence.
+          }
+        }
+        if (_onSmsDraftsPersisted != null) {
+          try {
+            await _onSmsDraftsPersisted(committed.batch.importedDrafts);
+          } catch (_) {
+            // Notification delivery errors never fail committed SMS persistence.
+          }
         }
       }
 
@@ -2883,12 +2903,20 @@ class FinanceController extends ChangeNotifier {
         completedAtUtc: nowUtc,
       );
 
-      if (committed.batch.importedDrafts.isNotEmpty &&
-          _onSmsDraftsPersisted != null) {
-        try {
-          await _onSmsDraftsPersisted(committed.batch.importedDrafts);
-        } catch (_) {
-          // Notification delivery errors never fail committed SMS persistence.
+      if (committed.batch.importedDrafts.isNotEmpty) {
+        if (_onSmsDraftsImported != null) {
+          try {
+            await _onSmsDraftsImported(committed.batch.importedDrafts);
+          } catch (_) {
+            // Review-reopen errors never fail committed SMS persistence.
+          }
+        }
+        if (_onSmsDraftsPersisted != null) {
+          try {
+            await _onSmsDraftsPersisted(committed.batch.importedDrafts);
+          } catch (_) {
+            // Notification delivery errors never fail committed SMS persistence.
+          }
         }
       }
 

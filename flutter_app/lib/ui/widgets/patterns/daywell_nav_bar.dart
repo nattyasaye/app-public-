@@ -220,9 +220,9 @@ class DaywellNavBar extends StatelessWidget {
               leading != null
                   ? metrics.spacingXs
                   : metrics.screenMarginHorizontal,
-              metrics.spacingXs,
+              useFinance ? metrics.spacingXxs : metrics.spacingXs,
               metrics.spacingSm,
-              metrics.spacingXs,
+              useFinance ? metrics.spacingXxs : metrics.spacingXs,
             );
         final bool stackCompact = isBounded &&
             hasTitle &&
@@ -303,7 +303,7 @@ class DaywellNavBar extends StatelessWidget {
                   metrics.screenMarginHorizontal,
                   0,
                   metrics.screenMarginHorizontal,
-                  metrics.spacingCompact,
+                  useFinance ? metrics.spacingSm : metrics.spacingCompact,
                 ),
                 child: bottom!,
               ),

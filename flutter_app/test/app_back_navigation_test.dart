@@ -686,8 +686,16 @@ void main() {
       // D. FinanceComposerSheet: clean closes immediately; dirty prompts Discard
       shell.selectTab(DaywellTabId.finance);
       await settle(tester);
+      await tester.tap(
+        find.byKey(
+          FinancePhoneSectionControl.segmentKey(
+            FinancePrimarySection.transactions,
+          ),
+        ),
+      );
+      await settle(tester);
       final expenseBtn =
-          find.byKey(FinanceOverviewTab.quickActionKey('expense'));
+          find.byKey(FinanceTransactionsTab.quickActionKey('expense'));
       await tester.ensureVisible(expenseBtn);
       await settle(tester);
       await tester.tap(expenseBtn);

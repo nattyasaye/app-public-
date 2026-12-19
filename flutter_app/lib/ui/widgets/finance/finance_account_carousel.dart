@@ -793,7 +793,6 @@ class FinanceAccountStickySummaryBar extends StatelessWidget {
 
     final subtitleParts = <String>[
       FinanceUiFormatters.accountSubTypeLabel(account.subType),
-      if (totalCount > 1) '${selectedIndex + 1} of $totalCount',
       if (account.subType.isSavingsVault) 'Protected',
       if (item.summary?.isDiscrepancy == true) 'SMS differs',
     ];
@@ -802,7 +801,7 @@ class FinanceAccountStickySummaryBar extends StatelessWidget {
     final Widget summaryTrigger = Semantics(
       button: true,
       label: '${account.name}, $subtitleText, balance $displayBalance. '
-          '${totalCount > 1 ? 'Swipe left or right to switch accounts. ' : ''}'
+          '${totalCount > 1 ? 'Account ${selectedIndex + 1} of $totalCount. Swipe left or right to switch accounts. ' : ''}'
           'Double tap to view account details',
       child: Material(
         color: Colors.transparent,
@@ -1158,33 +1157,21 @@ class _CarouselIndicatorStrip extends StatelessWidget {
                       horizontal: metrics.spacingSm,
                       vertical: metrics.spacingXxs,
                     ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Wrap(
-                          spacing: metrics.spacingXs,
-                          runSpacing: metrics.spacingXs,
-                          alignment: WrapAlignment.center,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            for (var i = 0; i < math.min(totalCount, 8); i++)
-                              _IndicatorDot(
-                                key: FinanceAccountCarousel.indicatorKey(i),
-                                isSelected: i == (selectedIndex % 8),
-                              ),
-                          ],
-                        ),
-                        SizedBox(height: metrics.spacingXxs),
-                        Text(
-                          '${selectedIndex + 1} of $totalCount',
-                          style: DaywellTypography.caption1(
-                            color: semantic.labelSecondary,
-                          ).copyWith(
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ],
+                    child: Center(
+                      widthFactor: 1.0,
+                      child: Wrap(
+                        spacing: metrics.spacingXs,
+                        runSpacing: metrics.spacingXs,
+                        alignment: WrapAlignment.center,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          for (var i = 0; i < math.min(totalCount, 8); i++)
+                            _IndicatorDot(
+                              key: FinanceAccountCarousel.indicatorKey(i),
+                              isSelected: i == (selectedIndex % 8),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

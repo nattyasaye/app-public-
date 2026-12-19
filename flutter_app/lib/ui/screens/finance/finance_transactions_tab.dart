@@ -44,6 +44,7 @@ class FinanceTransactionsTab extends StatefulWidget {
   final VoidCallback? onOpenSmsDrafts;
   final void Function(String draftId)? onInspectSmsDraft;
   final void Function({String? partyId, String? debtId})? onOpenPeopleBalances;
+  final DateTime Function()? nowUtcProvider;
 
   const FinanceTransactionsTab({
     super.key,
@@ -56,6 +57,7 @@ class FinanceTransactionsTab extends StatefulWidget {
     this.onOpenSmsDrafts,
     this.onInspectSmsDraft,
     this.onOpenPeopleBalances,
+    this.nowUtcProvider,
   });
 
   /// Stable test key for the expandable More Filters trigger.
@@ -66,19 +68,27 @@ class FinanceTransactionsTab extends StatefulWidget {
   static const Key showVoidedSwitchKey =
       ValueKey<String>('tx_show_voided_switch');
 
+  /// Stable test key for quick recording shortcuts in Transactions.
+  static ValueKey<String> quickActionKey(String id) =>
+      ValueKey<String>('tx_quick_action_$id');
+
   @override
   State<FinanceTransactionsTab> createState() => _FinanceTransactionsTabState();
 }
 
-class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
+class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
+    with WidgetsBindingObserver {
   final TextEditingController _searchCtrl = TextEditingController();
   final ScrollController _scrollCtrl = ScrollController();
   bool _showVoided = false;
   bool _showLegacyEntries = false;
   bool _showPendingSmsReview = true;
   bool _showMoreFilters = false;
+  bool _showMoreQuickActions = false;
   int? _lastHandledInspectNonce;
   bool _isDetailSheetOpen = false;
+
+  DateTime _nowUtc() => (widget.nowUtcProvider ?? EthiopiaClock.nowUtc)().toUtc();
 
   String _localSearchQuery = '';
   String _localTypeFilter = 'all';
@@ -209,6 +219,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _searchCtrl.text = _activeSearchQuery;
     if (widget.viewMode == FinanceTransactionsViewMode.all &&
         widget.requestedShowVoidedNonce != null) {
@@ -218,6 +229,14 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       _showMoreFilters = true;
     }
     _maybeScheduleRequestedInspect();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      // Re-evaluate offline Ethiopia UTC+3 daily review schedule on foreground.
+      setState(() {});
+    }
   }
 
   void _maybeScheduleRequestedInspect() {
@@ -302,6 +321,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _searchCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
@@ -840,42 +860,309 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     }
   }
 
+  Widget _buildQuickRecordSection(
+    BuildContext context, {
+    required int pendingSmsDraftCount,
+  }) {
+    final metrics = context.daywellMetrics;
+    final primaryActions = <_TxQuickActionSpec>[
+      _TxQuickActionSpec(
+        id: 'expense',
+        label: 'Expense',
+        icon: DaywellIcons.removeCircle,
+        isPrimary: true,
+        onTap: () => FinanceComposerSheet.show(
+          context,
+          controller: widget.controller,
+          initialMode: FinanceComposerMode.expense,
+        ),
+      ),
+      _TxQuickActionSpec(
+        id: 'income',
+        label: 'Income',
+        icon: DaywellIcons.addCircle,
+        isTinted: true,
+        onTap: () => FinanceComposerSheet.show(
+          context,
+          controller: widget.controller,
+          initialMode: FinanceComposerMode.income,
+        ),
+      ),
+      _TxQuickActionSpec(
+        id: 'transfer',
+        label: 'Transfer',
+        icon: DaywellIcons.transfer,
+        onTap: () => FinanceComposerSheet.show(
+          context,
+          controller: widget.controller,
+          initialMode: FinanceComposerMode.transfer,
+        ),
+      ),
+      _TxQuickActionSpec(
+        id: 'more',
+        label: _showMoreQuickActions ? 'Less' : 'More',
+        icon: _showMoreQuickActions
+            ? DaywellIcons.expandLess
+            : DaywellIcons.expandMore,
+        isTinted: _showMoreQuickActions,
+        tooltip: _showMoreQuickActions
+            ? 'Show fewer recording options'
+            : 'Show more recording options',
+        onTap: () => setState(
+          () => _showMoreQuickActions = !_showMoreQuickActions,
+        ),
+      ),
+    ];
+
+    final secondaryActions = <_TxQuickActionSpec>[
+      _TxQuickActionSpec(
+        id: 'split',
+        label: 'Split Expense',
+        icon: DaywellIcons.split,
+        onTap: () => FinanceComposerSheet.show(
+          context,
+          controller: widget.controller,
+          initialMode: FinanceComposerMode.split,
+        ),
+      ),
+      _TxQuickActionSpec(
+        id: 'lend',
+        label: 'Lend',
+        icon: DaywellIcons.arrowUp,
+        onTap: () => FinanceComposerSheet.show(
+          context,
+          controller: widget.controller,
+          initialMode: FinanceComposerMode.lend,
+        ),
+      ),
+      _TxQuickActionSpec(
+        id: 'borrow',
+        label: 'Borrow',
+        icon: DaywellIcons.arrowDown,
+        onTap: () => FinanceComposerSheet.show(
+          context,
+          controller: widget.controller,
+          initialMode: FinanceComposerMode.borrow,
+        ),
+      ),
+      _TxQuickActionSpec(
+        id: 'sms_drafts',
+        label: pendingSmsDraftCount > 0
+            ? 'Needs Review ($pendingSmsDraftCount)'
+            : 'SMS Import',
+        icon: DaywellIcons.sms,
+        isTinted: pendingSmsDraftCount > 0,
+        onTap: () => _openSmsDrafts(context),
+      ),
+    ];
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildTxQuickActionsRow(context, actions: primaryActions),
+        if (_showMoreQuickActions) ...[
+          SizedBox(height: metrics.spacingSm),
+          _buildTxQuickActionsRow(context, actions: secondaryActions),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildTxQuickActionsRow(
+    BuildContext context, {
+    required List<_TxQuickActionSpec> actions,
+  }) {
+    final metrics = context.daywellMetrics;
+    final double textScale = MediaQuery.textScalerOf(context).scale(1.0);
+
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final bool useWrap = constraints.maxWidth < 290.0 || textScale >= 1.5;
+
+        if (useWrap) {
+          return Wrap(
+            spacing: metrics.spacingSm,
+            runSpacing: metrics.spacingSm,
+            alignment: WrapAlignment.spaceEvenly,
+            children: [
+              for (final action in actions)
+                SizedBox(
+                  width: ((constraints.maxWidth - metrics.spacingSm) / 2)
+                      .clamp(84.0, 168.0),
+                  child: _buildTxQuickActionTile(context, action),
+                ),
+            ],
+          );
+        }
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var i = 0; i < actions.length; i++) ...[
+              if (i > 0) SizedBox(width: metrics.spacingXs),
+              Expanded(child: _buildTxQuickActionTile(context, actions[i])),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildTxQuickActionTile(
+    BuildContext context,
+    _TxQuickActionSpec action,
+  ) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final colorScheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    final Color circleBackground;
+    final Color iconColor;
+    if (action.isPrimary) {
+      circleBackground = semantic.tint;
+      iconColor = colorScheme.onPrimary;
+    } else if (action.isTinted) {
+      circleBackground = colorScheme.primaryContainer;
+      iconColor = semantic.tint;
+    } else {
+      circleBackground =
+          isDark ? semantic.fillSecondary : semantic.groupedElevatedBackground;
+      iconColor = semantic.labelPrimary;
+    }
+
+    Widget tile = Semantics(
+      button: true,
+      label: action.tooltip ?? action.label,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: FinanceTransactionsTab.quickActionKey(action.id),
+          borderRadius: BorderRadius.circular(metrics.cardRadius),
+          onTap: action.onTap,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minWidth: metrics.minTouchTarget,
+              minHeight: metrics.minTouchTarget,
+            ),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: metrics.spacingXxs,
+                vertical: metrics.spacingXxs,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 40.0,
+                    height: 40.0,
+                    decoration: BoxDecoration(
+                      color: circleBackground,
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      action.icon,
+                      size: DaywellIconSize.sm,
+                      color: iconColor,
+                    ),
+                  ),
+                  SizedBox(height: metrics.spacingXxs),
+                  Text(
+                    action.label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: DaywellTypography.caption1(
+                      color: action.isPrimary
+                          ? semantic.labelPrimary
+                          : semantic.labelSecondary,
+                    ).copyWith(
+                      fontWeight:
+                          action.isPrimary ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (action.tooltip != null && action.tooltip!.isNotEmpty) {
+      tile = Tooltip(message: action.tooltip!, child: tile);
+    }
+
+    return tile;
+  }
+
   Widget _buildFinanceCloseCard(BuildContext context) {
     final drCtrl = widget.dailyRhythmController!;
     final state = widget.controller.state;
+    final metrics = context.daywellMetrics;
     return ListenableBuilder(
       listenable: drCtrl,
       builder: (context, _) {
-        final today = CalendarDate.today();
+        final nowUtc = _nowUtc();
+        final today = CalendarDate.fromUtcInstantInEthiopia(nowUtc);
         final todayIso = today.toIsoString();
+        final record = drCtrl.state.dayFor(todayIso);
+        final shouldShow = DailyRhythmWorkflows.shouldShowFinanceReviewCard(
+          record: record,
+          dateIso: todayIso,
+          nowUtc: nowUtc,
+        );
+        if (!shouldShow) {
+          return const SizedBox.shrink();
+        }
         final summary = DailyRhythmWorkflows.inspectFinanceDay(
           entries: state.journalEntries,
           targetDateIso: todayIso,
           today: today,
+          todayInstant: nowUtc,
         );
-        return DailyFinanceCloseCard(
-          summary: summary,
-          record: drCtrl.state.dayFor(todayIso),
-          isShowingTodayFilter: _activeDatePresetFilter == 'today',
-          isSaving: drCtrl.state.isSaving,
-          errorMessage: drCtrl.state.errorMessage,
-          onFilterToday: () => _setDatePresetFilter('today'),
-          onConfirmClose: () async {
-            final res = await drCtrl.confirmFinanceClose(
-              dateIso: todayIso,
-              entries: state.journalEntries,
-              today: today,
-            );
-            if (!context.mounted || !res.applied) return;
-            DaywellFinanceFeedback.success(
-              context,
-              clearCurrent: true,
-              duration: const Duration(seconds: 2),
-              message: summary.hasTransactions
-                  ? "Today's Finance transactions confirmed."
-                  : 'Confirmed no transactions today.',
-            );
-          },
+        final previousStatus = record.financeCloseStatus;
+        return Padding(
+          padding: EdgeInsets.only(bottom: metrics.spacingCompact),
+          child: DailyFinanceCloseCard.finance(
+            summary: summary,
+            record: record,
+            isShowingTodayFilter: _activeDatePresetFilter == 'today',
+            isSaving: drCtrl.state.isSaving,
+            errorMessage: drCtrl.state.errorMessage,
+            onFilterToday: () => _setDatePresetFilter('today'),
+            onConfirmClose: () async {
+              final confirmUtc = _nowUtc();
+              final res = await drCtrl.confirmFinanceClose(
+                dateIso: todayIso,
+                entries: state.journalEntries,
+                today: today,
+                todayInstant: confirmUtc,
+              );
+              if (!context.mounted || !res.applied) return;
+              DaywellFinanceFeedback.success(
+                context,
+                clearCurrent: true,
+                duration: const Duration(seconds: 5),
+                actionLabel: 'Undo',
+                onAction: () {
+                  unawaited(
+                    drCtrl.reopenFinanceDay(
+                      dateIso: todayIso,
+                      targetStatus: previousStatus,
+                      today: today,
+                      todayInstant: _nowUtc(),
+                    ),
+                  );
+                },
+                message: summary.hasTransactions
+                    ? "Today's Finance review confirmed."
+                    : 'Confirmed no transactions today.',
+              );
+            },
+          ),
         );
       },
     );
@@ -946,7 +1233,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
           ),
       };
 
-      if (!_showMoreFilters &&
+      if (!isAllMode &&
+          !_showMoreFilters &&
           !hasCloseCard &&
           !hasPendingSmsReview &&
           pendingSmsDraftCount == 0) {
@@ -962,6 +1250,13 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
         padding: listPadding,
         children: [
           if (_showMoreFilters) _buildSecondaryFiltersSection(context),
+          if (isAllMode) ...[
+            _buildQuickRecordSection(
+              context,
+              pendingSmsDraftCount: pendingSmsDraftCount,
+            ),
+            SizedBox(height: metrics.spacingCompact),
+          ],
           if (hasPendingSmsReview) ...[
             _buildPendingSmsReviewCard(
               context,
@@ -978,10 +1273,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
             ),
             SizedBox(height: metrics.spacingCompact),
           ],
-          if (hasCloseCard) ...[
-            _buildFinanceCloseCard(context),
-            SizedBox(height: metrics.spacingMd),
-          ],
+          if (hasCloseCard) _buildFinanceCloseCard(context),
           emptyState,
         ],
       );
@@ -1004,6 +1296,13 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       padding: listPadding,
       children: [
         if (_showMoreFilters) _buildSecondaryFiltersSection(context),
+        if (isAllMode) ...[
+          _buildQuickRecordSection(
+            context,
+            pendingSmsDraftCount: pendingSmsDraftCount,
+          ),
+          SizedBox(height: metrics.spacingCompact),
+        ],
         if (hasPendingSmsReview) ...[
           _buildPendingSmsReviewCard(
             context,
@@ -1020,10 +1319,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
           ),
           SizedBox(height: metrics.spacingCompact),
         ],
-        if (hasCloseCard) ...[
-          _buildFinanceCloseCard(context),
-          SizedBox(height: metrics.spacingCompact),
-        ],
+        if (hasCloseCard) _buildFinanceCloseCard(context),
         if (visibleEntries.isEmpty)
           DaywellCard.finance(
             padding: EdgeInsets.all(metrics.spacingMd),
@@ -1978,4 +2274,24 @@ class _TransactionFeedEntry {
   DateTime get createdAt =>
       isManualPortion ? portion!.createdAt : vm!.createdAt;
   int get portionOrder => isManualPortion ? portion!.portionIndex : -1;
+}
+
+class _TxQuickActionSpec {
+  final String id;
+  final String label;
+  final IconData icon;
+  final bool isPrimary;
+  final bool isTinted;
+  final String? tooltip;
+  final VoidCallback onTap;
+
+  const _TxQuickActionSpec({
+    required this.id,
+    required this.label,
+    required this.icon,
+    this.isPrimary = false,
+    this.isTinted = false,
+    this.tooltip,
+    required this.onTap,
+  });
 }

@@ -294,12 +294,14 @@ void main() {
         expect(find.text('Switch'), findsNothing);
         expect(find.text('Selected Account · CBE Checking'), findsNothing);
 
-        // Verify vertical section ordering across the card-first workspace.
+        // Verify duplicate SMS discrepancy card is removed below the carousel
+        // while vertical section ordering stays intact.
+        expect(
+          find.text('1 account(s) differ from latest SMS'),
+          findsNothing,
+        );
         final carouselY = tester
             .getTopLeft(find.byKey(FinanceAccountCarousel.pageViewKey))
-            .dy;
-        final discrepancyY = tester
-            .getTopLeft(find.text('1 account(s) differ from latest SMS'))
             .dy;
         final historyY = tester
             .getTopLeft(find.byKey(FinanceAccountTransactionHistory.sectionKey))
@@ -309,8 +311,7 @@ void main() {
             .getTopLeft(find.text('Legacy Non-ETB Archive (Read-Only)'))
             .dy;
 
-        expect(carouselY, lessThan(discrepancyY));
-        expect(discrepancyY, lessThan(historyY));
+        expect(carouselY, lessThan(historyY));
         expect(historyY, lessThan(archivedY));
         expect(archivedY, lessThan(legacyY));
       },
@@ -552,7 +553,15 @@ void main() {
           await _settle(tester);
           await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
           await _settle(tester);
-          expect(find.text('3 of 3'), findsOneWidget);
+          expect(find.text('3 of 3'), findsNothing);
+          expect(
+            tester
+                .getSemantics(
+                  find.byKey(FinanceAccountCarousel.accountSelectorKey),
+                )
+                .label,
+            contains('Account 3 of 3'),
+          );
           expect(find.text('Activity for Telebirr Wallet'), findsOneWidget);
           await tester.dragUntilVisible(
             legacyHeader,

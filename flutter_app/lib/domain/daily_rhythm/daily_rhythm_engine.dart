@@ -324,6 +324,7 @@ class DailyRhythmEngine {
   static DailyRhythmMutationResult reopenFinanceDay({
     DailyRhythmDayEntity? record,
     required String dateIso,
+    String targetStatus = DailyRhythmFinanceCloseStatuses.open,
     String? nowIso,
     String? todayIso,
     CalendarDate? today,
@@ -338,8 +339,13 @@ class DailyRhythmEngine {
     );
     if (!check.ok) return check.failureResult!;
 
+    final normalizedTarget = targetStatus ==
+            DailyRhythmFinanceCloseStatuses.needsReconfirmation
+        ? DailyRhythmFinanceCloseStatuses.needsReconfirmation
+        : DailyRhythmFinanceCloseStatuses.open;
     final baseRecord = check.baseRecord!;
-    if (baseRecord.financeCloseStatus == DailyRhythmFinanceCloseStatuses.open) {
+    if (baseRecord.financeCloseStatus == normalizedTarget &&
+        baseRecord.financeClosedAt == null) {
       return DailyRhythmMutationResult(
         applied: false,
         reason: DailyRhythmMutationReason.unchanged,
@@ -349,7 +355,7 @@ class DailyRhythmEngine {
 
     final now = _resolveNowIso(nowIso: nowIso, todayInstant: todayInstant);
     final updated = baseRecord.copyWith(
-      financeCloseStatus: DailyRhythmFinanceCloseStatuses.open,
+      financeCloseStatus: normalizedTarget,
       clearFinanceClosedAt: true,
       updatedAt: now,
     );

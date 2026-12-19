@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import '../../application/daily_rhythm/daily_rhythm_controller.dart';
 import '../../application/finance/finance_controller.dart';
 import '../../application/finance/finance_state.dart';
+import '../../core/date/shared_date.dart';
 import '../../core/shared_foundation.dart';
 import '../../core/theme/daywell_theme.dart';
+import '../../domain/daily_rhythm/daily_rhythm_models.dart';
 import '../app_state.dart';
 import '../shell/daywell_shell_routes.dart';
 import '../widgets/finance/finance_modal_theme.dart';
@@ -303,6 +305,34 @@ class _FinanceViewState extends State<FinanceView> {
     await widget.effectiveController.resetSetup();
   }
 
+  Future<void> _confirmAndResetTodayFinanceReview(
+    BuildContext scopedContext,
+  ) async {
+    final drCtrl = widget.effectiveDailyRhythmController;
+    if (drCtrl == null) return;
+    final todayIso = CalendarDate.today().toIsoString();
+    final record = drCtrl.state.dayFor(todayIso);
+    final isConfirmed =
+        DailyRhythmFinanceCloseStatuses.isClosed(record.financeCloseStatus);
+    final confirmed = await showFinanceConfirmationDialog(
+      scopedContext,
+      title: "Reset Today's Finance Review?",
+      message: isConfirmed
+          ? "This reverses today's daily Finance review confirmation so the review card will appear again in Transactions after 20:00 (Africa/Addis_Ababa time). No transactions, accounts, or balances are changed or deleted."
+          : "Today's daily Finance review is not currently confirmed. It will appear automatically in Transactions after 20:00 (Africa/Addis_Ababa time). No transactions, accounts, or balances are changed.",
+      confirmLabel: isConfirmed ? 'Reset Review' : 'OK',
+    );
+    if (!confirmed || !isConfirmed || !mounted) return;
+    final res = await drCtrl.reopenFinanceDay(dateIso: todayIso);
+    if (!scopedContext.mounted) return;
+    if (res.applied) {
+      DaywellFinanceFeedback.info(
+        scopedContext,
+        message: "Today's Finance review was reset and will appear after 20:00.",
+      );
+    }
+  }
+
   void _selectDestination(
     FinanceDestination destination, {
     bool preserveShowVoidedNonce = false,
@@ -557,8 +587,11 @@ class _FinanceViewState extends State<FinanceView> {
       );
     }
 
+    final semantic = scopedContext.daywellColors;
+    final String headerTitle = _showingPhoneMore ? 'More' : 'Finance';
+
     return DaywellNavBar.finance(
-      largeTitle: true,
+      largeTitle: false,
       leading: _showingPhoneMore
           ? DaywellIconButton(
               key: FinanceView.phoneBackButtonKey,
@@ -568,7 +601,17 @@ class _FinanceViewState extends State<FinanceView> {
               onPressed: () => unawaited(_handleModuleBack()),
             )
           : null,
-      title: _showingPhoneMore ? 'More' : 'Finance',
+      titleWidget: Semantics(
+        header: true,
+        child: Text(
+          headerTitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: DaywellTypography.title2(
+            color: semantic.labelPrimary,
+          ).copyWith(fontWeight: FontWeight.w700),
+        ),
+      ),
       actions: _buildTrailingActionBar(
         scopedContext,
         includePhoneMore: !_showingPhoneMore,
@@ -747,6 +790,14 @@ class _FinanceViewState extends State<FinanceView> {
                               onReopenSetup: () => unawaited(
                                 _confirmAndReopenSetup(scopedContext),
                               ),
+                              onResetTodayFinanceReview:
+                                  widget.effectiveDailyRhythmController != null
+                                      ? () => unawaited(
+                                            _confirmAndResetTodayFinanceReview(
+                                              scopedContext,
+                                            ),
+                                          )
+                                      : null,
                             )
                           : FinanceWorkspaceContentHost(
                               controller: ctrl,

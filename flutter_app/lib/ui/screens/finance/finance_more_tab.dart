@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../application/daily_rhythm/daily_rhythm_controller.dart';
 import '../../../application/finance/finance_controller.dart';
+import '../../../core/date/shared_date.dart';
 import '../../../core/theme/daywell_theme.dart';
+import '../../../domain/daily_rhythm/daily_rhythm_models.dart';
 import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/finance_models.dart';
 import '../../../domain/finance/finance_reconciliation.dart';
@@ -37,7 +40,12 @@ class FinanceMoreTab extends StatefulWidget {
     'finance_more_tab_account_management',
   );
 
+  static const Key resetDailyReviewKey = ValueKey<String>(
+    'finance_more_tab_reset_daily_review',
+  );
+
   final FinanceController controller;
+  final DailyRhythmController? dailyRhythmController;
   final VoidCallback? onOpenAccounts;
   final VoidCallback? onOpenAccountManagement;
   final VoidCallback? onOpenReports;
@@ -48,6 +56,7 @@ class FinanceMoreTab extends StatefulWidget {
   const FinanceMoreTab({
     super.key,
     required this.controller,
+    this.dailyRhythmController,
     this.onOpenAccounts,
     this.onOpenAccountManagement,
     this.onOpenReports,
@@ -416,6 +425,16 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                   showChevron: true,
                   onTap: () => _confirmReopenSetup(context),
                 ),
+                if (widget.dailyRhythmController != null)
+                  DaywellListRow(
+                    key: FinanceMoreTab.resetDailyReviewKey,
+                    leadingIcon: DaywellIcons.eventAvailable,
+                    title: "Reset Today's Finance Review",
+                    subtitle:
+                        "Show today's daily review confirmation again after 20:00 without changing any entries",
+                    showChevron: true,
+                    onTap: () => _confirmResetTodayFinanceReview(context),
+                  ),
               ],
             ),
           ],
@@ -651,6 +670,32 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
     );
     if (confirmed) {
       await widget.controller.resetSetup();
+    }
+  }
+
+  Future<void> _confirmResetTodayFinanceReview(BuildContext context) async {
+    final drCtrl = widget.dailyRhythmController;
+    if (drCtrl == null) return;
+    final todayIso = CalendarDate.today().toIsoString();
+    final record = drCtrl.state.dayFor(todayIso);
+    final isConfirmed =
+        DailyRhythmFinanceCloseStatuses.isClosed(record.financeCloseStatus);
+    final confirmed = await showFinanceConfirmationDialog(
+      context,
+      title: "Reset Today's Finance Review?",
+      message: isConfirmed
+          ? "This reverses today's daily Finance review confirmation so the review card will appear again in Transactions after 20:00 (Africa/Addis_Ababa time). No transactions, accounts, or balances are changed or deleted."
+          : "Today's daily Finance review is not currently confirmed. It will appear automatically in Transactions after 20:00 (Africa/Addis_Ababa time). No transactions, accounts, or balances are changed.",
+      confirmLabel: isConfirmed ? 'Reset Review' : 'OK',
+    );
+    if (!confirmed || !isConfirmed) return;
+    final res = await drCtrl.reopenFinanceDay(dateIso: todayIso);
+    if (!context.mounted) return;
+    if (res.applied) {
+      DaywellFinanceFeedback.info(
+        context,
+        message: "Today's Finance review was reset and will appear after 20:00.",
+      );
     }
   }
 

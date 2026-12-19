@@ -339,6 +339,7 @@ class AppStateManager extends ChangeNotifier {
       smsInboxService: _smsInboxService,
       nowUtcProvider: _nowUtcProvider,
       onSmsDraftsPersisted: notifyPersistedSmsDrafts,
+      onSmsDraftsImported: _handleFinanceSmsDraftsImported,
     );
     final smsService = _smsInboxService;
     if (smsService is AndroidSmsInboxService) {
@@ -1906,6 +1907,21 @@ class AppStateManager extends ChangeNotifier {
     } catch (_) {
       // Safe no-op in headless/test environments without plugin bindings.
     }
+  }
+
+  Future<void> _handleFinanceSmsDraftsImported(
+    List<FinanceSmsDraftModel> importedDrafts,
+  ) async {
+    if (_isDisposed ||
+        _isRestoreInProgress ||
+        importedDrafts.isEmpty ||
+        dailyRhythmController.state.isLoading) {
+      return;
+    }
+    await dailyRhythmController.handleFinanceSmsDraftsImported(
+      newlyImportedDrafts: importedDrafts,
+      todayInstant: _nowUtcProvider(),
+    );
   }
 
   /// Dispatches a single privacy-safe grouped alert for genuinely new,
