@@ -586,16 +586,18 @@ void main() {
           tester,
           extraCbeExpenses: 22,
         );
-        // Seed enough Emergency Vault rows so switching to it while scrolled
-        // keeps scroll extent past the collapse threshold (sticky bar pinned).
+        // Seed enough Emergency Vault rows via transfers (Savings Vaults reject
+        // direct income) so switching to it while scrolled keeps scroll extent
+        // past the collapse threshold and keeps the sticky bar pinned.
         await tester.runAsync(() async {
           for (var i = 0; i < 12; i++) {
-            await fixture.controller.recordDirectIncome(
-              accountId: 'acc-vault',
-              categoryId: 'cat-salary',
+            final day = (1 + i).toString().padLeft(2, '0');
+            await fixture.controller.recordTransfer(
+              fromAssetAccountId: 'acc-cbe',
+              toAssetAccountId: 'acc-vault',
               amountCents: 10000 + i * 500,
-              date: CalendarDate(year: 2026, month: 10, day: 1 + i),
-              description: 'Vault Scroll Deposit #$i',
+              date: '2026-10-$day',
+              description: 'Vault Scroll Transfer #$i',
             );
           }
         });
