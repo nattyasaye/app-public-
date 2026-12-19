@@ -261,7 +261,8 @@ class DaywellStatusBadge extends StatelessWidget {
             ? DaywellTypography.caption2(color: foreground)
             : DaywellTypography.caption1(color: foreground))
         .copyWith(
-      fontWeight: isNeutralSurface || _quiet ? FontWeight.w500 : FontWeight.w600,
+      fontWeight:
+          isNeutralSurface || _quiet ? FontWeight.w500 : FontWeight.w600,
       inherit: false,
     );
 

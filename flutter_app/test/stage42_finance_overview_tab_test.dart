@@ -425,7 +425,8 @@ void main() {
           expect(tileSize.width, greaterThanOrEqualTo(48.0));
         }
 
-        await tester.tap(find.byKey(FinanceOverviewTab.quickActionKey('expense')));
+        await tester
+            .tap(find.byKey(FinanceOverviewTab.quickActionKey('expense')));
         await _settle(tester);
         expect(find.byType(FinanceComposerSheet), findsOneWidget);
         await tester.binding.handlePopRoute();
@@ -612,11 +613,15 @@ void main() {
         );
         expect(find.textContaining('need attention'), findsOneWidget);
         expect(
-          tester.getSize(find.byKey(FinanceOverviewTab.horizonButtonKey)).height,
+          tester
+              .getSize(find.byKey(FinanceOverviewTab.horizonButtonKey))
+              .height,
           greaterThanOrEqualTo(48.0),
         );
         expect(
-          tester.getSize(find.byKey(FinanceOverviewTab.moreAlertsButtonKey)).height,
+          tester
+              .getSize(find.byKey(FinanceOverviewTab.moreAlertsButtonKey))
+              .height,
           greaterThanOrEqualTo(48.0),
         );
         expect(tester.takeException(), isNull);

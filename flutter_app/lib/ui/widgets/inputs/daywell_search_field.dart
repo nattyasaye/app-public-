@@ -170,12 +170,14 @@ class _DaywellSearchFieldState extends State<DaywellSearchField> {
     final Color fillColor = isDark
         ? semantic.groupedSecondaryBackground
         : semantic.fillSecondary.withValues(alpha: 0.72);
-    final BorderRadius fieldRadius = BorderRadius.circular(metrics.smallRadius + 2);
+    final BorderRadius fieldRadius =
+        BorderRadius.circular(metrics.smallRadius + 2);
     OutlineInputBorder buildBorder(Color color, double width) {
       return OutlineInputBorder(
         borderRadius: fieldRadius,
-        borderSide:
-            width > 0 ? BorderSide(color: color, width: width) : BorderSide.none,
+        borderSide: width > 0
+            ? BorderSide(color: color, width: width)
+            : BorderSide.none,
       );
     }
 

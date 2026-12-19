@@ -64,8 +64,9 @@ DailyRhythmFinanceDaySummary _drSummary({int txCount = 2}) {
     transactionCount: txCount,
     todayEntries: const [],
     hasTransactions: hasTx,
-    confirmActionLabel:
-        hasTx ? "Confirm today's transactions" : 'Confirm no transactions today',
+    confirmActionLabel: hasTx
+        ? "Confirm today's transactions"
+        : 'Confirm no transactions today',
   );
 }
 
@@ -228,7 +229,10 @@ void main() {
                   .first,
             );
 
-        expect((badgeBox('Routine').decoration! as BoxDecoration).border, isNull);
+        expect(
+          (badgeBox('Routine').decoration! as BoxDecoration).border,
+          isNull,
+        );
         final quietDec = badgeBox('Unboxed').decoration! as BoxDecoration;
         expect(quietDec.border, isNull);
         expect(quietDec.color, Colors.transparent);
@@ -493,7 +497,8 @@ void main() {
             DailyFinanceCloseCard.finance(
               summary: _drSummary(txCount: 1),
               record: _drRecord(
-                closeStatus: DailyRhythmFinanceCloseStatuses.needsReconfirmation,
+                closeStatus:
+                    DailyRhythmFinanceCloseStatuses.needsReconfirmation,
               ),
               errorMessage: 'Could not save review.',
               onConfirmClose: () {},

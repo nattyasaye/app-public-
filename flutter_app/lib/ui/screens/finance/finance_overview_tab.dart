@@ -1024,8 +1024,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
 
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        final bool useWrap =
-            constraints.maxWidth < 280.0 || textScale >= 1.5;
+        final bool useWrap = constraints.maxWidth < 280.0 || textScale >= 1.5;
 
         if (useWrap) {
           return Wrap(

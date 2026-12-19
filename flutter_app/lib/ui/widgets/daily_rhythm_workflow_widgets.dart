@@ -669,7 +669,8 @@ class DailyFinanceCloseCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Padding(
-                      padding: EdgeInsets.symmetric(vertical: metrics.spacingXs),
+                      padding:
+                          EdgeInsets.symmetric(vertical: metrics.spacingXs),
                       child: Row(
                         children: [
                           leadingIcon,

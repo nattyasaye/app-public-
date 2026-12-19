@@ -281,24 +281,18 @@ void main() {
         expect(nextBtn, findsOneWidget);
         expect(find.text('Custom'), findsOneWidget);
 
-        final currentRangeText = tester
-            .widgetList<Text>(find.textContaining(' – '))
-            .first
-            .data;
+        final currentRangeText =
+            tester.widgetList<Text>(find.textContaining(' – ')).first.data;
         await tester.tap(prevBtn);
         await tester.pumpAndSettle();
-        final previousRangeText = tester
-            .widgetList<Text>(find.textContaining(' – '))
-            .first
-            .data;
+        final previousRangeText =
+            tester.widgetList<Text>(find.textContaining(' – ')).first.data;
         expect(previousRangeText, isNot(currentRangeText));
 
         await tester.tap(nextBtn);
         await tester.pumpAndSettle();
-        final restoredRangeText = tester
-            .widgetList<Text>(find.textContaining(' – '))
-            .first
-            .data;
+        final restoredRangeText =
+            tester.widgetList<Text>(find.textContaining(' – ')).first.data;
         expect(restoredRangeText, currentRangeText);
       },
     );

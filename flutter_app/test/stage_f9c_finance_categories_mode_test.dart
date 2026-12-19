@@ -230,8 +230,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final categoryControl =
-            tester.widget<DaywellSegmentedControl<String>>(
+        final categoryControl = tester.widget<DaywellSegmentedControl<String>>(
           find.byType(DaywellSegmentedControl<String>),
         );
         expect(categoryControl.selectedValue, 'income');

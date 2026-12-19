@@ -322,7 +322,8 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Padding(
-                      padding: EdgeInsets.symmetric(vertical: metrics.spacingXxs),
+                      padding:
+                          EdgeInsets.symmetric(vertical: metrics.spacingXxs),
                       child: balanceCheckHeader,
                     ),
                     SizedBox(height: metrics.spacingXs),
@@ -360,7 +361,8 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Padding(
-                      padding: EdgeInsets.symmetric(vertical: metrics.spacingXxs),
+                      padding:
+                          EdgeInsets.symmetric(vertical: metrics.spacingXxs),
                       child: Semantics(
                         header: true,
                         child: Text(
@@ -716,7 +718,9 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
 
     return DaywellListRow(
       contentPadding: EdgeInsets.only(
-        left: isChild ? metrics.spacingLg + metrics.spacingXs : metrics.spacingCompact,
+        left: isChild
+            ? metrics.spacingLg + metrics.spacingXs
+            : metrics.spacingCompact,
         right: metrics.spacingXs,
         top: metrics.spacingXxs,
         bottom: metrics.spacingXxs,
@@ -737,8 +741,9 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
       ),
       title: category.name,
       titleStyle: DaywellTypography.subhead(
-        color:
-            category.isArchived ? semantic.labelTertiary : semantic.labelPrimary,
+        color: category.isArchived
+            ? semantic.labelTertiary
+            : semantic.labelPrimary,
       ).copyWith(
         fontWeight: isChild ? FontWeight.w400 : FontWeight.w600,
         decoration: category.isArchived ? TextDecoration.lineThrough : null,
