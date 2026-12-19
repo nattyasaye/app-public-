@@ -320,12 +320,10 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
       );
       final currencyCode = PeopleBalancesUiHelpers.displayCurrencyForItem(item);
       final isSms = PeopleBalancesUiHelpers.isSmsOriginated(item);
-      final fallbackTitle =
-          (debt.description != null && debt.description!.trim().isNotEmpty)
-              ? debt.description!.trim()
-              : (debt.debtType == DebtType.receivable
-                  ? 'Receivable'
-                  : 'Payable');
+      final fallbackTitle = (debt.description != null &&
+              debt.description!.trim().isNotEmpty)
+          ? debt.description!.trim()
+          : (debt.debtType == DebtType.receivable ? 'Receivable' : 'Payable');
 
       final origin = resolution.origin;
       final originVm = origin.vm;
@@ -333,10 +331,9 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
       final originKindLabel = debt.sourceType == 'opening_balance'
           ? 'Opening Balance'
           : (debt.debtType == DebtType.receivable ? 'Lent' : 'Borrowed');
-      final int? originPortionIdx =
-          (originVm != null && originVm.isManualSplit)
-              ? origin.splitPortionIndex
-              : null;
+      final int? originPortionIdx = (originVm != null && originVm.isManualSplit)
+          ? origin.splitPortionIndex
+          : null;
       addEvent(
         PersonFinancialHistoryEntry(
           keyId: 'origin_${debt.id}',

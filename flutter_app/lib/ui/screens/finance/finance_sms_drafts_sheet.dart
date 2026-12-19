@@ -1828,12 +1828,10 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   leading: DaywellIconButton(
                     key: const ValueKey<String>('sms_review_back_btn'),
                     icon: DaywellIcons.back,
-                    tooltip: isEditingReviewDraft
-                        ? 'Back to draft details'
-                        : 'Back',
-                    semanticLabel: isEditingReviewDraft
-                        ? 'Back to draft details'
-                        : 'Back',
+                    tooltip:
+                        isEditingReviewDraft ? 'Back to draft details' : 'Back',
+                    semanticLabel:
+                        isEditingReviewDraft ? 'Back to draft details' : 'Back',
                     onPressed: () => _handleFullScreenBack(context),
                   ),
                   title: navTitle,
@@ -2010,12 +2008,11 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 ? 'Internal transfer'
                 : 'Not categorized'));
     final counterpartyLabel = isDebtVm
-        ? (vm.reviewedPartyName ??
-            'Not selected (explicit selection required)')
+        ? (vm.reviewedPartyName ?? 'Not selected (explicit selection required)')
         : (vm.counterpartyName ?? 'Not specified');
     final draftError = _draftErrors[draft.id];
-    final canReview = draft.status == SmsDraftStatus.needsReview &&
-        !draft.isNonLedgerNotice;
+    final canReview =
+        draft.status == SmsDraftStatus.needsReview && !draft.isNonLedgerNotice;
 
     return ListView(
       key: ValueKey<String>('sms_review_detail_${draft.id}'),
@@ -2125,9 +2122,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 children: [
                   FinanceMetricRow(
                     label: 'Date',
-                    value: vm.isDateEstimated
-                        ? '$dateText (Estimated)'
-                        : dateText,
+                    value:
+                        vm.isDateEstimated ? '$dateText (Estimated)' : dateText,
                   ),
                   FinanceMetricRow(
                     label: 'Account',
