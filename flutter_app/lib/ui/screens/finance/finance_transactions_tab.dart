@@ -8,6 +8,7 @@ import '../../../core/date/shared_date.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/daily_rhythm/daily_rhythm_workflows.dart';
 import '../../../domain/finance/finance_contracts.dart';
+import '../../../domain/finance/finance_reconciliation.dart';
 import '../../../domain/finance/unified_transaction_presenter.dart';
 import '../../widgets/daily_rhythm_workflow_widgets.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
@@ -1127,6 +1128,38 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     };
   }
 
+  (String, DaywellFinanceStatusKind) _pendingSmsStatusMeta(
+    SmsDraftReviewIssueSummary? issues,
+  ) {
+    if (issues == null) {
+      return ('Needs review', DaywellFinanceStatusKind.warning);
+    }
+    if (issues.nonLedgerNotice) {
+      return ('Notice', DaywellFinanceStatusKind.info);
+    }
+    if (issues.isMatchedApprovedTransferCounterpart) {
+      return ('Already recorded', DaywellFinanceStatusKind.error);
+    }
+    return switch (issues.severity) {
+      SmsDraftReviewSeverity.duplicateOrPair => (
+          'Possible duplicate',
+          DaywellFinanceStatusKind.warning,
+        ),
+      SmsDraftReviewSeverity.actionRequired => (
+          'Needs attention',
+          DaywellFinanceStatusKind.warning,
+        ),
+      SmsDraftReviewSeverity.warning => (
+          issues.amountMismatch ? 'Check amount' : 'Needs review',
+          DaywellFinanceStatusKind.warning,
+        ),
+      SmsDraftReviewSeverity.info || SmsDraftReviewSeverity.ready => (
+          'Needs review',
+          DaywellFinanceStatusKind.needsReview,
+        ),
+    };
+  }
+
   Widget _buildPendingSmsReviewCard(
     BuildContext context, {
     required List<UnifiedSmsDraftViewModel> pendingSmsDraftVms,
@@ -1161,6 +1194,33 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
               for (final vm in pendingSmsDraftVms)
                 Builder(
                   builder: (BuildContext context) {
+                    final state = widget.controller.state;
+                    final rawDraft = state.smsDrafts
+                        .where((d) => d.id == vm.draftId)
+                        .firstOrNull;
+                    final issues = rawDraft != null
+                        ? FinanceReconciliationHelper.classifyDraftIssues(
+                            draft: rawDraft,
+                            allDrafts: state.smsDrafts,
+                            selectedType: rawDraft.suggestedType,
+                            selectedClassification:
+                                rawDraft.effectiveClassification,
+                            selectedAccountId: rawDraft.suggestedAccountId,
+                            selectedDestinationAccountId:
+                                rawDraft.reviewedDestinationAccountId,
+                            selectedPartyId: rawDraft.reviewedPartyId,
+                            selectedDebtId: rawDraft.reviewedDebtId,
+                            selectedPrincipalCentsOverride:
+                                rawDraft.effectivePrincipalCents,
+                            accounts: state.accounts,
+                            parties: state.parties,
+                            debts: state.debts,
+                            entries: state.journalEntries,
+                            postings: state.postings,
+                          )
+                        : null;
+                    final (statusBadgeLabel, statusBadgeKind) =
+                        _pendingSmsStatusMeta(issues);
                     final amountText =
                         UnifiedTransactionPresenter.formatDraftSignedAmount(vm);
                     final amountColor = _pendingSmsAmountColor(semantic, vm);
@@ -1174,15 +1234,25 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                             useAmharic: false,
                           )
                         : vm.occurrenceDate;
+                    final isDebtVm =
+                        vm.effectiveClassification.isDebtClassification;
                     final subtitleParts = <String>[
                       if (vm.categoryName != null) vm.categoryName!,
                       if (vm.accountsDisplayLabel != null)
                         vm.accountsDisplayLabel!
-                      else
-                        'Select account to approve',
-                      if (vm.counterpartyName != null &&
+                      else if (!vm.isNonLedgerNotice)
+                        'Select account',
+                      if (isDebtVm)
+                        vm.reviewedPartyName ??
+                            (vm.effectiveClassification
+                                    .isSettlementClassification
+                                ? 'Select debt'
+                                : 'Select person')
+                      else if (vm.counterpartyName != null &&
                           vm.counterpartyName != vm.title)
                         vm.counterpartyName!,
+                      if (vm.feeCents > 0)
+                        '+${FinanceUiFormatters.formatEtbCents(vm.feeCents)} fee',
                     ];
                     return DaywellListRow(
                       key: ValueKey<String>('tx_needs_review_${vm.draftId}'),
@@ -1212,9 +1282,16 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                             showIcon: false,
                             quiet: true,
                           ),
+                          if (vm.hasReviewedSplits)
+                            DaywellStatusBadge.financeStatus(
+                              label: 'Split (${vm.reviewedSplitCount})',
+                              kind: DaywellFinanceStatusKind.info,
+                              compact: true,
+                              showIcon: false,
+                            ),
                           DaywellStatusBadge.financeStatus(
-                            label: 'Needs review',
-                            kind: DaywellFinanceStatusKind.warning,
+                            label: statusBadgeLabel,
+                            kind: statusBadgeKind,
                             compact: true,
                             showIcon: false,
                           ),
@@ -1228,7 +1305,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                       ),
                       showChevron: true,
                       semanticLabel:
-                          'SMS draft, ${vm.title}, $amountText, Needs review',
+                          'SMS draft, ${vm.title}, $amountText, $statusBadgeLabel',
                       onTap: () => _inspectSmsDraft(context, vm.draftId),
                     );
                   },

@@ -52,6 +52,8 @@ class _DraftEditState {
   String? debtId;
   String feeInput;
   bool feeIncludedInSmsAmount;
+  String principalInput;
+  bool principalManuallyEdited;
   String feeCategoryId;
   CalendarDate occurrenceDate;
   String description;
@@ -70,6 +72,8 @@ class _DraftEditState {
     this.debtId,
     required this.feeInput,
     required this.feeIncludedInSmsAmount,
+    required this.principalInput,
+    this.principalManuallyEdited = false,
     required this.feeCategoryId,
     required this.occurrenceDate,
     required this.description,
@@ -110,6 +114,8 @@ class _DraftEditState {
     bool clearDebtId = false,
     String? feeInput,
     bool? feeIncludedInSmsAmount,
+    String? principalInput,
+    bool? principalManuallyEdited,
     String? feeCategoryId,
     CalendarDate? occurrenceDate,
     String? description,
@@ -143,6 +149,9 @@ class _DraftEditState {
       feeInput: feeInput ?? this.feeInput,
       feeIncludedInSmsAmount:
           feeIncludedInSmsAmount ?? this.feeIncludedInSmsAmount,
+      principalInput: principalInput ?? this.principalInput,
+      principalManuallyEdited:
+          principalManuallyEdited ?? this.principalManuallyEdited,
       feeCategoryId: feeCategoryId ?? this.feeCategoryId,
       occurrenceDate: occurrenceDate ?? this.occurrenceDate,
       description: description ?? this.description,
@@ -271,6 +280,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
   String? _editingDraftId;
   _DraftEditState? _workingEdit;
   int _editSessionNonce = 0;
+  int _principalSyncNonce = 0;
   int _finalPortionSyncNonce = 0;
   String? _confirmDuplicateDraftId;
   bool _isBusy = false;
@@ -596,9 +606,12 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       dueDate: parsedDueDate,
       debtId: safeDebtId,
       feeInput: effectiveFeeCents > 0
-          ? (effectiveFeeCents / 100).toStringAsFixed(2)
+          ? _formatCentsForInput(effectiveFeeCents)
           : '',
       feeIncludedInSmsAmount: feeIncludedInSmsAmount,
+      principalInput: draft.effectivePrincipalCents > 0
+          ? _formatCentsForInput(draft.effectivePrincipalCents)
+          : '',
       feeCategoryId: safeFeeCat,
       occurrenceDate: parsedSavedDate ??
           FinanceSmsParsers.resolveDefaultDraftOccurrenceDate(draft),
@@ -659,8 +672,27 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     _DraftEditState state,
   ) {
     final classification = state.effectiveClassification;
+    final int? manualPrincipal;
+    if (state.principalManuallyEdited) {
+      final rawPrincipal = state.principalInput.trim();
+      manualPrincipal = rawPrincipal.isEmpty
+          ? null
+          : FinanceSmsParsers.parseSmsAmountToCents(rawPrincipal);
+      if (manualPrincipal == null || manualPrincipal <= 0) {
+        return (
+          valid: false,
+          error: 'Enter a valid amount greater than zero in ETB.',
+          principalCents: draft.effectivePrincipalCents,
+          feeCents: 0,
+          totalOutflowCents: draft.effectivePrincipalCents,
+        );
+      }
+    } else {
+      manualPrincipal = null;
+    }
+
     if (classification == SmsApprovalClassification.income) {
-      final p = draft.effectivePrincipalCents;
+      final p = manualPrincipal ?? draft.effectivePrincipalCents;
       return (
         valid: p > 0,
         error: p <= 0 ? 'Draft amount must be greater than zero ETB.' : null,
@@ -676,20 +708,29 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       return (
         valid: false,
         error: 'Enter a valid non-negative transfer fee in ETB.',
-        principalCents: draft.principalCents,
+        principalCents: manualPrincipal ?? draft.principalCents,
         feeCents: 0,
-        totalOutflowCents: draft.principalCents,
+        totalOutflowCents: manualPrincipal ?? draft.principalCents,
       );
     }
     if (classification == SmsApprovalClassification.borrow ||
         classification == SmsApprovalClassification.collectRepayment) {
-      final p = draft.effectivePrincipalCents;
+      final p = manualPrincipal ?? draft.effectivePrincipalCents;
       return (
         valid: p > 0,
         error: p <= 0 ? 'Draft amount must be greater than zero ETB.' : null,
         principalCents: p,
         feeCents: parsedFee,
         totalOutflowCents: parsedFee,
+      );
+    }
+    if (manualPrincipal != null) {
+      return (
+        valid: true,
+        error: null,
+        principalCents: manualPrincipal,
+        feeCents: parsedFee,
+        totalOutflowCents: manualPrincipal + parsedFee,
       );
     }
     final resolved = FinanceSmsParsers.resolveReviewedFeeAndPrincipal(
@@ -737,6 +778,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       _draftErrors.remove(draft.id);
       _editingDraftId = draft.id;
       _editSessionNonce++;
+      _principalSyncNonce = 0;
       _finalPortionSyncNonce = 0;
       _workingEdit = _buildEffectiveDraftValues(
         draft,
@@ -753,6 +795,207 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       _editingDraftId = null;
       _workingEdit = null;
     });
+  }
+
+  static String _formatCentsForInput(int cents) {
+    final safe = cents < 0 ? 0 : cents;
+    return '${safe ~/ 100}.${(safe % 100).toString().padLeft(2, '0')}';
+  }
+
+  Widget _buildConfiguredSplitPortionsContent(
+    BuildContext context, {
+    required FinanceSmsDraftModel draft,
+    required FinanceModuleState state,
+  }) {
+    final splits = draft.reviewedSplitAllocations ?? const [];
+    final semantic = context.daywellColors;
+    final textTheme = Theme.of(context).textTheme;
+    final splitSumCents = splits.fold<int>(0, (sum, s) => sum + s.amountCents);
+    final targetTotalCents = draft.effectiveTotalOutflowCents;
+    final sumMatchesTarget = splitSumCents == targetTotalCents;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+        final stackAmount = constraints.maxWidth < 300 || textScale >= 1.5;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < splits.length; i++) ...[
+              if (i > 0)
+                Divider(
+                  height: SharedDesignTokens.spacingCompact,
+                  color: semantic.divider,
+                ),
+              Builder(
+                builder: (context) {
+                  final split = splits[i];
+                  final typeLabel = switch (split.type) {
+                    SmsSplitAllocationType.personalExpense =>
+                      'Personal expense',
+                    SmsSplitAllocationType.receivable => 'Receivable',
+                    SmsSplitAllocationType.transfer => 'Transfer',
+                  };
+                  final detailLabel = switch (split.type) {
+                    SmsSplitAllocationType.personalExpense => state.categories
+                            .where((c) => c.id == split.categoryId)
+                            .firstOrNull
+                            ?.name ??
+                        'Uncategorized',
+                    SmsSplitAllocationType.receivable => state.parties
+                            .where((p) => p.id == split.partyId)
+                            .firstOrNull
+                            ?.name ??
+                        'Select person',
+                    SmsSplitAllocationType.transfer => _accountNameById(
+                        state.accounts,
+                        split.destinationAccountId,
+                        'Select destination',
+                      ),
+                  };
+                  final obligationNote =
+                      split.type == SmsSplitAllocationType.receivable
+                          ? 'Creates receivable'
+                          : null;
+                  final title = (split.description ?? '').trim().isNotEmpty
+                      ? split.description!.trim()
+                      : typeLabel;
+                  final showFeeNote = split.feeAssigned &&
+                      draft.effectiveFeeCents > 0 &&
+                      split.type != SmsSplitAllocationType.receivable;
+                  final amountText = Text(
+                    FinanceUiFormatters.formatEtbCents(split.amountCents),
+                    style: textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: semantic.labelPrimary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  );
+                  final infoColumn = Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: semantic.labelPrimary,
+                        ),
+                      ),
+                      Text(
+                        obligationNote != null
+                            ? '$typeLabel · $detailLabel · $obligationNote'
+                            : '$typeLabel · $detailLabel',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: semantic.labelSecondary,
+                        ),
+                      ),
+                      if (split.dueDate != null &&
+                          split.dueDate!.trim().isNotEmpty)
+                        Text(
+                          'Due: ${split.dueDate!.trim()}',
+                          style: textTheme.labelSmall?.copyWith(
+                            color: semantic.textMuted,
+                          ),
+                        ),
+                      if (showFeeNote)
+                        Text(
+                          'Includes your bank fee (${FinanceUiFormatters.formatEtbCents(draft.effectiveFeeCents)})',
+                          style: textTheme.labelSmall?.copyWith(
+                            color: semantic.textMuted,
+                          ),
+                        ),
+                      if (stackAmount) ...[
+                        const SizedBox(height: SharedDesignTokens.spacingXxs),
+                        amountText,
+                      ],
+                    ],
+                  );
+                  if (stackAmount) {
+                    return infoColumn;
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: infoColumn),
+                      const SizedBox(width: SharedDesignTokens.spacingSm),
+                      amountText,
+                    ],
+                  );
+                },
+              ),
+            ],
+            Divider(
+              height: SharedDesignTokens.spacingCompact,
+              color: semantic.divider,
+            ),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: SharedDesignTokens.spacingSm,
+              runSpacing: SharedDesignTokens.spacingXxs,
+              children: [
+                Text(
+                  'Split total · ${FinanceUiFormatters.formatEtbCents(splitSumCents)}',
+                  style: textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: sumMatchesTarget
+                        ? semantic.labelPrimary
+                        : semantic.warning,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                Text(
+                  sumMatchesTarget
+                      ? 'Matches SMS total (${FinanceUiFormatters.formatEtbCents(targetTotalCents)})'
+                      : 'SMS total: ${FinanceUiFormatters.formatEtbCents(targetTotalCents)}',
+                  style: textTheme.labelSmall?.copyWith(
+                    color: sumMatchesTarget
+                        ? semantic.labelSecondary
+                        : semantic.warning,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  String _approvalEffectSummary({
+    required FinanceSmsDraftModel draft,
+    required UnifiedSmsDraftViewModel vm,
+    required String accountLabel,
+  }) {
+    if (draft.reviewedSplitAllocations != null &&
+        draft.reviewedSplitAllocations!.isNotEmpty) {
+      return 'Creates ${draft.reviewedSplitAllocations!.length} linked transactions from this SMS';
+    }
+    return switch (vm.effectiveClassification) {
+      SmsApprovalClassification.expense =>
+        vm.primaryAccountName != null
+            ? 'Records expense from ${vm.primaryAccountName}'
+            : 'Records expense from selected account',
+      SmsApprovalClassification.income =>
+        vm.primaryAccountName != null
+            ? 'Records income into ${vm.primaryAccountName}'
+            : 'Records income into selected account',
+      SmsApprovalClassification.transfer =>
+        vm.accountsDisplayLabel != null
+            ? 'Moves funds: ${vm.accountsDisplayLabel}'
+            : 'Moves funds between two accounts',
+      SmsApprovalClassification.lend =>
+        'Records receivable in People & Balances (fees excluded)',
+      SmsApprovalClassification.borrow =>
+        'Records payable in People & Balances (fees excluded)',
+      SmsApprovalClassification.repayDebt =>
+        'Reduces selected payable in People & Balances',
+      SmsApprovalClassification.collectRepayment =>
+        'Reduces selected receivable in People & Balances',
+      SmsApprovalClassification.unknown =>
+        'Choose type & account before approving ($accountLabel)',
+    };
   }
 
   (String, DaywellStatusTone) _statusBadgeMeta(SmsDraftStatus status) {
@@ -2022,16 +2265,6 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
           _buildActionBannerCard(context, _actionBanner!, state.smsDrafts),
           SizedBox(height: metrics.spacingSm),
         ],
-        if (draft.status != SmsDraftStatus.approved) ...[
-          DaywellStatusBanner.financeCompact(
-            tone: draft.status == SmsDraftStatus.dismissed
-                ? DaywellStatusTone.info
-                : DaywellStatusTone.warning,
-            title: vm.lifecycleLabel,
-            message: 'Suggested from SMS · Not in balances until approved.',
-          ),
-          SizedBox(height: metrics.spacingSm),
-        ],
         DaywellCard.finance(
           padding: EdgeInsets.all(metrics.spacingMd),
           child: Column(
@@ -2054,6 +2287,13 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                     compact: true,
                     quiet: true,
                   ),
+                  if (vm.hasReviewedSplits)
+                    DaywellStatusBadge.finance(
+                      label: 'Split (${vm.reviewedSplitCount})',
+                      tone: DaywellStatusTone.info,
+                      showIcon: false,
+                      compact: true,
+                    ),
                 ],
               ),
               SizedBox(height: metrics.spacingSm),
@@ -2084,6 +2324,17 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   ),
                 ),
               ],
+              if (draft.status != SmsDraftStatus.approved) ...[
+                SizedBox(height: metrics.spacingXxs),
+                Text(
+                  draft.status == SmsDraftStatus.dismissed
+                      ? 'Ignored · Protected from duplicate re-import.'
+                      : 'Suggested from SMS · Not in balances until approved.',
+                  style: DaywellTypography.footnote(
+                    color: semantic.labelTertiary,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -2091,12 +2342,23 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             (draft.status == SmsDraftStatus.needsReview ||
                 draft.status == SmsDraftStatus.unrecognized)) ...[
           SizedBox(height: metrics.spacingSm),
-          DaywellStatusBanner.financeCompact(
+          DaywellStatusBanner.finance(
             tone: issues.severity == SmsDraftReviewSeverity.info
                 ? DaywellStatusTone.info
                 : DaywellStatusTone.warning,
             title: _warningBannerTitleFor(issues),
             message: issues.warnings.join(' '),
+            actionLabel: issues.isMatchedApprovedTransferCounterpart &&
+                    issues.linkedApprovedEntryId != null
+                ? 'Open Approved Transfer'
+                : null,
+            onActionPressed: issues.isMatchedApprovedTransferCounterpart &&
+                    issues.linkedApprovedEntryId != null
+                ? () => _inspectApprovedEntry(
+                      context,
+                      issues.linkedApprovedEntryId!,
+                    )
+                : null,
           ),
         ],
         if (draftError != null) ...[
@@ -2133,21 +2395,23 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                     label: 'Category',
                     value: categoryLabel,
                   ),
-                  FinanceMetricRow(
-                    label: isDebtVm
-                        ? switch (vm.effectiveClassification) {
-                            SmsApprovalClassification.lend =>
-                              'Person receiving money',
-                            SmsApprovalClassification.borrow => 'Borrowed from',
-                            SmsApprovalClassification.repayDebt =>
-                              'Repaying to',
-                            SmsApprovalClassification.collectRepayment =>
-                              'Collecting from',
-                            _ => 'Person',
-                          }
-                        : 'Counterparty / Payee',
-                    value: counterpartyLabel,
-                  ),
+                  if (isDebtVm || vm.counterpartyName != null)
+                    FinanceMetricRow(
+                      label: isDebtVm
+                          ? switch (vm.effectiveClassification) {
+                              SmsApprovalClassification.lend =>
+                                'Person receiving money',
+                              SmsApprovalClassification.borrow =>
+                                'Borrowed from',
+                              SmsApprovalClassification.repayDebt =>
+                                'Repaying to',
+                              SmsApprovalClassification.collectRepayment =>
+                                'Collecting from',
+                              _ => 'Person',
+                            }
+                          : 'Counterparty / Payee',
+                      value: counterpartyLabel,
+                    ),
                   if (isSettlementVm)
                     FinanceMetricRow(
                       label: 'Selected debt',
@@ -2177,16 +2441,45 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                         vm.reportedBalanceCents!,
                       ),
                     ),
-                  FinanceMetricRow(
-                    label: 'Status',
-                    value: vm.lifecycleLabel,
-                    emphasize: true,
-                  ),
+                  if (canReview && !issues.isMatchedApprovedTransferCounterpart)
+                    FinanceMetricRow(
+                      label: 'On approval',
+                      value: _approvalEffectSummary(
+                        draft: draft,
+                        vm: vm,
+                        accountLabel: accountLabel,
+                      ),
+                    ),
+                  if (draft.status != SmsDraftStatus.needsReview)
+                    FinanceMetricRow(
+                      label: 'Status',
+                      value: vm.lifecycleLabel,
+                      emphasize: true,
+                    ),
                 ],
               ),
             ),
           ],
         ),
+        if (draft.status != SmsDraftStatus.approved &&
+            draft.reviewedSplitAllocations != null &&
+            draft.reviewedSplitAllocations!.isNotEmpty) ...[
+          DaywellGroupedSection.finance(
+            title:
+                'Split Portions (${draft.reviewedSplitAllocations!.length})',
+            margin: EdgeInsets.only(bottom: metrics.spacingCompact),
+            children: [
+              Padding(
+                padding: EdgeInsets.all(metrics.spacingCompact),
+                child: _buildConfiguredSplitPortionsContent(
+                  context,
+                  draft: draft,
+                  state: state,
+                ),
+              ),
+            ],
+          ),
+        ],
         FinanceCollapsibleCard(
           title: 'Original SMS & Source',
           subtitle: '${vm.providerDisplayName} · Tap to verify raw message',
@@ -2315,6 +2608,21 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                     setState(() => _confirmDuplicateInFullScreen = false),
               ),
               DaywellButton.finance(
+                label: 'Ignore Instead',
+                variant: DaywellFinanceButtonVariant.gray,
+                onPressed: _isBusy
+                    ? null
+                    : () async {
+                        setState(() => _confirmDuplicateInFullScreen = false);
+                        await _ignoreDraft(draft);
+                        if (!mounted || !context.mounted) return;
+                        if (_fullScreenReviewDraftId == draft.id &&
+                            _draftErrors[draft.id] == null) {
+                          _handleFullScreenBack(context);
+                        }
+                      },
+              ),
+              DaywellButton.finance(
                 label: 'Confirm Approve',
                 variant: DaywellFinanceButtonVariant.filled,
                 onPressed: _isBusy
@@ -2329,64 +2637,82 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         ],
         SizedBox(height: metrics.spacingLg),
         if (canReview) ...[
-          DaywellButton.finance(
-            label: 'Approve & Record Transaction',
-            variant: DaywellFinanceButtonVariant.filled,
-            size: DaywellFinanceButtonSize.large,
-            leadingIcon: DaywellIcons.check,
-            fullWidth: true,
-            isLoading: _isBusy,
-            enabled: !hasBlockingIssue && !_isBusy,
-            onPressed: () async {
-              if (issues.isMatchedApprovedTransferCounterpart) {
-                return;
+          if (!issues.isMatchedApprovedTransferCounterpart) ...[
+            DaywellButton.finance(
+              label: 'Approve & Record Transaction',
+              variant: DaywellFinanceButtonVariant.filled,
+              size: DaywellFinanceButtonSize.large,
+              leadingIcon: DaywellIcons.check,
+              fullWidth: true,
+              isLoading: _isBusy,
+              enabled: !hasBlockingIssue && !_isBusy,
+              onPressed: () async {
+                if (issues.severity == SmsDraftReviewSeverity.duplicateOrPair) {
+                  setState(() => _confirmDuplicateInFullScreen = true);
+                  return;
+                }
+                await _executeApprove(draft, values);
+              },
+            ),
+            SizedBox(height: metrics.spacingSm),
+          ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+              final stackActions =
+                  constraints.maxWidth < 300 || textScale >= 1.5;
+              final editBtn = DaywellButton.finance(
+                label: 'Edit',
+                variant: DaywellFinanceButtonVariant.tinted,
+                size: DaywellFinanceButtonSize.medium,
+                leadingIcon: DaywellIcons.edit,
+                fullWidth: stackActions,
+                enabled: !_isBusy,
+                onPressed: () => _openEditor(
+                  draft,
+                  allAccounts: state.accounts,
+                  spendableAccounts: spendableAccounts,
+                  transferableAccounts: transferableAccounts,
+                  categories: state.categories,
+                ),
+              );
+              final ignoreBtn = DaywellButton.finance(
+                label: 'Ignore',
+                variant: DaywellFinanceButtonVariant.gray,
+                size: DaywellFinanceButtonSize.medium,
+                fullWidth: stackActions,
+                enabled: !_isBusy,
+                onPressed: () async {
+                  await _ignoreDraft(draft);
+                  if (!mounted || !context.mounted) return;
+                  if (_fullScreenReviewDraftId == draft.id &&
+                      _draftErrors[draft.id] == null) {
+                    _handleFullScreenBack(context);
+                  }
+                },
+              );
+              if (stackActions) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ignoreBtn,
+                    SizedBox(height: metrics.spacingSm),
+                    editBtn,
+                  ],
+                );
               }
-              if (issues.severity == SmsDraftReviewSeverity.duplicateOrPair) {
-                setState(() => _confirmDuplicateInFullScreen = true);
-                return;
-              }
-              await _executeApprove(draft, values);
+              return Row(
+                children: [
+                  Expanded(child: editBtn),
+                  SizedBox(width: metrics.spacingSm),
+                  Expanded(child: ignoreBtn),
+                ],
+              );
             },
           ),
-          SizedBox(height: metrics.spacingSm),
-          Row(
-            children: [
-              Expanded(
-                child: DaywellButton.finance(
-                  label: 'Edit',
-                  variant: DaywellFinanceButtonVariant.tinted,
-                  size: DaywellFinanceButtonSize.medium,
-                  leadingIcon: DaywellIcons.edit,
-                  enabled: !_isBusy,
-                  onPressed: () => _openEditor(
-                    draft,
-                    allAccounts: state.accounts,
-                    spendableAccounts: spendableAccounts,
-                    transferableAccounts: transferableAccounts,
-                    categories: state.categories,
-                  ),
-                ),
-              ),
-              SizedBox(width: metrics.spacingSm),
-              Expanded(
-                child: DaywellButton.finance(
-                  label: 'Ignore',
-                  variant: DaywellFinanceButtonVariant.gray,
-                  size: DaywellFinanceButtonSize.medium,
-                  enabled: !_isBusy,
-                  onPressed: () async {
-                    await _ignoreDraft(draft);
-                    if (!mounted || !context.mounted) return;
-                    if (_fullScreenReviewDraftId == draft.id &&
-                        _draftErrors[draft.id] == null) {
-                      _handleFullScreenBack(context);
-                    }
-                  },
-                ),
-              ),
-            ],
-          ),
-        ] else if (draft.status == SmsDraftStatus.unrecognized) ...[
+        ] else if (draft.status == SmsDraftStatus.unrecognized ||
+            (draft.status == SmsDraftStatus.needsReview &&
+                draft.isNonLedgerNotice)) ...[
           DaywellButton.finance(
             label: 'Ignore Notice',
             variant: DaywellFinanceButtonVariant.gray,
@@ -2904,43 +3230,91 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: SharedDesignTokens.spacingSm,
+            runSpacing: SharedDesignTokens.spacingXxs,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Principal $principalText$feeSuffix',
-                      style: textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Principal $principalText$feeSuffix',
+                    style: textTheme.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
-                    Text(
-                      isCreditFeeOutsideEdit
-                          ? 'Original SMS credit: ${FinanceUiFormatters.formatEtbCents(smsOriginalTotalCents)}'
-                          : 'Original bank deduction (SMS): ${FinanceUiFormatters.formatEtbCents(smsOriginalTotalCents)}',
-                      style: textTheme.labelSmall?.copyWith(
-                        color: semantic.textMuted,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
+                  ),
+                  Text(
+                    isCreditFeeOutsideEdit
+                        ? 'Original SMS credit: ${FinanceUiFormatters.formatEtbCents(smsOriginalTotalCents)}'
+                        : 'Original bank deduction (SMS): ${FinanceUiFormatters.formatEtbCents(smsOriginalTotalCents)}',
+                    style: textTheme.labelSmall?.copyWith(
+                      color: semantic.textMuted,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
               if (feesCents > 0 && !isCreditFeeOutsideEdit && !isIncomeEdit)
                 Text(
-                  'Total ${FinanceUiFormatters.formatEtbCents(totalReportedCents)}',
+                  'Recorded total ${FinanceUiFormatters.formatEtbCents(totalReportedCents)}',
                   style: textTheme.bodySmall?.copyWith(
                     color: semantic.textSecondary,
+                    fontWeight: FontWeight.w600,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
             ],
           ),
           const Divider(height: SharedDesignTokens.spacingMd),
+          DaywellTextField(
+            key: ValueKey(
+              '${draft.id}-principal-$_editSessionNonce-$_principalSyncNonce',
+            ),
+            initialValue: working.principalInput,
+            label: isCreditFeeOutsideEdit
+                ? 'Principal Amount (ETB · fees stay outside debt)'
+                : 'Amount (ETB)',
+            hintText: '0.00',
+            keyboardType:
+                const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (val) {
+              setState(() {
+                final latest = _workingEdit ?? working;
+                _workingEdit = _syncSplitWithDraftAmounts(
+                  draft,
+                  latest.copyWith(
+                    principalInput: val,
+                    principalManuallyEdited: true,
+                    feeIncludedInSmsAmount: false,
+                  ),
+                );
+                _draftErrors.remove(draft.id);
+              });
+            },
+          ),
+          if (!resolvedAmounts.valid &&
+              working.principalManuallyEdited &&
+              resolvedAmounts.error != null) ...[
+            const SizedBox(height: SharedDesignTokens.spacingXxs),
+            Text(
+              resolvedAmounts.error!,
+              style: textTheme.bodySmall?.copyWith(color: semantic.error),
+            ),
+          ] else if (working.principalManuallyEdited &&
+              feesCents > 0 &&
+              !isCreditFeeOutsideEdit &&
+              !isIncomeEdit) ...[
+            const SizedBox(height: SharedDesignTokens.spacingXxs),
+            Text(
+              'Your fee stays at ${FinanceUiFormatters.formatEtbCents(feesCents)} (personal expense). Check "Fee included in SMS amount" below to recalculate from original SMS.',
+              style: textTheme.labelSmall?.copyWith(
+                color: semantic.textSecondary,
+              ),
+            ),
+          ],
+          const SizedBox(height: SharedDesignTokens.spacingSm),
           Text(
             'Classification',
             style: textTheme.labelMedium?.copyWith(
@@ -3367,16 +3741,36 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               onChanged: (val) {
                 setState(() {
                   final latest = _workingEdit ?? working;
-                  _workingEdit = _syncSplitWithDraftAmounts(
+                  final updatedFeeState = latest.copyWith(feeInput: val);
+                  final feeSynced = _syncSplitWithDraftAmounts(
                     draft,
-                    latest.copyWith(feeInput: val),
+                    updatedFeeState,
                   );
+                  if (!feeSynced.principalManuallyEdited &&
+                      feeSynced.feeIncludedInSmsAmount) {
+                    final recalculated =
+                        _resolveEditFeeAndPrincipal(draft, feeSynced);
+                    if (recalculated.valid) {
+                      _principalSyncNonce++;
+                      _workingEdit = feeSynced.copyWith(
+                        principalInput: _formatCentsForInput(
+                          recalculated.principalCents,
+                        ),
+                      );
+                    } else {
+                      _workingEdit = feeSynced;
+                    }
+                  } else {
+                    _workingEdit = feeSynced;
+                  }
                   _draftErrors.remove(draft.id);
                 });
               },
             ),
             const SizedBox(height: SharedDesignTokens.spacingXs),
-            if (!resolvedAmounts.valid && resolvedAmounts.error != null) ...[
+            if (!resolvedAmounts.valid &&
+                !working.principalManuallyEdited &&
+                resolvedAmounts.error != null) ...[
               Text(
                 resolvedAmounts.error!,
                 style: textTheme.bodySmall?.copyWith(color: semantic.error),
@@ -3406,11 +3800,27 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   onChanged: (checked) {
                     setState(() {
                       final latest = _workingEdit ?? working;
+                      final isChecked = checked ?? false;
+                      var nextState = latest.copyWith(
+                        feeIncludedInSmsAmount: isChecked,
+                        principalManuallyEdited:
+                            isChecked ? false : latest.principalManuallyEdited,
+                      );
+                      if (isChecked) {
+                        final recalculated =
+                            _resolveEditFeeAndPrincipal(draft, nextState);
+                        if (recalculated.valid) {
+                          nextState = nextState.copyWith(
+                            principalInput: _formatCentsForInput(
+                              recalculated.principalCents,
+                            ),
+                          );
+                          _principalSyncNonce++;
+                        }
+                      }
                       _workingEdit = _syncSplitWithDraftAmounts(
                         draft,
-                        latest.copyWith(
-                          feeIncludedInSmsAmount: checked ?? false,
-                        ),
+                        nextState,
                       );
                       _draftErrors.remove(draft.id);
                     });
@@ -4868,61 +5278,13 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         counterpartyLabel,
     ];
 
-    final zone1Content = Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Wrap(
-                spacing: SharedDesignTokens.spacingXs,
-                runSpacing: SharedDesignTokens.spacingXs,
-                children: [
-                  DaywellStatusBadge(
-                    label: '${draft.provider.displayName} · $typeText',
-                    tone: DaywellStatusTone.info,
-                    showIcon: false,
-                  ),
-                  DaywellStatusBadge(
-                    label: statusLabel,
-                    tone: statusTone,
-                    showIcon: draft.status == SmsDraftStatus.approved,
-                  ),
-                  if (draft.status == SmsDraftStatus.needsReview)
-                    DaywellStatusBadge(
-                      label: sevLabel,
-                      tone: sevTone,
-                      showIcon: false,
-                    ),
-                ],
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingXs),
-              Text(
-                headlineText,
-                style: textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              if (contextParts.isNotEmpty)
-                Text(
-                  contextParts.join(' · '),
-                  style: textTheme.bodySmall?.copyWith(
-                    color: semantic.textSecondary,
-                  ),
-                ),
-              Text(
-                '$accountPathLabel · $dateText$estimatedSuffix',
-                style: textTheme.bodySmall?.copyWith(
-                  color: semantic.textMuted,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: SharedDesignTokens.spacingSm),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
+    final zone1Content = LayoutBuilder(
+      builder: (context, constraints) {
+        final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+        final stackAmount = constraints.maxWidth < 300 || textScale >= 1.5;
+        final amountColumn = Column(
+          crossAxisAlignment:
+              stackAmount ? CrossAxisAlignment.start : CrossAxisAlignment.end,
           children: [
             FinanceAmountText(
               text: signedAmountText,
@@ -4942,8 +5304,76 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 ),
               ),
           ],
-        ),
-      ],
+        );
+        final infoColumn = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: SharedDesignTokens.spacingXs,
+              runSpacing: SharedDesignTokens.spacingXs,
+              children: [
+                DaywellStatusBadge(
+                  label: '${draft.provider.displayName} · $typeText',
+                  tone: DaywellStatusTone.info,
+                  showIcon: false,
+                ),
+                DaywellStatusBadge(
+                  label: statusLabel,
+                  tone: statusTone,
+                  showIcon: draft.status == SmsDraftStatus.approved,
+                ),
+                if (resolvedVm.hasReviewedSplits)
+                  DaywellStatusBadge(
+                    label: 'Split (${resolvedVm.reviewedSplitCount})',
+                    tone: DaywellStatusTone.info,
+                    showIcon: false,
+                  ),
+                if (draft.status == SmsDraftStatus.needsReview)
+                  DaywellStatusBadge(
+                    label: sevLabel,
+                    tone: sevTone,
+                    showIcon: false,
+                  ),
+              ],
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+            Text(
+              headlineText,
+              style: textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            if (contextParts.isNotEmpty)
+              Text(
+                contextParts.join(' · '),
+                style: textTheme.bodySmall?.copyWith(
+                  color: semantic.textSecondary,
+                ),
+              ),
+            Text(
+              '$accountPathLabel · $dateText$estimatedSuffix',
+              style: textTheme.bodySmall?.copyWith(
+                color: semantic.textMuted,
+              ),
+            ),
+            if (stackAmount) ...[
+              const SizedBox(height: SharedDesignTokens.spacingXs),
+              amountColumn,
+            ],
+          ],
+        );
+        if (stackAmount) {
+          return infoColumn;
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: infoColumn),
+            const SizedBox(width: SharedDesignTokens.spacingSm),
+            amountColumn,
+          ],
+        );
+      },
     );
 
     final interactiveZone1 = draft.status == SmsDraftStatus.approved
@@ -4985,6 +5415,17 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   : DaywellStatusTone.warning,
               title: _warningBannerTitleFor(issues),
               message: issues.warnings.join(' '),
+              actionLabel: issues.isMatchedApprovedTransferCounterpart &&
+                      issues.linkedApprovedEntryId != null
+                  ? 'Open Approved Transfer'
+                  : null,
+              onActionPressed: issues.isMatchedApprovedTransferCounterpart &&
+                      issues.linkedApprovedEntryId != null
+                  ? () => _inspectApprovedEntry(
+                        context,
+                        issues.linkedApprovedEntryId!,
+                      )
+                  : null,
             ),
           ] else if (draft.parseNotes != null &&
               draft.status == SmsDraftStatus.unrecognized) ...[
@@ -5086,34 +5527,33 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                         size: DaywellButtonSize.compact,
                         onPressed: _isBusy ? null : () => _ignoreDraft(draft),
                       ),
-                      DaywellButton(
-                        label: 'Approve',
-                        variant: DaywellButtonVariant.primary,
-                        size: DaywellButtonSize.compact,
-                        leadingIcon: Icons.check,
-                        onPressed: (_isBusy || hasBlockingIssue)
-                            ? null
-                            : () {
-                                if (issues
-                                    .isMatchedApprovedTransferCounterpart) {
-                                  return;
-                                }
-                                if (issues.severity ==
-                                    SmsDraftReviewSeverity.duplicateOrPair) {
-                                  setState(
-                                    () => _confirmDuplicateDraftId = draft.id,
-                                  );
-                                  return;
-                                }
-                                _executeApprove(draft, values);
-                              },
-                      ),
+                      if (!issues.isMatchedApprovedTransferCounterpart)
+                        DaywellButton(
+                          label: 'Approve',
+                          variant: DaywellButtonVariant.primary,
+                          size: DaywellButtonSize.compact,
+                          leadingIcon: Icons.check,
+                          onPressed: (_isBusy || hasBlockingIssue)
+                              ? null
+                              : () {
+                                  if (issues.severity ==
+                                      SmsDraftReviewSeverity.duplicateOrPair) {
+                                    setState(
+                                      () => _confirmDuplicateDraftId = draft.id,
+                                    );
+                                    return;
+                                  }
+                                  _executeApprove(draft, values);
+                                },
+                        ),
                     ],
                   ),
                 ],
               ),
             ],
-          ] else if (draft.status == SmsDraftStatus.unrecognized) ...[
+          ] else if (draft.status == SmsDraftStatus.unrecognized ||
+              (draft.status == SmsDraftStatus.needsReview &&
+                  draft.isNonLedgerNotice)) ...[
             const Divider(height: SharedDesignTokens.spacingMd),
             Align(
               alignment: Alignment.centerRight,
@@ -5490,6 +5930,19 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                       : DaywellStatusTone.warning,
                               title: _warningBannerTitleFor(issues),
                               message: issues.warnings.join(' '),
+                              actionLabel:
+                                  issues.isMatchedApprovedTransferCounterpart &&
+                                          issues.linkedApprovedEntryId != null
+                                      ? 'Open Approved Transfer'
+                                      : null,
+                              onActionPressed:
+                                  issues.isMatchedApprovedTransferCounterpart &&
+                                          issues.linkedApprovedEntryId != null
+                                      ? () => _inspectApprovedEntry(
+                                            detailCtx,
+                                            issues.linkedApprovedEntryId!,
+                                          )
+                                      : null,
                             ),
                           ],
                           if (draftError != null) ...[
@@ -5594,6 +6047,39 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                               ],
                             ),
                           ),
+                          if (draft.status != SmsDraftStatus.approved &&
+                              draft.reviewedSplitAllocations != null &&
+                              draft.reviewedSplitAllocations!.isNotEmpty) ...[
+                            const SizedBox(
+                              height: SharedDesignTokens.spacingSm,
+                            ),
+                            DaywellCard(
+                              borderColor: semantic.divider,
+                              padding: const EdgeInsets.all(
+                                SharedDesignTokens.spacingCompact,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Text(
+                                    'Split Portions (${draft.reviewedSplitAllocations!.length})',
+                                    style: textTheme.labelMedium?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: semantic.textSecondary,
+                                    ),
+                                  ),
+                                  const SizedBox(
+                                    height: SharedDesignTokens.spacingXs,
+                                  ),
+                                  _buildConfiguredSplitPortionsContent(
+                                    detailCtx,
+                                    draft: draft,
+                                    state: liveState,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: SharedDesignTokens.spacingSm),
                           FinanceCollapsibleCard(
                             title: 'Original SMS context',
@@ -5706,6 +6192,23 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                   ),
                                 ),
                                 DaywellButton(
+                                  label: 'Ignore Instead',
+                                  variant: DaywellButtonVariant.outlined,
+                                  size: DaywellButtonSize.compact,
+                                  onPressed: _isBusy
+                                      ? null
+                                      : () async {
+                                          setDetailState(
+                                            () => confirmDuplicateInDetail =
+                                                false,
+                                          );
+                                          await _ignoreDraft(draft);
+                                          if (detailCtx.mounted) {
+                                            Navigator.of(detailCtx).pop();
+                                          }
+                                        },
+                                ),
+                                DaywellButton(
                                   label: 'Confirm Approve',
                                   variant: DaywellButtonVariant.primary,
                                   size: DaywellButtonSize.compact,
@@ -5769,32 +6272,36 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                           }
                                         },
                                 ),
-                                DaywellButton(
-                                  label: 'Approve',
-                                  variant: DaywellButtonVariant.primary,
-                                  size: DaywellButtonSize.compact,
-                                  leadingIcon: Icons.check,
-                                  onPressed: (_isBusy || hasBlockingIssue)
-                                      ? null
-                                      : () async {
-                                          if (issues
-                                              .isMatchedApprovedTransferCounterpart) {
-                                            return;
-                                          }
-                                          if (issues.severity ==
-                                              SmsDraftReviewSeverity
-                                                  .duplicateOrPair) {
-                                            setDetailState(
-                                              () => confirmDuplicateInDetail =
-                                                  true,
+                                if (!issues
+                                    .isMatchedApprovedTransferCounterpart)
+                                  DaywellButton(
+                                    label: 'Approve',
+                                    variant: DaywellButtonVariant.primary,
+                                    size: DaywellButtonSize.compact,
+                                    leadingIcon: Icons.check,
+                                    onPressed: (_isBusy || hasBlockingIssue)
+                                        ? null
+                                        : () async {
+                                            if (issues.severity ==
+                                                SmsDraftReviewSeverity
+                                                    .duplicateOrPair) {
+                                              setDetailState(
+                                                () => confirmDuplicateInDetail =
+                                                    true,
+                                              );
+                                              return;
+                                            }
+                                            await _executeApprove(
+                                              draft,
+                                              values,
                                             );
-                                            return;
-                                          }
-                                          await _executeApprove(draft, values);
-                                        },
-                                ),
+                                          },
+                                  ),
                               ] else if (draft.status ==
-                                  SmsDraftStatus.unrecognized) ...[
+                                      SmsDraftStatus.unrecognized ||
+                                  (draft.status ==
+                                          SmsDraftStatus.needsReview &&
+                                      draft.isNonLedgerNotice)) ...[
                                 DaywellButton(
                                   label: 'Ignore Notice',
                                   variant: DaywellButtonVariant.outlined,
