@@ -323,7 +323,9 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
       final fallbackTitle =
           (debt.description != null && debt.description!.trim().isNotEmpty)
               ? debt.description!.trim()
-              : (debt.debtType == DebtType.receivable ? 'Receivable' : 'Payable');
+              : (debt.debtType == DebtType.receivable
+                  ? 'Receivable'
+                  : 'Payable');
 
       final origin = resolution.origin;
       final originVm = origin.vm;
@@ -1257,54 +1259,54 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
                             height: SharedDesignTokens.spacingCompact),
                       ],
                       if (selectedPerson != null)
-                    PersonDetailContent(
-                      summary: selectedPerson,
-                      onBack: _handleInternalBack,
-                      onEditPerson: () =>
-                          _openEditPersonSheet(selectedPerson.party),
-                      onArchiveToggle: () =>
-                          _handleArchiveToggle(selectedPerson),
-                      onAddBalanceForPerson: () => _openAddBalanceSheet(
-                        preselectedPartyId: selectedPerson.party.id,
-                      ),
-                      onInspectDebt: (item) =>
-                          PeopleBalancesSheets.showDebtDetailHistorySheet(
-                        context,
-                        controller: widget.controller,
-                        debtId: item.debt.id,
-                        onOpenSmsDrafts: widget.onOpenSmsDrafts,
-                        onInspectSmsDraft: widget.onInspectSmsDraft,
-                      ),
-                      onCashSettle: (item) =>
-                          PeopleBalancesSheets.showCashSettlementSheet(
-                        context,
-                        controller: widget.controller,
-                        item: item,
-                      ),
-                      onNonCashSettle: (item) =>
-                          PeopleBalancesSheets.showNonCashSettlementSheet(
-                        context,
-                        controller: widget.controller,
-                        item: item,
-                      ),
-                      onEditDebtMetadata: (item) =>
-                          PeopleBalancesSheets.showEditDebtMetadataSheet(
-                        context,
-                        controller: widget.controller,
-                        item: item,
-                      ),
-                      onWriteOffDebt: (item) =>
-                          PeopleBalancesSheets.showWriteOffDialog(
-                        context,
-                        controller: widget.controller,
-                        item: item,
-                      ),
-                      financialHistory:
-                          _buildPersonFinancialHistory(selectedPerson),
-                      onInspectTransaction: _inspectTransactionDetail,
-                    )
-                  else
-                    _buildSectionContent(context, summary, isWide: true),
+                        PersonDetailContent(
+                          summary: selectedPerson,
+                          onBack: _handleInternalBack,
+                          onEditPerson: () =>
+                              _openEditPersonSheet(selectedPerson.party),
+                          onArchiveToggle: () =>
+                              _handleArchiveToggle(selectedPerson),
+                          onAddBalanceForPerson: () => _openAddBalanceSheet(
+                            preselectedPartyId: selectedPerson.party.id,
+                          ),
+                          onInspectDebt: (item) =>
+                              PeopleBalancesSheets.showDebtDetailHistorySheet(
+                            context,
+                            controller: widget.controller,
+                            debtId: item.debt.id,
+                            onOpenSmsDrafts: widget.onOpenSmsDrafts,
+                            onInspectSmsDraft: widget.onInspectSmsDraft,
+                          ),
+                          onCashSettle: (item) =>
+                              PeopleBalancesSheets.showCashSettlementSheet(
+                            context,
+                            controller: widget.controller,
+                            item: item,
+                          ),
+                          onNonCashSettle: (item) =>
+                              PeopleBalancesSheets.showNonCashSettlementSheet(
+                            context,
+                            controller: widget.controller,
+                            item: item,
+                          ),
+                          onEditDebtMetadata: (item) =>
+                              PeopleBalancesSheets.showEditDebtMetadataSheet(
+                            context,
+                            controller: widget.controller,
+                            item: item,
+                          ),
+                          onWriteOffDebt: (item) =>
+                              PeopleBalancesSheets.showWriteOffDialog(
+                            context,
+                            controller: widget.controller,
+                            item: item,
+                          ),
+                          financialHistory:
+                              _buildPersonFinancialHistory(selectedPerson),
+                          onInspectTransaction: _inspectTransactionDetail,
+                        )
+                      else
+                        _buildSectionContent(context, summary, isWide: true),
                     ],
                   ),
                 ),

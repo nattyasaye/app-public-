@@ -67,8 +67,7 @@ FinanceAccountHeaderExtents computeFinanceAccountHeaderExtents({
   final bool compactSticky = availableWidth < 520.0 || textScale >= 1.45;
   final double scaledCollapsedExtra =
       (textScale - 1.0).clamp(0.0, 1.5) * (compactSticky ? 40.0 : 24.0);
-  final double minExtent =
-      (compactSticky ? 96.0 : 66.0) + scaledCollapsedExtra;
+  final double minExtent = (compactSticky ? 96.0 : 66.0) + scaledCollapsedExtra;
 
   // Approximate payment-card proportions (ISO 7810 ~1.586:1) bounded cleanly
   // across phone and wide viewports while keeping vertical scroll comfortable.
@@ -91,9 +90,8 @@ FinanceAccountHeaderExtents computeFinanceAccountHeaderExtents({
   );
 
   // Minimal borderless indicator strip shown only when multiple accounts exist.
-  final double stripHeight = !hasMultiple
-      ? 0.0
-      : 48.0 + (textScale - 1.0).clamp(0.0, 1.5) * 20.0;
+  final double stripHeight =
+      !hasMultiple ? 0.0 : 48.0 + (textScale - 1.0).clamp(0.0, 1.5) * 20.0;
   final double stripGap = hasMultiple ? metrics.spacingXxs : 0.0;
   final double rawMaxExtent = metrics.spacingXs +
       cardHeight +
@@ -335,9 +333,8 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
     int targetRealIndex,
     int itemCount,
   ) {
-    final bool needsLoopChange =
-        (_currentItemCount <= 1) != (itemCount <= 1) ||
-            (_currentItemCount != itemCount && itemCount > 1);
+    final bool needsLoopChange = (_currentItemCount <= 1) != (itemCount <= 1) ||
+        (_currentItemCount != itemCount && itemCount > 1);
     final int initialVirtualPage =
         _virtualCenterPage(targetRealIndex, itemCount);
     final existing = _pageController;
@@ -528,8 +525,8 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
     }
     final controller = _pageController;
     if (controller != null && controller.hasClients) {
-      final currentVirtual = controller.page?.round() ??
-          _virtualCenterPage(currentReal, count);
+      final currentVirtual =
+          controller.page?.round() ?? _virtualCenterPage(currentReal, count);
       _animateOrJumpToVirtualPage(controller, currentVirtual + delta);
     }
   }
@@ -544,8 +541,8 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
     }
     final controller = _pageController;
     if (controller != null && controller.hasClients && count > 1) {
-      final currentVirtual = controller.page?.round() ??
-          _virtualCenterPage(_resolvedIndex, count);
+      final currentVirtual =
+          controller.page?.round() ?? _virtualCenterPage(_resolvedIndex, count);
       final targetVirtual = _shortestVirtualTarget(
         currentVirtual,
         normalized,
@@ -699,8 +696,7 @@ class _FinanceAccountCarouselState extends State<FinanceAccountCarousel> {
                             ? Duration.zero
                             : const Duration(milliseconds: 180),
                         curve: Curves.easeOutCubic,
-                        scale:
-                            !hasMultiple || isVisuallySelected ? 1.0 : 0.96,
+                        scale: !hasMultiple || isVisuallySelected ? 1.0 : 0.96,
                         child: FinanceAccountCard(
                           key: isSelected
                               ? FinanceAccountCarousel.cardKey(item.account.id)

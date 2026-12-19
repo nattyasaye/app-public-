@@ -1231,7 +1231,8 @@ void main() {
         await tester.tap(find.text('Non-Cash Settle'));
         await tester.pumpAndSettle();
         expect(
-          find.textContaining('Reduces what Lidya Assefa owes you without moving cash.'),
+          find.textContaining(
+              'Reduces what Lidya Assefa owes you without moving cash.'),
           findsOneWidget,
         );
         expect(find.text('50%'), findsOneWidget);

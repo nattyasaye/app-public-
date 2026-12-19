@@ -608,7 +608,8 @@ void main() {
         expect(find.text('Original SMS & Source'), findsOneWidget);
 
         // Back button returns cleanly to All Transactions
-        await tester.tap(find.byKey(const ValueKey<String>('sms_review_back_btn')));
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_review_back_btn')));
         await tester.pumpAndSettle();
         expect(find.byType(FinanceTransactionsTab), findsOneWidget);
         expect(find.text('3 ETB entries'), findsOneWidget);

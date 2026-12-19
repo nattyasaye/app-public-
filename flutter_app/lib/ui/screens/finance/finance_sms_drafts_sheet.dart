@@ -1993,7 +1993,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final accountLabel = vm.accountsDisplayLabel ??
         'Unmatched · Select account before approving';
     final isDebtVm = vm.effectiveClassification.isDebtClassification;
-    final isSettlementVm = vm.effectiveClassification.isSettlementClassification;
+    final isSettlementVm =
+        vm.effectiveClassification.isSettlementClassification;
     final categoryLabel = isDebtVm
         ? switch (vm.effectiveClassification) {
             SmsApprovalClassification.lend => 'Lend money (Receivable)',

@@ -961,8 +961,9 @@ class DebtTimelineCard extends StatelessWidget {
                 Text(
                   'Due ${debt.dueDate}',
                   style: textTheme.bodySmall?.copyWith(
-                    color:
-                        item.isOverdue ? semantic.warning : semantic.textSecondary,
+                    color: item.isOverdue
+                        ? semantic.warning
+                        : semantic.textSecondary,
                     fontWeight: item.isOverdue ? FontWeight.w600 : null,
                   ),
                 ),
