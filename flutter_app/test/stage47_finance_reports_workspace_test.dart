@@ -244,9 +244,9 @@ void main() {
         await tester.pumpAndSettle();
 
         // Transfers do not inflate Income Received or Total Expenses.
-        expect(find.text('+ETB 5,000.00'), findsOneWidget);
-        expect(find.text('-ETB 1,200.00'), findsOneWidget);
-        expect(find.text('+ETB 3,800.00'), findsOneWidget);
+        expect(find.text('+5,000.00 ETB'), findsOneWidget);
+        expect(find.text('-1,200.00 ETB'), findsOneWidget);
+        expect(find.text('+3,800.00 ETB'), findsOneWidget);
         expect(find.text('Rainy Day Fund'), findsOneWidget);
         expect(find.byType(DaywellProgressBar), findsWidgets);
 

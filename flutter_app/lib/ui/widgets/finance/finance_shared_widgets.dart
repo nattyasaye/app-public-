@@ -527,8 +527,10 @@ class FinanceSectionBar extends StatelessWidget {
           );
         }
 
+        final bool hasInfoButton = infoTitle != null && infoMessage != null;
+        final double wrapThreshold = hasInfoButton ? 360.0 : 320.0;
         final bool useWrap = trailing != null &&
-            (textScale > 1.3 || constraints.maxWidth < 280.0);
+            (textScale > 1.3 || constraints.maxWidth < wrapThreshold);
 
         if (useWrap) {
           return Wrap(
@@ -543,12 +545,20 @@ class FinanceSectionBar extends StatelessWidget {
           );
         }
 
+        final double minHeaderWidth = hasInfoButton ? 96.0 : 48.0;
+        final double maxTrailingWidth =
+            (constraints.maxWidth - minHeaderWidth - metrics.spacingSm)
+                .clamp(0.0, constraints.maxWidth);
+
         return Row(
           children: [
             Expanded(child: buildHeaderCluster(bounded: true, wrap: false)),
             if (trailing != null) ...[
               SizedBox(width: metrics.spacingSm),
-              trailing!,
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxTrailingWidth),
+                child: trailing!,
+              ),
             ],
           ],
         );

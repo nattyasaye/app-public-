@@ -686,7 +686,8 @@ void main() {
       // D. FinanceComposerSheet: clean closes immediately; dirty prompts Discard
       shell.selectTab(DaywellTabId.finance);
       await settle(tester);
-      final expenseBtn = find.widgetWithText(DaywellButton, 'Expense');
+      final expenseBtn =
+          find.byKey(FinanceOverviewTab.quickActionKey('expense'));
       await tester.ensureVisible(expenseBtn);
       await settle(tester);
       await tester.tap(expenseBtn);

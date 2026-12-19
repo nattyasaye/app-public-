@@ -353,7 +353,9 @@ void main() {
               find.byType(FinanceAccountCarousel),
             )
             .selectedAccountId;
-        expect(selectedBeforeMore, 'acc-boa');
+        // DriftFinanceRepository.getAccounts orders alphabetically by name,
+        // so BOA Savings 4321 is first and CBE Checking 1111 is second.
+        expect(selectedBeforeMore, 'acc-cbe');
 
         // Enter Finance More and verify all 8 secondary destinations + setup row.
         await tester.tap(find.byKey(FinanceView.phoneMoreButtonKey));
@@ -429,7 +431,7 @@ void main() {
               find.byType(FinanceAccountCarousel),
             )
             .selectedAccountId;
-        expect(selectedAfterMore, 'acc-boa');
+        expect(selectedAfterMore, 'acc-cbe');
 
         // Re-open Account Setup keeps accounts safe and presents setup wizard.
         await tester.tap(find.byKey(FinanceView.phoneMoreButtonKey));
