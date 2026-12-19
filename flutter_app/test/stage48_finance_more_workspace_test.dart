@@ -321,7 +321,10 @@ void main() {
           seedPendingSms: true,
           seedNonEtbAccount: true,
         );
-        final shellController = DaywellShellController();
+        final shellController = DaywellShellController(
+          initialTab: DaywellTabId.finance,
+        );
+        addTearDown(shellController.dispose);
 
         await tester.pumpWidget(
           MaterialApp(
@@ -402,7 +405,10 @@ void main() {
         expect(reportsTab.viewMode, FinanceReportsViewMode.auditOnly);
 
         // System back returns to More, then opens Balance Check, then back unwinds.
-        expect(shellController.handleSystemBack(), isTrue);
+        expect(
+          await shellController.handleSystemBack(),
+          DaywellShellBackOutcome.handledByModule,
+        );
         await tester.pumpAndSettle();
         expect(find.byType(FinancePhoneMoreScreen), findsOneWidget);
 
@@ -420,12 +426,18 @@ void main() {
         );
         expect(moreTab.viewMode, FinanceMoreViewMode.balanceCheckOnly);
 
-        expect(shellController.handleSystemBack(), isTrue);
+        expect(
+          await shellController.handleSystemBack(),
+          DaywellShellBackOutcome.handledByModule,
+        );
         await tester.pumpAndSettle();
         expect(find.byType(FinancePhoneMoreScreen), findsOneWidget);
 
         // Leaving More returns to Accounts with selected account preserved.
-        expect(shellController.handleSystemBack(), isTrue);
+        expect(
+          await shellController.handleSystemBack(),
+          DaywellShellBackOutcome.handledByModule,
+        );
         await tester.pumpAndSettle();
         expect(find.byType(FinanceAccountsTab), findsOneWidget);
         final selectedAfterMore = tester
