@@ -10,6 +10,8 @@ import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/finance_reconciliation.dart';
 import '../../../domain/finance/unified_transaction_presenter.dart';
+import '../../widgets/finance/finance_overview_calendar_sheet.dart';
+import '../../widgets/finance/finance_overview_insight_sheets.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
 import '../../widgets/finance/finance_transaction_detail_sheet.dart';
 import '../../widgets/shared_ui_widgets.dart';
@@ -50,8 +52,17 @@ class FinanceOverviewTab extends StatefulWidget {
   static const ValueKey<String> horizonButtonKey =
       ValueKey<String>('finance_overview_horizon_btn');
 
+  static const ValueKey<String> calendarExplorerButtonKey =
+      ValueKey<String>('finance_overview_calendar_explorer_btn');
+
+  static const ValueKey<String> cashFlowCardKey =
+      ValueKey<String>('finance_overview_cashflow_card');
+
   static const ValueKey<String> spendingBreakdownSectionKey =
       ValueKey<String>('finance_overview_spending_breakdown');
+
+  static const ValueKey<String> spendingBreakdownCardKey =
+      ValueKey<String>('finance_overview_spending_card');
 
   static const ValueKey<String> trendChartCardKey =
       ValueKey<String>('finance_overview_trend_chart');
@@ -283,7 +294,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
       (p) => p.incomeCents > 0 || p.expenseCents > 0,
     );
 
-    final recentActivity = UnifiedTransactionPresenter.presentAll(
+    final allActiveEtb = UnifiedTransactionPresenter.presentAll(
       accounts: state.accounts,
       entries: state.journalEntries,
       postings: state.postings,
@@ -303,7 +314,18 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
         return b.createdAt.compareTo(a.createdAt);
       });
     final visibleRecentActivity =
-        recentActivity.take(4).toList(growable: false);
+        allActiveEtb.take(4).toList(growable: false);
+    final todayEntryCount =
+        allActiveEtb.where((vm) => vm.occurrenceDate == todayIso).length;
+    final spendingDisplayRows = buildOverviewSpendingDisplayRows(
+      report: monthCategories,
+      maxTopCategories: 4,
+    );
+    final void Function({String? partyId, String? debtId})? openPeople =
+        widget.onOpenPeopleBalances != null
+            ? ({String? partyId, String? debtId}) =>
+                widget.onOpenPeopleBalances!()
+            : null;
 
     final horizonLabel = SharedDateFormatter.formatGregorianShort(
       state.effectivePlanningPeriodEnd,
@@ -440,9 +462,53 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
               _buildMoreAlertsLink(context, alerts.sublist(1)),
             ],
           ],
+          SizedBox(height: metrics.spacingCompact),
+
+          // 2b. Compact Calendar Activity Explorer entry point
+          DaywellGroupedSection.finance(
+            children: [
+              DaywellListRow(
+                key: FinanceOverviewTab.calendarExplorerButtonKey,
+                leading: Container(
+                  width: 32.0,
+                  height: 32.0,
+                  decoration: BoxDecoration(
+                    color: semantic.tint.withValues(alpha: isDark ? 0.18 : 0.10),
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    DaywellIcons.calendarMonth,
+                    size: DaywellIconSize.compact,
+                    color: semantic.tint,
+                  ),
+                ),
+                title: 'Activity by Date',
+                titleMaxLines: 1,
+                subtitle: todayEntryCount == 0
+                    ? 'Browse daily transactions across accounts'
+                    : '$todayEntryCount '
+                        '${todayEntryCount == 1 ? 'entry' : 'entries'} today',
+                showChevron: true,
+                semanticLabel: todayEntryCount == 0
+                    ? 'Activity by Date, browse daily transactions'
+                    : 'Activity by Date, $todayEntryCount '
+                        '${todayEntryCount == 1 ? 'entry' : 'entries'} today',
+                onTap: () => unawaited(
+                  FinanceOverviewCalendarSheet.show(
+                    context,
+                    controller: widget.controller,
+                    initialDate: today,
+                    onOpenSmsDrafts: widget.onOpenSmsDrafts,
+                    onOpenPeopleBalances: openPeople,
+                  ),
+                ),
+              ),
+            ],
+          ),
           SizedBox(height: metrics.spacingLg),
 
-          // 3. This Month — Income vs. Expenses visual comparison
+          // 3. This Month — Income vs. Expenses visual comparison (interactive)
           FinanceSectionBar(
             title: 'This Month',
             subtitle: monthPeriod.label,
@@ -456,43 +522,86 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                 : null,
           ),
           SizedBox(height: metrics.spacingSm),
-          _buildIncomeExpenseSnapshotCard(
+          _buildInteractiveInsightCard(
             context,
-            incomeCents: monthReport.currentOccurrence.incomeCents,
-            expenseCents: monthReport.currentOccurrence.expenseCents,
-            netCents: monthReport.currentOccurrence.netCashflowCents,
-            hairline: hairline,
-            softSeparator: softSeparator,
+            key: FinanceOverviewTab.cashFlowCardKey,
+            semanticLabel: 'This month cash flow summary. Tap to explore details.',
+            onTap: () => unawaited(
+              FinanceCashFlowSheet.show(
+                context,
+                controller: widget.controller,
+                onOpenReports: widget.onOpenReports,
+                onOpenSmsDrafts: widget.onOpenSmsDrafts,
+                onOpenPeopleBalances: openPeople,
+              ),
+            ),
+            child: _buildIncomeExpenseSnapshotCard(
+              context,
+              incomeCents: monthReport.currentOccurrence.incomeCents,
+              expenseCents: monthReport.currentOccurrence.expenseCents,
+              netCents: monthReport.currentOccurrence.netCashflowCents,
+              hairline: hairline,
+              softSeparator: softSeparator,
+            ),
           ),
 
-          // 4. Visual Spending Breakdown (top categories from canonical engine)
-          if (monthCategories.rows.isNotEmpty) ...[
+          // 4. Visual Spending Breakdown (top categories + Other remainder)
+          if (spendingDisplayRows.isNotEmpty) ...[
             SizedBox(height: metrics.spacingLg),
-            const FinanceSectionBar(
+            FinanceSectionBar(
               key: FinanceOverviewTab.spendingBreakdownSectionKey,
               title: 'Spending Breakdown',
               subtitle: 'This month by category',
+              trailing: DaywellButton.finance(
+                label: 'Explore',
+                trailingIcon: DaywellIcons.chevronRight,
+                variant: DaywellFinanceButtonVariant.plain,
+                size: DaywellFinanceButtonSize.small,
+                onPressed: () => unawaited(
+                  FinanceSpendingBreakdownSheet.show(
+                    context,
+                    controller: widget.controller,
+                    onOpenReports: widget.onOpenReports,
+                    onOpenSmsDrafts: widget.onOpenSmsDrafts,
+                    onOpenPeopleBalances: openPeople,
+                  ),
+                ),
+              ),
             ),
             SizedBox(height: metrics.spacingSm),
-            DaywellCard.finance(
-              padding: EdgeInsets.all(metrics.spacingMd),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = 0;
-                      i < math.min(monthCategories.rows.length, 5);
-                      i++) ...[
-                    if (i > 0) SizedBox(height: metrics.spacingSm),
-                    DaywellProgressBar.finance(
-                      value: monthCategories.rows[i].exactShareRatio
-                          .clamp(0.0, 1.0),
-                      label: monthCategories.rows[i].categoryName,
-                      valueText: '${FinanceUiFormatters.formatEtbCents(
-                        monthCategories.rows[i].rollupCents,
-                      )} (${monthCategories.rows[i].sharePercent}%)',
-                    ),
+            _buildInteractiveInsightCard(
+              context,
+              key: FinanceOverviewTab.spendingBreakdownCardKey,
+              semanticLabel: 'Spending breakdown. Tap to filter categories.',
+              onTap: () => unawaited(
+                FinanceSpendingBreakdownSheet.show(
+                  context,
+                  controller: widget.controller,
+                  onOpenReports: widget.onOpenReports,
+                  onOpenSmsDrafts: widget.onOpenSmsDrafts,
+                  onOpenPeopleBalances: openPeople,
+                ),
+              ),
+              child: DaywellCard.finance(
+                padding: EdgeInsets.all(metrics.spacingMd),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < spendingDisplayRows.length; i++) ...[
+                      if (i > 0) SizedBox(height: metrics.spacingSm),
+                      DaywellProgressBar.finance(
+                        value: spendingDisplayRows[i].exactShareRatio,
+                        label: spendingDisplayRows[i].label,
+                        valueText: '${FinanceUiFormatters.formatEtbCents(
+                          spendingDisplayRows[i].amountCents,
+                        )} (${spendingDisplayRows[i].sharePercent}%)',
+                        tone: spendingDisplayRows[i].isOther
+                            ? DaywellStatusTone.info
+                            : null,
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ],
@@ -500,14 +609,43 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
           // 5. Short-term 7-Day Cashflow Trend (real daily data only)
           if (hasTrendActivity) ...[
             SizedBox(height: metrics.spacingLg),
-            const FinanceSectionBar(
+            FinanceSectionBar(
               title: '7-Day Trend',
               subtitle: 'Daily income vs. expenses',
+              trailing: DaywellButton.finance(
+                label: 'Explore',
+                trailingIcon: DaywellIcons.chevronRight,
+                variant: DaywellFinanceButtonVariant.plain,
+                size: DaywellFinanceButtonSize.small,
+                onPressed: () => unawaited(
+                  FinanceTrendSheet.show(
+                    context,
+                    controller: widget.controller,
+                    onOpenReports: widget.onOpenReports,
+                    onOpenSmsDrafts: widget.onOpenSmsDrafts,
+                    onOpenPeopleBalances: openPeople,
+                  ),
+                ),
+              ),
             ),
             SizedBox(height: metrics.spacingSm),
-            _buildSevenDayTrendCard(
+            _buildInteractiveInsightCard(
               context,
-              points: trendPoints,
+              key: FinanceOverviewTab.trendChartCardKey,
+              semanticLabel: '7-day cash flow trend. Tap to explore intervals.',
+              onTap: () => unawaited(
+                FinanceTrendSheet.show(
+                  context,
+                  controller: widget.controller,
+                  onOpenReports: widget.onOpenReports,
+                  onOpenSmsDrafts: widget.onOpenSmsDrafts,
+                  onOpenPeopleBalances: openPeople,
+                ),
+              ),
+              child: _buildSevenDayTrendCard(
+                context,
+                points: trendPoints,
+              ),
             ),
           ],
 
@@ -1090,7 +1228,6 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     const double maxBarHeight = 76.0;
 
     return DaywellCard.finance(
-      key: FinanceOverviewTab.trendChartCardKey,
       padding: EdgeInsets.all(metrics.spacingMd),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1194,7 +1331,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                 Expanded(
                   child: ExcludeSemantics(
                     child: Text(
-                      point.date.weekdayShortEnglishName.substring(0, 1),
+                      point.date.shortEnglishWeekdayName.substring(0, 1),
                       textAlign: TextAlign.center,
                       style: DaywellTypography.caption1(
                         color: semantic.labelTertiary,
@@ -1235,6 +1372,30 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
           style: DaywellTypography.caption1(color: semantic.labelSecondary),
         ),
       ],
+    );
+  }
+
+  Widget _buildInteractiveInsightCard(
+    BuildContext context, {
+    required Key key,
+    required String semanticLabel,
+    required VoidCallback onTap,
+    required Widget child,
+  }) {
+    final metrics = context.daywellMetrics;
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(metrics.cardRadius),
+        child: InkWell(
+          key: key,
+          borderRadius: BorderRadius.circular(metrics.cardRadius),
+          onTap: onTap,
+          child: child,
+        ),
+      ),
     );
   }
 
