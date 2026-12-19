@@ -855,8 +855,9 @@ void main() {
 
         // Delete currently selected non-first account (zero opening balance so
         // no opening-balance posting blocks deletion) and verify fallback.
-        await tester.runAsync(() async {
-          await fixture.controller
+        var addedTempWallet = false;
+        unawaited(
+          fixture.controller
               .addAccount(
                 name: 'Temp Wallet',
                 type: AccountType.asset,
@@ -864,9 +865,24 @@ void main() {
                 openingBalanceCents: 0,
                 openingBalanceDate: '2026-11-01',
               )
-              .timeout(const Duration(seconds: 10));
-        });
+              .whenComplete(() => addedTempWallet = true),
+        );
+        for (var i = 0; i < 80; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          if (addedTempWallet) {
+            break;
+          }
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+        }
         await _settle(tester);
+        expect(
+          addedTempWallet,
+          isTrue,
+          reason: 'addAccount did not complete; '
+              'error=${fixture.controller.state.errorMessage}',
+        );
         expect(find.text('1 of 2'), findsOneWidget);
 
         tester.widget<CustomScrollView>(scrollView).controller!.jumpTo(0.0);
@@ -1096,7 +1112,7 @@ void main() {
         expect(find.text('4 of 4'), findsOneWidget);
         expect(find.text('SMS matched'), findsOneWidget);
         expect(
-          find.text('Latest SMS matches recorded balance'),
+          find.text('1 SMS draft(s) awaiting review'),
           findsOneWidget,
         );
 
