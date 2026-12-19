@@ -58,8 +58,12 @@ List<AccountModel> _buildAccounts() {
   ];
 }
 
-Future<({AppDatabase db, DriftFinanceRepository repo, FinanceController controller})>
-    _createDbFixture({File? dbFile}) async {
+Future<
+    ({
+      AppDatabase db,
+      DriftFinanceRepository repo,
+      FinanceController controller
+    })> _createDbFixture({File? dbFile}) async {
   final db = dbFile != null
       ? AppDatabase(NativeDatabase(dbFile))
       : AppDatabase(NativeDatabase.memory());
@@ -105,7 +109,8 @@ FinanceSmsDraftModel _makeDraft({
     serviceFeeCents: serviceFeeCents,
     vatCents: vatCents,
     otherChargesCents: otherChargesCents,
-    totalAmountCents: principalCents + serviceFeeCents + vatCents + otherChargesCents,
+    totalAmountCents:
+        principalCents + serviceFeeCents + vatCents + otherChargesCents,
     accountHint: provider == SmsProvider.cbe ? '****2345' : 'Telebirr',
     counterpartyName: counterpartyName,
     counterpartyHint: counterpartyHint,
@@ -130,7 +135,9 @@ void main() {
   setUpAll(configureSqliteForHostTests);
 
   group('CBE to Own Telebirr two-SMS transfer recognition', () {
-    test('1-4. Parser extraction: CBE debit, Telebirr ISO UTC+3, principal vs total, exact fees', () {
+    test(
+        '1-4. Parser extraction: CBE debit, Telebirr ISO UTC+3, principal vs total, exact fees',
+        () {
       final accounts = _buildAccounts();
       final recvUtc = DateTime.utc(2026, 5, 10, 8, 16, 0);
 
@@ -205,7 +212,9 @@ void main() {
       expect(missing.hasAmountMismatch, isTrue);
     });
 
-    test('5-8. Matches both arrival orders without shared ref or CBE event timestamp', () {
+    test(
+        '5-8. Matches both arrival orders without shared ref or CBE event timestamp',
+        () {
       final accounts = _buildAccounts();
       final cbe = FinanceSmsParsers.parseFinancialSmsMessage(
         _syntheticCbeDebitPrincipalHeadline,
@@ -283,7 +292,9 @@ void main() {
       }
     });
 
-    test('10. App restart mid-window preserves pending match state without auto-posting', () async {
+    test(
+        '10. App restart mid-window preserves pending match state without auto-posting',
+        () async {
       final tempDir = await Directory.systemTemp.createTemp('daywell_cbe_tb_');
       final dbFile = File('${tempDir.path}/finance_test.sqlite');
       try {
@@ -296,7 +307,8 @@ void main() {
           receivedAtUtc: DateTime.utc(2026, 5, 10, 8, 16, 0),
         );
         expect(first.controller.state.smsDrafts.length, 1);
-        expect(first.controller.state.journalEntries.length, baselineEntryCount);
+        expect(
+            first.controller.state.journalEntries.length, baselineEntryCount);
         await first.db.close();
 
         // App restarts; second SMS arrives within window
@@ -323,7 +335,9 @@ void main() {
       }
     });
 
-    test('11. Unmatched CBE debit stays awaiting counterpart during window and needsReview after', () {
+    test(
+        '11. Unmatched CBE debit stays awaiting counterpart during window and needsReview after',
+        () {
       final accounts = _buildAccounts();
       final recvUtc = DateTime.utc(2026, 5, 10, 8, 16, 0);
       final cbe = FinanceSmsParsers.parseFinancialSmsMessage(
@@ -352,7 +366,9 @@ void main() {
       expect(cbe.status, SmsDraftStatus.needsReview);
     });
 
-    test('12-16. Rejects amount mismatch, ambiguous multiples, duplicates, unconfirmed ownership, and estimated/inconsistent timestamps', () {
+    test(
+        '12-16. Rejects amount mismatch, ambiguous multiples, duplicates, unconfirmed ownership, and estimated/inconsistent timestamps',
+        () {
       final accounts = _buildAccounts();
       final t0 = DateTime.utc(2026, 5, 10, 8, 0, 0);
 
@@ -514,7 +530,9 @@ void main() {
       );
     });
 
-    test('17-20. Balanced double-entry accounting, no double count, no auto-approval, unified detail & provenance', () async {
+    test(
+        '17-20. Balanced double-entry accounting, no double count, no auto-approval, unified detail & provenance',
+        () async {
       final fixture = await _createDbFixture();
       try {
         final baselineIds =
@@ -587,7 +605,10 @@ void main() {
         expect(drSum, 101200);
         expect(crSum, 101200);
         expect(
-          entryPostings.where((p) => p.accountId == SystemControlAccounts.expense).single.amountCents,
+          entryPostings
+              .where((p) => p.accountId == SystemControlAccounts.expense)
+              .single
+              .amountCents,
           1200,
         );
         expect(fixture.controller.state.debts, isEmpty);
@@ -596,8 +617,8 @@ void main() {
         final newEntries =
             entries.where((e) => !baselineIds.contains(e.id)).toList();
         expect(newEntries.length, 1);
-        final refreshedTb = fixture.controller.state.smsDrafts
-            .firstWhere((d) => d.id == tb.id);
+        final refreshedTb =
+            fixture.controller.state.smsDrafts.firstWhere((d) => d.id == tb.id);
         final dupGuard =
             FinanceReconciliationHelper.findMatchedApprovedTransferCounterpart(
           draft: refreshedTb,

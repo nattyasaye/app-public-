@@ -155,8 +155,7 @@ class FinanceReconciliationHelper {
 
   /// Maximum allowed gap between a message's own event and receipt timestamps
   /// when relying on receipt-to-receipt fallback for a missing-timestamp leg.
-  static const Duration _maxSingleReceiptLagForFallback =
-      Duration(minutes: 30);
+  static const Duration _maxSingleReceiptLagForFallback = Duration(minutes: 30);
 
   static DateTime _draftSortTimestamp(FinanceSmsDraftModel draft) {
     return (draft.transactionTimestampUtc ?? draft.receivedAtUtc).toUtc();
