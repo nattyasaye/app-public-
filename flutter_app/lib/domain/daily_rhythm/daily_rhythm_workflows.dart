@@ -445,7 +445,8 @@ class DailyRhythmWorkflows {
     LocalDateTime? nowLocal,
   }) {
     final LocalDateTime resolved = nowLocal ??
-        LocalDateTime.fromUtcInstant((nowUtc ?? EthiopiaClock.nowUtc()).toUtc());
+        LocalDateTime.fromUtcInstant(
+            (nowUtc ?? EthiopiaClock.nowUtc()).toUtc());
     return resolved.hour >= financeReviewStartHour;
   }
 

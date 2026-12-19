@@ -564,7 +564,10 @@ void main() {
 
         for (final size in const <Size>[Size(320, 720), Size(360, 560)]) {
           await tester.binding.setSurfaceSize(size);
-          for (final mode in const <ThemeMode>[ThemeMode.light, ThemeMode.dark]) {
+          for (final mode in const <ThemeMode>[
+            ThemeMode.light,
+            ThemeMode.dark,
+          ]) {
             await tester.pumpWidget(
               _wrapHost(
                 FinanceOverviewTab(

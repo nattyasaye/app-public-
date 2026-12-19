@@ -337,7 +337,8 @@ void main() {
         // 7-Day Trend renders when real activity exists.
         await tester.ensureVisible(find.text('7-Day Trend'));
         await _settle(tester);
-        expect(find.byKey(FinanceOverviewTab.trendChartCardKey), findsOneWidget);
+        expect(
+            find.byKey(FinanceOverviewTab.trendChartCardKey), findsOneWidget);
 
         // Recent Activity replaces embedded Accounts snapshot on Overview.
         expect(find.text('Manage'), findsNothing);

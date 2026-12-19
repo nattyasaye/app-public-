@@ -473,7 +473,9 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                   width: 32.0,
                   height: 32.0,
                   decoration: BoxDecoration(
-                    color: semantic.tint.withValues(alpha: isDark ? 0.18 : 0.10),
+                    color: semantic.tint.withValues(
+                      alpha: isDark ? 0.18 : 0.10,
+                    ),
                     shape: BoxShape.circle,
                   ),
                   alignment: Alignment.center,
@@ -525,7 +527,8 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
           _buildInteractiveInsightCard(
             context,
             key: FinanceOverviewTab.cashFlowCardKey,
-            semanticLabel: 'This month cash flow summary. Tap to explore details.',
+            semanticLabel:
+                'This month cash flow summary. Tap to explore details.',
             onTap: () => unawaited(
               FinanceCashFlowSheet.show(
                 context,
@@ -1196,7 +1199,9 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                     ),
                     Container(
                       height: 8.0,
-                      width: clamped > 0 ? math.max(4.0, trackWidth * clamped) : 0.0,
+                      width: clamped > 0
+                          ? math.max(4.0, trackWidth * clamped)
+                          : 0.0,
                       color: barColor,
                     ),
                   ],
@@ -1211,11 +1216,13 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
 
   Widget _buildSevenDayTrendCard(
     BuildContext context, {
-    required List<({
-      CalendarDate date,
-      int incomeCents,
-      int expenseCents,
-    })> points,
+    required List<
+            ({
+              CalendarDate date,
+              int incomeCents,
+              int expenseCents,
+            })>
+        points,
   }) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;

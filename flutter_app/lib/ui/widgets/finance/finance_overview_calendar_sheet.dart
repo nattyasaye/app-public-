@@ -154,7 +154,10 @@ class FinanceOverviewCalendarSheet extends StatefulWidget {
       initialChildSize: 0.82,
       minChildSize: 0.55,
       maxChildSize: 0.92,
-      scrollableBuilder: (BuildContext sheetCtx, ScrollController controllerScroll) {
+      scrollableBuilder: (
+        BuildContext sheetCtx,
+        ScrollController controllerScroll,
+      ) {
         return FinanceOverviewCalendarSheet(
           controller: controller,
           scrollController: controllerScroll,
@@ -428,13 +431,15 @@ class _FinanceOverviewCalendarSheetState
 
   void _goPreviousMonth() {
     setState(() {
-      _displayedMonth = _displayedMonth.previousGregorianMonth().startOfGregorianMonth;
+      _displayedMonth =
+          _displayedMonth.previousGregorianMonth().startOfGregorianMonth;
     });
   }
 
   void _goNextMonth() {
     setState(() {
-      _displayedMonth = _displayedMonth.nextGregorianMonth().startOfGregorianMonth;
+      _displayedMonth =
+          _displayedMonth.nextGregorianMonth().startOfGregorianMonth;
     });
   }
 
@@ -445,7 +450,8 @@ class _FinanceOverviewCalendarSheetState
       return '${startEth.englishMonthName} ${startEth.year}';
     }
     if (startEth.year == endEth.year) {
-      return '${startEth.englishMonthName} – ${endEth.englishMonthName} ${endEth.year}';
+      return '${startEth.englishMonthName} – '
+          '${endEth.englishMonthName} ${endEth.year}';
     }
     return '${startEth.englishMonthName} ${startEth.year} – '
         '${endEth.englishMonthName} ${endEth.year}';
@@ -851,8 +857,9 @@ class _FinanceOverviewCalendarSheetState
                     style: DaywellTypography.withTabularFigures(
                       DaywellTypography.footnote(color: textColor),
                     ).copyWith(
-                      fontWeight:
-                          isSelected || isToday ? FontWeight.w600 : FontWeight.w400,
+                      fontWeight: isSelected || isToday
+                          ? FontWeight.w600
+                          : FontWeight.w400,
                     ),
                   ),
                 ),

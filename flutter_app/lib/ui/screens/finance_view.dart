@@ -328,7 +328,8 @@ class _FinanceViewState extends State<FinanceView> {
     if (res.applied) {
       DaywellFinanceFeedback.info(
         scopedContext,
-        message: "Today's Finance review was reset and will appear after 20:00.",
+        message:
+            "Today's Finance review was reset and will appear after 20:00.",
       );
     }
   }

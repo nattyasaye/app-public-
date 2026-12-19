@@ -349,7 +349,8 @@ void main() {
         await _settle(tester);
         expect(find.text('This Month'), findsOneWidget);
         expect(find.text('Spending Breakdown'), findsOneWidget);
-        expect(find.byKey(FinanceOverviewTab.trendChartCardKey), findsOneWidget);
+        expect(
+            find.byKey(FinanceOverviewTab.trendChartCardKey), findsOneWidget);
         expect(
           find.byKey(FinanceOverviewTab.recentActivitySectionKey),
           findsOneWidget,
@@ -358,7 +359,8 @@ void main() {
       },
     );
 
-    test('Daily review schedule uses Africa/Addis_Ababa UTC+3 and strict SMS '
+    test(
+        'Daily review schedule uses Africa/Addis_Ababa UTC+3 and strict SMS '
         'reopening safeguards', () {
       const todayIso = '2026-12-19';
       // 16:59 UTC == 19:59 Africa/Addis_Ababa (hidden).
@@ -442,7 +444,8 @@ void main() {
           transactionDateIso: todayIso,
         ),
       ];
-      final filtered = DailyRhythmWorkflows.filterSmsDraftsReopeningFinanceReview(
+      final filtered =
+          DailyRhythmWorkflows.filterSmsDraftsReopeningFinanceReview(
         newlyImportedDrafts: drafts,
         todayRecord: closedToday,
         todayIso: todayIso,

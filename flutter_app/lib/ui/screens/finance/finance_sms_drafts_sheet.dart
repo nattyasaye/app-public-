@@ -605,9 +605,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       partyId: safePartyId,
       dueDate: parsedDueDate,
       debtId: safeDebtId,
-      feeInput: effectiveFeeCents > 0
-          ? _formatCentsForInput(effectiveFeeCents)
-          : '',
+      feeInput:
+          effectiveFeeCents > 0 ? _formatCentsForInput(effectiveFeeCents) : '',
       feeIncludedInSmsAmount: feeIncludedInSmsAmount,
       principalInput: draft.effectivePrincipalCents > 0
           ? _formatCentsForInput(draft.effectivePrincipalCents)
@@ -973,18 +972,15 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       return 'Creates ${draft.reviewedSplitAllocations!.length} linked transactions from this SMS';
     }
     return switch (vm.effectiveClassification) {
-      SmsApprovalClassification.expense =>
-        vm.primaryAccountName != null
-            ? 'Records expense from ${vm.primaryAccountName}'
-            : 'Records expense from selected account',
-      SmsApprovalClassification.income =>
-        vm.primaryAccountName != null
-            ? 'Records income into ${vm.primaryAccountName}'
-            : 'Records income into selected account',
-      SmsApprovalClassification.transfer =>
-        vm.accountsDisplayLabel != null
-            ? 'Moves funds: ${vm.accountsDisplayLabel}'
-            : 'Moves funds between two accounts',
+      SmsApprovalClassification.expense => vm.primaryAccountName != null
+          ? 'Records expense from ${vm.primaryAccountName}'
+          : 'Records expense from selected account',
+      SmsApprovalClassification.income => vm.primaryAccountName != null
+          ? 'Records income into ${vm.primaryAccountName}'
+          : 'Records income into selected account',
+      SmsApprovalClassification.transfer => vm.accountsDisplayLabel != null
+          ? 'Moves funds: ${vm.accountsDisplayLabel}'
+          : 'Moves funds between two accounts',
       SmsApprovalClassification.lend =>
         'Records receivable in People & Balances (fees excluded)',
       SmsApprovalClassification.borrow =>
@@ -2465,8 +2461,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             draft.reviewedSplitAllocations != null &&
             draft.reviewedSplitAllocations!.isNotEmpty) ...[
           DaywellGroupedSection.finance(
-            title:
-                'Split Portions (${draft.reviewedSplitAllocations!.length})',
+            title: 'Split Portions (${draft.reviewedSplitAllocations!.length})',
             margin: EdgeInsets.only(bottom: metrics.spacingCompact),
             children: [
               Padding(
@@ -3277,8 +3272,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 ? 'Principal Amount (ETB · fees stay outside debt)'
                 : 'Amount (ETB)',
             hintText: '0.00',
-            keyboardType:
-                const TextInputType.numberWithOptions(decimal: true),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
             onChanged: (val) {
               setState(() {
                 final latest = _workingEdit ?? working;
@@ -6299,8 +6293,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                   ),
                               ] else if (draft.status ==
                                       SmsDraftStatus.unrecognized ||
-                                  (draft.status ==
-                                          SmsDraftStatus.needsReview &&
+                                  (draft.status == SmsDraftStatus.needsReview &&
                                       draft.isNonLedgerNotice)) ...[
                                 DaywellButton(
                                   label: 'Ignore Notice',

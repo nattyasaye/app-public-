@@ -227,7 +227,8 @@ List<FinanceOverviewTrendBucket> buildOverviewTrendBuckets({
     buckets.add(
       FinanceOverviewTrendBucket(
         index: index++,
-        label: bucketEnd.isSameDay(cursor) ? startLabel : '$startLabel – $endLabel',
+        label:
+            bucketEnd.isSameDay(cursor) ? startLabel : '$startLabel – $endLabel',
         shortLabel: 'W${index}',
         start: cursor,
         end: bucketEnd,
@@ -261,7 +262,8 @@ List<UnifiedTransactionViewModel> filterOverviewTransactions({
           vm.direction == UnifiedFinancialDirection.inflow) {
         return false;
       }
-      final isExpenseType = vm.transactionType == UnifiedTransactionType.expense ||
+      final isExpenseType =
+          vm.transactionType == UnifiedTransactionType.expense ||
           vm.transactionType == UnifiedTransactionType.manualSplitExpense ||
           vm.transactionType == UnifiedTransactionType.smsSplitExpense ||
           vm.transactionType == UnifiedTransactionType.thirdPartyPaidExpense ||
@@ -625,7 +627,8 @@ class _FinanceSpendingBreakdownSheetState
           mode: _periodMode,
           todayIso: todayIso,
         );
-        final categoryReport = DoubleEntryEngine.calculateCanonicalCategorySpend(
+        final categoryReport =
+            DoubleEntryEngine.calculateCanonicalCategorySpend(
           entries: state.journalEntries,
           postings: state.postings,
           accounts: state.accounts,
@@ -736,7 +739,8 @@ class _FinanceSpendingBreakdownSheetState
             SizedBox(height: metrics.spacingMd),
             _InsightSectionLabel(
               title: 'Categories',
-              trailing: activeSelection != null ? 'Tap to clear' : 'Tap to filter',
+              trailing:
+                  activeSelection != null ? 'Tap to clear' : 'Tap to filter',
             ),
             SizedBox(height: metrics.spacingXs),
             if (displayRows.isEmpty)
@@ -978,7 +982,8 @@ class _FinanceTrendSheetState extends State<FinanceTrendSheet> {
             comparison.previousOccurrence.expenseCents > 0;
         final hasAnyActivity = buckets.any((b) => b.hasActivity);
 
-        final rangeStart = selectedBucket?.start.toIsoString() ?? period.currentStart;
+        final rangeStart =
+            selectedBucket?.start.toIsoString() ?? period.currentStart;
         final rangeEnd = selectedBucket?.end.toIsoString() ?? period.currentEnd;
         final allVms = _presentAll(state);
         final entries = filterOverviewTransactions(
@@ -1083,7 +1088,8 @@ class _FinanceTrendSheetState extends State<FinanceTrendSheet> {
                         includePlusSign: true,
                       ),
                       valueColor: (selectedBucket?.netCents ??
-                                  comparison.currentOccurrence.netCashflowCents) >=
+                                  comparison
+                                      .currentOccurrence.netCashflowCents) >=
                               0
                           ? semantic.income
                           : semantic.error,
@@ -1648,7 +1654,8 @@ class _InsightTransactionRow extends StatelessWidget {
         vm.categoryName!
       else
         vm.typeLabel,
-      if (vm.accountsDisplayLabel != null && vm.accountsDisplayLabel!.isNotEmpty)
+      if (vm.accountsDisplayLabel != null &&
+          vm.accountsDisplayLabel!.isNotEmpty)
         vm.accountsDisplayLabel!,
       dateLabel,
     ];

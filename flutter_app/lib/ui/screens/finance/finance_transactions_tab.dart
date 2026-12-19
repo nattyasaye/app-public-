@@ -88,7 +88,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
   int? _lastHandledInspectNonce;
   bool _isDetailSheetOpen = false;
 
-  DateTime _nowUtc() => (widget.nowUtcProvider ?? EthiopiaClock.nowUtc)().toUtc();
+  DateTime _nowUtc() =>
+      (widget.nowUtcProvider ?? EthiopiaClock.nowUtc)().toUtc();
 
   String _localSearchQuery = '';
   String _localTypeFilter = 'all';

@@ -176,8 +176,7 @@ void main() {
         late String draftId;
 
         await tester.runAsync(() async {
-          const msg =
-              'You have transferred ETB 1,000.00 to Shared Dinner '
+          const msg = 'You have transferred ETB 1,000.00 to Shared Dinner '
               '(0911000011) on 12/11/2026 20:00:00. '
               'The service fee is ETB 10.00. Total paid is ETB 1,010.00. '
               'Your transaction number is TB411SPLT.';
@@ -251,8 +250,7 @@ void main() {
               'ETB 0.50 and VAT(15%) of ETB 0.08 with total of ETB 1,000.58. '
               'Your current balance is ETB 18,999.42. '
               'https://apps.cbe.com.et:100/?id=FT26326S411';
-          const tbMsg =
-              'You have received ETB 1,000.00 from Wallet Transfer '
+          const tbMsg = 'You have received ETB 1,000.00 from Wallet Transfer '
               '(1****5678) on 22/11/2026 12:02:00. Your transaction number '
               'is TB26326S411. Your current E-Money Account balance is '
               'ETB 6,000.00.';

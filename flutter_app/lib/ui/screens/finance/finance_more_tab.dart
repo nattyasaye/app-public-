@@ -694,7 +694,8 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
     if (res.applied) {
       DaywellFinanceFeedback.info(
         context,
-        message: "Today's Finance review was reset and will appear after 20:00.",
+        message:
+            "Today's Finance review was reset and will appear after 20:00.",
       );
     }
   }

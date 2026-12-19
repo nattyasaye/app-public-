@@ -339,10 +339,10 @@ class DailyRhythmEngine {
     );
     if (!check.ok) return check.failureResult!;
 
-    final normalizedTarget = targetStatus ==
-            DailyRhythmFinanceCloseStatuses.needsReconfirmation
-        ? DailyRhythmFinanceCloseStatuses.needsReconfirmation
-        : DailyRhythmFinanceCloseStatuses.open;
+    final normalizedTarget =
+        targetStatus == DailyRhythmFinanceCloseStatuses.needsReconfirmation
+            ? DailyRhythmFinanceCloseStatuses.needsReconfirmation
+            : DailyRhythmFinanceCloseStatuses.open;
     final baseRecord = check.baseRecord!;
     if (baseRecord.financeCloseStatus == normalizedTarget &&
         baseRecord.financeClosedAt == null) {
