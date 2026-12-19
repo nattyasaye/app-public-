@@ -435,10 +435,10 @@ class PeopleBalancesSheets {
                     ),
                     const SizedBox(height: SharedDesignTokens.spacingCompact),
                     if (!isCashMode) ...[
-                      const DaywellStatusBanner(
+                      const DaywellStatusBanner.financeCompact(
                         key: ValueKey<String>('pb_opening_mode_banner'),
                         message:
-                            'Records an existing balance that predates today without creating a cash movement, income, or expense.',
+                            'Prior balance only · No cash movement, income, or expense posted.',
                         tone: DaywellStatusTone.info,
                       ),
                       const SizedBox(height: SharedDesignTokens.spacingCompact),
@@ -567,6 +567,7 @@ class PeopleBalancesSheets {
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
+                      onChanged: (_) => setModalState(() {}),
                     ),
                     const SizedBox(height: SharedDesignTokens.spacingCompact),
                     DaywellTextField(
@@ -690,6 +691,54 @@ class PeopleBalancesSheets {
                       ],
                     ),
                     const SizedBox(height: SharedDesignTokens.spacingMd),
+                    Builder(
+                      builder: (_) {
+                        final previewCents =
+                            FinanceUiFormatters.parseEtbToCents(
+                          amountCtrl.text,
+                        );
+                        if (previewCents == null || previewCents <= 0) {
+                          return const SizedBox.shrink();
+                        }
+                        final whoLabel = isUnassigned
+                            ? 'Unassigned'
+                            : (creatingNewParty || activeParties.isEmpty
+                                ? (newPartyNameCtrl.text.trim().isEmpty
+                                    ? 'new person'
+                                    : newPartyNameCtrl.text.trim())
+                                : (activeParties
+                                        .where((p) => p.id == partyId)
+                                        .firstOrNull
+                                        ?.name ??
+                                    'person'));
+                        final amountTxt =
+                            FinanceUiFormatters.formatEtbCents(previewCents);
+                        final dirTxt = isReceivable
+                            ? '$whoLabel owes you $amountTxt'
+                            : 'You owe $whoLabel $amountTxt';
+                        final tailTxt = isCashMode
+                            ? (parsedFee > 0
+                                ? ' · +${FinanceUiFormatters.formatEtbCents(parsedFee)} your fee'
+                                : '')
+                            : ' · no cash moved';
+                        return Padding(
+                          padding: const EdgeInsets.only(
+                            bottom: SharedDesignTokens.spacingSm,
+                          ),
+                          child: Text(
+                            '$dirTxt$tailTxt',
+                            key: const ValueKey<String>(
+                              'pb_add_balance_preview_text',
+                            ),
+                            textAlign: TextAlign.center,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: semantic.textSecondary,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                     DaywellButton(
                       key: const ValueKey<String>('pb_add_balance_submit_btn'),
                       label: isCashMode
@@ -1096,12 +1145,11 @@ class PeopleBalancesSheets {
                         ],
                       ),
                       const SizedBox(height: SharedDesignTokens.spacingCompact),
-                      DaywellCard(
+                      DaywellCard.finance(
                         key: const ValueKey<String>(
                           'pb_cash_settle_breakdown_card',
                         ),
                         color: semantic.surfaceSubtle,
-                        borderColor: semantic.divider,
                         padding: const EdgeInsets.all(
                           SharedDesignTokens.spacingCompact,
                         ),
@@ -1149,7 +1197,9 @@ class PeopleBalancesSheets {
                         key: const ValueKey<String>(
                           'pb_cash_settle_submit_btn',
                         ),
-                        label: 'Record Cash Settlement',
+                        label: debt.debtType == DebtType.payable
+                            ? 'Record Repayment Made'
+                            : 'Record Repayment Received',
                         fullWidth: true,
                         isLoading: isSaving,
                         onPressed: isSaving
@@ -1286,16 +1336,17 @@ class PeopleBalancesSheets {
                       ),
                     ),
                     Text(
-                      'Outstanding: ${FinanceUiFormatters.formatEtbCents(debt.outstandingCents)}',
+                      'Outstanding: ${FinanceUiFormatters.formatEtbCents(debt.outstandingCents)} · '
+                      '${debt.debtType == DebtType.payable ? 'Reduces what you owe $partyName without moving cash.' : 'Reduces what $partyName owes you without moving cash.'}',
                       style: textTheme.bodySmall?.copyWith(
                         color: semantic.textSecondary,
                       ),
                     ),
                     const SizedBox(height: SharedDesignTokens.spacingSm),
-                    const DaywellStatusBanner(
+                    const DaywellStatusBanner.financeCompact(
                       key: ValueKey<String>('pb_non_cash_explanation_banner'),
                       message:
-                          'Records a settlement without moving cash or bank accounts (such as mutual agreement, offset in kind, or prior settlement). No fees or accounts are posted.',
+                          'Non-cash offset or agreement · No accounts or fees posted.',
                       tone: DaywellStatusTone.info,
                     ),
                     if (error != null) ...[
@@ -1321,6 +1372,19 @@ class PeopleBalancesSheets {
                             setModalState(() {});
                           },
                         ),
+                        if (debt.outstandingCents >= 200)
+                          DaywellButton(
+                            label: '50%',
+                            variant: DaywellButtonVariant.outlined,
+                            size: DaywellButtonSize.compact,
+                            onPressed: () {
+                              principalCtrl.text =
+                                  FinanceUiFormatters.formatCentsAsInput(
+                                debt.outstandingCents ~/ 2,
+                              );
+                              setModalState(() {});
+                            },
+                          ),
                       ],
                     ),
                     const SizedBox(height: SharedDesignTokens.spacingSm),
@@ -2080,8 +2144,7 @@ class PeopleBalancesSheets {
                     ),
                     const SizedBox(height: SharedDesignTokens.spacingCompact),
                   ],
-                  DaywellCard(
-                    borderColor: semantic.divider,
+                  DaywellCard.finance(
                     padding: const EdgeInsets.all(
                       SharedDesignTokens.spacingCompact,
                     ),
@@ -2498,10 +2561,14 @@ class PeopleBalancesSheets {
             : null;
     final inspectHandler =
         resolvedSettlementEntryId != null ? onInspectTransaction : null;
-    final kindLabel = isNonCash ? 'Settlement' : 'Repayment';
+    final kindLabel = isNonCash
+        ? 'Non-cash settlement'
+        : (item.debt.debtType == DebtType.payable
+            ? 'Repayment made'
+            : 'Repayment received');
     final summaryTitle = resolvedVm?.title ?? entry?.description;
 
-    return DaywellCard(
+    return DaywellCard.finance(
       key: ValueKey<String>('pb_settlement_row_${rec.allocation.id}'),
       padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
       child: Column(
@@ -2549,24 +2616,28 @@ class PeopleBalancesSheets {
             spacing: SharedDesignTokens.spacingSm,
             runSpacing: SharedDesignTokens.spacingXs,
             children: [
-              DaywellStatusBadge(
+              DaywellStatusBadge.finance(
                 label: isNonCash ? 'Non-Cash' : 'Cash',
                 tone: isNonCash
                     ? DaywellStatusTone.info
                     : DaywellStatusTone.success,
+                neutral: isNonCash,
                 showIcon: false,
+                compact: true,
               ),
               if (isVoided)
-                const DaywellStatusBadge(
+                const DaywellStatusBadge.finance(
                   label: 'Voided',
                   tone: DaywellStatusTone.error,
                   showIcon: false,
+                  compact: true,
                 )
               else if (resolution?.wasCorrected ?? false)
-                const DaywellStatusBadge(
+                const DaywellStatusBadge.finance(
                   label: 'Edited',
                   tone: DaywellStatusTone.success,
                   showIcon: false,
+                  compact: true,
                 ),
             ],
           ),

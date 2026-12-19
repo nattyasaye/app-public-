@@ -1105,5 +1105,159 @@ void main() {
         expect(find.text('Search & Filter People'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      '10. Stage 4.10: Removes duplicate Net (Display) and wide Overview list, distinguishes Cash Repayment vs Non-Cash Settlement, collapses Closed records when active debts exist, shows Add Balance live preview, directional settlement CTA, and handles 320dp at 2.0x text scale',
+      (WidgetTester tester) async {
+        final f = await _createFixture(tester);
+        late String personId;
+        late DebtModel activeDebt;
+        late String nonCashAllocId;
+
+        await tester.runAsync(() async {
+          final p = await f.controller.createParty(name: 'Lidya Assefa');
+          personId = p!.id;
+
+          activeDebt = (await f.controller.lendMoney(
+            partyId: personId,
+            sourceAccountId: 'acc-cbe',
+            amountCents: 100000,
+            date: CalendarDate(year: 2026, month: 11, day: 1),
+            description: 'Active camera lens',
+          ))!;
+          await f.controller.recordNonCashSettlement(
+            debt: activeDebt,
+            allocatedCents: 20000,
+            settlementDate: '2026-11-04',
+            description: 'Offset printing bill',
+          );
+          nonCashAllocId = f.controller.state.settlementAllocations
+              .firstWhere((a) => a.debtId == activeDebt.id)
+              .id;
+
+          // A second already-settled debt so Closed records exists alongside active debt
+          final closedDebt = (await f.controller.borrowMoney(
+            partyId: personId,
+            destinationAccountId: 'acc-cash',
+            amountCents: 30000,
+            date: CalendarDate(year: 2026, month: 10, day: 1),
+            description: 'Old taxi loan',
+          ))!;
+          await f.controller.recordDoubleEntrySettlement(
+            debt: closedDebt,
+            settlementAssetAccountId: 'acc-cash',
+            allocatedCents: 30000,
+            settlementDate: '2026-10-10',
+            description: 'Repaid taxi loan',
+          );
+        });
+
+        await tester.pumpWidget(
+          _wrapWorkspace(tester, f.controller, size: const Size(1100, 860)),
+        );
+        await tester.pumpAndSettle();
+
+        // Wide Overview avoids duplicating sidebar PEOPLE DIRECTORY
+        expect(find.text('Active Balances by Person'), findsNothing);
+        // Compact PersonSummaryTile drops redundant Net (Display) column
+        expect(find.text('Net (Display)'), findsNothing);
+        expect(find.text('Owes you 800.00 ETB'), findsOneWidget);
+
+        // Live preview in Add Balance sheet reflects direction & user fee
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_add_balance_btn')),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('pb_principal_field')),
+          '250',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('pb_cash_fee_field')),
+          '5',
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('pb_add_balance_preview_text')),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Lidya Assefa owes you 250.00 ETB · +5.00 ETB your fee'),
+          findsOneWidget,
+        );
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+
+        // Select Lidya: Closed records starts collapsed while active debt exists
+        await tester.tap(
+          find.byKey(ValueKey<String>('pb_person_tile_$personId')).first,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('pb_person_closed_records_card')),
+          findsOneWidget,
+        );
+        expect(find.text('Old taxi loan'), findsNothing);
+
+        // Expand Financial History and verify distinct Non-Cash Settlement & Cash Repayment labels
+        final historyCard = find.byKey(
+          const ValueKey<String>('pb_person_financial_history_card'),
+        );
+        await tester.ensureVisible(historyCard);
+        await tester.tap(find.text('Financial History (4)'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Non-Cash Settlement'), findsOneWidget);
+        expect(find.textContaining('Cash Repayment'), findsOneWidget);
+        expect(
+          find.byKey(
+            ValueKey<String>('pb_history_event_settlement_$nonCashAllocId'),
+          ),
+          findsOneWidget,
+        );
+
+        // Cash settlement button states exact direction for receivable
+        await tester.ensureVisible(find.text('Cash Settle'));
+        await tester.tap(find.text('Cash Settle'));
+        await tester.pumpAndSettle();
+        expect(find.text('Record Repayment Received'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+
+        // Non-cash settlement sheet shows direction copy and 50% shortcut
+        await tester.tap(
+          find.byKey(ValueKey<String>('pb_debt_more_${activeDebt.id}')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Non-Cash Settle'));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Reduces what Lidya Assefa owes you without moving cash.'),
+          findsOneWidget,
+        );
+        expect(find.text('50%'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+
+        // Narrow 320dp + 2.0x text scale renders cleanly without overflow errors
+        tester.view.physicalSize = const Size(320, 740);
+        tester.view.devicePixelRatio = 1.0;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(320, 740),
+                textScaler: TextScaler.linear(2.0),
+              ),
+              child: Scaffold(
+                body: PeopleBalancesWorkspace(controller: f.controller),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

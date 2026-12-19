@@ -364,7 +364,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
         addEvent(
           PersonFinancialHistoryEntry(
             keyId: 'settlement_${rec.allocation.id}',
-            kindLabel: isNonCash ? 'Settlement' : 'Repayment',
+            kindLabel: isNonCash ? 'Non-Cash Settlement' : 'Cash Repayment',
             title: sVm?.title ??
                 rec.settlementEntry?.description ??
                 fallbackTitle,
@@ -757,6 +757,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
     return switch (_section) {
       PeopleBalancesSection.overview => PeopleBalancesOverviewView(
           summary: summary,
+          showActivePeopleList: !isWide,
           onAddBalance: () => _openAddBalanceSheet(),
           onNewPerson: _openNewPersonSheet,
           onReviewUnassigned: () => _selectSection(
@@ -1242,15 +1243,20 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
             bottom: false,
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (widget.showControllerErrorBanner &&
-                      errorMessage != null) ...[
-                    _buildControllerErrorBanner(errorMessage),
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                  ],
-                  if (selectedPerson != null)
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 860.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (widget.showControllerErrorBanner &&
+                          errorMessage != null) ...[
+                        _buildControllerErrorBanner(errorMessage),
+                        const SizedBox(
+                            height: SharedDesignTokens.spacingCompact),
+                      ],
+                      if (selectedPerson != null)
                     PersonDetailContent(
                       summary: selectedPerson,
                       onBack: _handleInternalBack,
@@ -1299,7 +1305,9 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
                     )
                   else
                     _buildSectionContent(context, summary, isWide: true),
-                ],
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -1437,9 +1445,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
             onSelectPerson: _selectPerson,
           ),
           const SizedBox(height: SharedDesignTokens.spacingMd),
-          DaywellCard(
-            color: semantic.surfaceSubtle,
-            borderColor: semantic.divider,
+          DaywellCard.finance(
             padding: const EdgeInsets.all(SharedDesignTokens.spacingSm),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -359,21 +359,23 @@ class PeopleBalancesOverviewView extends StatelessWidget {
         ),
         if (summary.unassignedReceivableCount > 0) ...[
           const SizedBox(height: SharedDesignTokens.spacingCompact),
-          DaywellCard(
+          DaywellCard.finance(
             key: const ValueKey<String>('pb_overview_unassigned_card'),
             padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
-            borderColor: semantic.warning,
+            bordered: true,
+            borderColor: semantic.warning.withValues(alpha: 0.55),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: SharedDesignTokens.spacingSm,
+                  runSpacing: SharedDesignTokens.spacingXs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Expanded(
-                      child: Text(
-                        'Unassigned Receivables (${summary.unassignedReceivableCount})',
-                        style: textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
+                    Text(
+                      'Unassigned Receivables (${summary.unassignedReceivableCount})',
+                      style: textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                     FinanceAmountText(
@@ -385,21 +387,23 @@ class PeopleBalancesOverviewView extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: SharedDesignTokens.spacingXs),
-                Row(
+                Wrap(
+                  spacing: SharedDesignTokens.spacingSm,
+                  runSpacing: SharedDesignTokens.spacingXs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  alignment: WrapAlignment.spaceBetween,
                   children: [
-                    Expanded(
-                      child: Text(
-                        'Waiting for person assignment.',
-                        style: textTheme.bodySmall?.copyWith(
-                          color: semantic.textSecondary,
-                        ),
+                    Text(
+                      'Waiting for person assignment.',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: semantic.textSecondary,
                       ),
                     ),
-                    DaywellButton(
+                    DaywellButton.finance(
                       label: 'Review & Assign',
-                      leadingIcon: Icons.person_search_outlined,
-                      variant: DaywellButtonVariant.secondary,
-                      size: DaywellButtonSize.compact,
+                      leadingIcon: DaywellIcons.person,
+                      variant: DaywellFinanceButtonVariant.tinted,
+                      size: DaywellFinanceButtonSize.small,
                       onPressed: onReviewUnassigned,
                     ),
                   ],
@@ -410,34 +414,41 @@ class PeopleBalancesOverviewView extends StatelessWidget {
         ],
         if (summary.excludedHistoricalOrNonEtbCount > 0) ...[
           const SizedBox(height: SharedDesignTokens.spacingCompact),
-          DaywellCard(
+          DaywellCard.finance(
             key: const ValueKey<String>('pb_overview_historical_card'),
-            borderColor: semantic.divider,
             padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: SharedDesignTokens.spacingSm,
+                  runSpacing: SharedDesignTokens.spacingXs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    const DaywellStatusBadge(
+                    const DaywellStatusBadge.finance(
                       label: 'Excluded from ETB Totals · Read-only',
                       tone: DaywellStatusTone.warning,
+                      compact: true,
                     ),
-                    const Spacer(),
                     Text(
                       '${summary.excludedHistoricalOrNonEtbCount} record(s)',
-                      style: textTheme.labelMedium?.copyWith(
-                        color: semantic.textSecondary,
+                      style: DaywellTypography.withTabularFigures(
+                        textTheme.labelMedium?.copyWith(
+                              color: semantic.textSecondary,
+                            ) ??
+                            DaywellTypography.caption1(
+                              color: semantic.textSecondary,
+                            ),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: SharedDesignTokens.spacingSm),
-                DaywellButton(
+                DaywellButton.finance(
                   label: 'View Historical & Non-ETB',
-                  leadingIcon: Icons.history_outlined,
-                  variant: DaywellButtonVariant.outlined,
-                  size: DaywellButtonSize.compact,
+                  leadingIcon: DaywellIcons.history,
+                  variant: DaywellFinanceButtonVariant.gray,
+                  size: DaywellFinanceButtonSize.small,
                   onPressed: onOpenHistorical,
                 ),
               ],
@@ -525,10 +536,12 @@ class _BalanceMetricCard extends StatelessWidget {
                 ),
               ),
               if (badgeLabel != null)
-                DaywellStatusBadge(
+                DaywellStatusBadge.finance(
                   label: badgeLabel!,
                   tone: DaywellStatusTone.info,
+                  neutral: true,
                   showIcon: false,
+                  compact: true,
                 ),
               if (infoTitle != null && infoMessage != null)
                 FinanceInfoButton(
@@ -555,10 +568,11 @@ class _BalanceMetricCard extends StatelessWidget {
           ],
           if (overdueText != null) ...[
             const SizedBox(height: SharedDesignTokens.spacingXs),
-            DaywellStatusBadge(
+            DaywellStatusBadge.finance(
               label: overdueText!,
               tone: DaywellStatusTone.warning,
               showIcon: false,
+              compact: true,
             ),
           ],
         ],
@@ -592,18 +606,20 @@ class PersonSummaryTile extends StatelessWidget {
     final activeCount =
         summary.activeReceivableCount + summary.activePayableCount;
 
-    final contactBits = <String>[
+    final netLabel = PeopleBalancesUiHelpers.netRelationshipLabel(summary);
+    final metaBits = <String>[
       if (party.partyType != 'person')
         PeopleBalancesUiHelpers.formatPartyType(party.partyType),
       if (party.phone != null && party.phone!.trim().isNotEmpty)
         party.phone!.trim(),
+      if (activeCount > 0) '$activeCount active',
     ];
 
     return Semantics(
       button: true,
       selected: isSelected,
       label:
-          '${party.name}, Owed to me ${FinanceUiFormatters.formatEtbCents(summary.grossReceivablesCents)}, '
+          '${party.name}, $netLabel, Owed to me ${FinanceUiFormatters.formatEtbCents(summary.grossReceivablesCents)}, '
           'I owe ${FinanceUiFormatters.formatEtbCents(summary.grossPayablesCents)}, '
           '$activeCount active balance(s)',
       child: DaywellCard.finance(
@@ -619,7 +635,7 @@ class PersonSummaryTile extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Expanded(
                   child: Column(
@@ -633,36 +649,39 @@ class PersonSummaryTile extends StatelessWidget {
                           Text(
                             party.name,
                             style: textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                          DaywellStatusBadge(
-                            label: PeopleBalancesUiHelpers.netRelationshipLabel(
-                              summary,
-                            ),
+                          DaywellStatusBadge.finance(
+                            label: netLabel,
                             tone: PeopleBalancesUiHelpers.netRelationshipTone(
                               summary,
                             ),
+                            neutral: summary.hasOpenEtbBalances &&
+                                summary.netPositionCents == 0,
                             showIcon: false,
+                            compact: true,
                           ),
                           if (party.isArchived)
-                            const DaywellStatusBadge(
+                            const DaywellStatusBadge.finance(
                               label: 'Archived',
                               tone: DaywellStatusTone.warning,
                               showIcon: false,
+                              compact: true,
                             ),
                           if (summary.totalOverdueCount > 0)
-                            DaywellStatusBadge(
+                            DaywellStatusBadge.finance(
                               label: '${summary.totalOverdueCount} overdue',
                               tone: DaywellStatusTone.warning,
                               showIcon: false,
+                              compact: true,
                             ),
                         ],
                       ),
-                      if (contactBits.isNotEmpty) ...[
-                        const SizedBox(height: SharedDesignTokens.spacingXs),
+                      if (metaBits.isNotEmpty) ...[
+                        const SizedBox(height: SharedDesignTokens.spacingXxs),
                         Text(
-                          contactBits.join(' · '),
+                          metaBits.join(' · '),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: textTheme.bodySmall?.copyWith(
@@ -683,49 +702,42 @@ class PersonSummaryTile extends StatelessWidget {
                         : 'Archive person',
                     iconSize: DaywellIconSize.sm,
                     onPressed: onArchiveToggle,
+                  )
+                else
+                  Icon(
+                    DaywellIcons.chevronRight,
+                    size: DaywellIconSize.sm,
+                    color: semantic.labelTertiary,
                   ),
               ],
             ),
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-            Wrap(
-              spacing: SharedDesignTokens.spacingMd,
-              runSpacing: SharedDesignTokens.spacingXs,
-              children: [
-                _LabeledFigure(
-                  label: 'Owed to me',
-                  value: FinanceUiFormatters.formatEtbCents(
-                    summary.grossReceivablesCents,
+            if (summary.hasOpenEtbBalances) ...[
+              const SizedBox(height: SharedDesignTokens.spacingSm),
+              Wrap(
+                spacing: SharedDesignTokens.spacingLg,
+                runSpacing: SharedDesignTokens.spacingXs,
+                children: [
+                  _LabeledFigure(
+                    label: 'Owed to me',
+                    value: FinanceUiFormatters.formatEtbCents(
+                      summary.grossReceivablesCents,
+                    ),
+                    valueColor: summary.grossReceivablesCents > 0
+                        ? semantic.income
+                        : semantic.textMuted,
                   ),
-                  valueColor: summary.grossReceivablesCents > 0
-                      ? semantic.income
-                      : semantic.textSecondary,
-                ),
-                _LabeledFigure(
-                  label: 'I owe',
-                  value: FinanceUiFormatters.formatEtbCents(
-                    summary.grossPayablesCents,
+                  _LabeledFigure(
+                    label: 'I owe',
+                    value: FinanceUiFormatters.formatEtbCents(
+                      summary.grossPayablesCents,
+                    ),
+                    valueColor: summary.grossPayablesCents > 0
+                        ? semantic.expense
+                        : semantic.textMuted,
                   ),
-                  valueColor: summary.grossPayablesCents > 0
-                      ? semantic.expense
-                      : semantic.textSecondary,
-                ),
-                _LabeledFigure(
-                  label: 'Net (Display)',
-                  value: FinanceUiFormatters.formatEtbCents(
-                    summary.netPositionCents,
-                    includePlusSign: true,
-                  ),
-                  valueColor: summary.netPositionCents >= 0
-                      ? semantic.income
-                      : semantic.expense,
-                ),
-                _LabeledFigure(
-                  label: 'Active',
-                  value: '$activeCount',
-                  valueColor: semantic.textPrimary,
-                ),
-              ],
-            ),
+                ],
+              ),
+            ],
           ],
         ),
       ),
@@ -874,48 +886,59 @@ class DebtTimelineCard extends StatelessWidget {
           Wrap(
             spacing: SharedDesignTokens.spacingSm,
             runSpacing: SharedDesignTokens.spacingXs,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              DaywellStatusBadge(
+              DaywellStatusBadge.finance(
                 label: isReceivable ? 'Owed to Me' : 'I Owe',
                 tone: isReceivable
                     ? DaywellStatusTone.info
                     : DaywellStatusTone.warning,
+                quiet: true,
                 showIcon: false,
+                compact: true,
               ),
-              DaywellStatusBadge(
+              DaywellStatusBadge.finance(
                 label: PeopleBalancesUiHelpers.formatDebtStatus(debt.status),
                 tone: PeopleBalancesUiHelpers.statusToneForDebt(item),
+                neutral: debt.status == DebtStatus.active &&
+                    !item.isExcludedHistoricalOrNonEtb,
                 showIcon: false,
+                compact: true,
               ),
               if (PeopleBalancesUiHelpers.isSmsOriginated(item))
-                const DaywellStatusBadge(
+                const DaywellStatusBadge.finance(
                   label: 'SMS',
                   tone: DaywellStatusTone.info,
+                  quiet: true,
                   showIcon: false,
+                  compact: true,
                 ),
               if (item.isOverdue)
-                const DaywellStatusBadge(
+                const DaywellStatusBadge.finance(
                   label: 'Overdue',
                   tone: DaywellStatusTone.warning,
                   showIcon: false,
+                  compact: true,
                 ),
               if (debt.isUnassignedReceivable)
-                const DaywellStatusBadge(
+                const DaywellStatusBadge.finance(
                   label: 'Unassigned',
                   tone: DaywellStatusTone.warning,
                   showIcon: false,
+                  compact: true,
                 ),
               if (item.isExcludedHistoricalOrNonEtb)
-                DaywellStatusBadge(
+                DaywellStatusBadge.finance(
                   label:
                       'Read-only (${PeopleBalancesUiHelpers.displayCurrencyForItem(item) ?? 'Unverified'})',
                   tone: DaywellStatusTone.warning,
+                  compact: true,
                 ),
             ],
           ),
           const SizedBox(height: SharedDesignTokens.spacingSm),
           if (debt.principalCents > 0 && debt.status != DebtStatus.voided) ...[
-            DaywellProgressBar(
+            DaywellProgressBar.finance(
               value: progress,
               label: '$settledPercent% settled',
               valueText:
@@ -926,35 +949,47 @@ class DebtTimelineCard extends StatelessWidget {
           Wrap(
             spacing: SharedDesignTokens.spacingMd,
             runSpacing: SharedDesignTokens.spacingXs,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
-                '${PeopleBalancesUiHelpers.formatSourceType(debt.sourceType)} · Created ${PeopleBalancesUiHelpers.originDateLabel(item)}',
+                '${PeopleBalancesUiHelpers.formatSourceType(debt.sourceType)} · ${PeopleBalancesUiHelpers.originDateLabel(item)}',
                 style: textTheme.bodySmall?.copyWith(
                   color: semantic.textSecondary,
                 ),
               ),
               if (debt.dueDate != null)
                 Text(
-                  'Due: ${debt.dueDate}',
+                  'Due ${debt.dueDate}',
                   style: textTheme.bodySmall?.copyWith(
-                    color: semantic.textSecondary,
+                    color:
+                        item.isOverdue ? semantic.warning : semantic.textSecondary,
                     fontWeight: item.isOverdue ? FontWeight.w600 : null,
                   ),
                 ),
               if (item.settlements.isNotEmpty)
                 Text(
-                  '${item.settlements.length} settlement record(s)',
+                  '${item.settlements.length} settlement(s)',
                   style: textTheme.bodySmall?.copyWith(
                     color: semantic.textSecondary,
                   ),
                 ),
               if (item.originEntry != null)
-                Text(
-                  'Linked transaction · Tap for history',
-                  style: textTheme.bodySmall?.copyWith(
-                    color: semantic.tint,
-                    fontWeight: FontWeight.w500,
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'History',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: semantic.tint,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    Icon(
+                      DaywellIcons.chevronRight,
+                      size: DaywellIconSize.xs,
+                      color: semantic.tint,
+                    ),
+                  ],
                 ),
             ],
           ),
@@ -1095,13 +1130,72 @@ class PersonDetailContent extends StatefulWidget {
 
 class _PersonDetailContentState extends State<PersonDetailContent> {
   bool _showHistory = false;
+  late bool _showClosedRecords;
+
+  @override
+  void initState() {
+    super.initState();
+    _showClosedRecords = widget.summary.activeEtbDebts.isEmpty;
+  }
 
   @override
   void didUpdateWidget(covariant PersonDetailContent oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.summary.party.id != widget.summary.party.id) {
       _showHistory = false;
+      _showClosedRecords = widget.summary.activeEtbDebts.isEmpty;
+    } else if (oldWidget.summary.activeEtbDebts.isNotEmpty &&
+        widget.summary.activeEtbDebts.isEmpty &&
+        widget.summary.settledOrClosedDebts.isNotEmpty) {
+      _showClosedRecords = true;
     }
+  }
+
+  Widget _historyLeadingIcon(
+    PersonFinancialHistoryEntry event,
+    DaywellSemanticColors semantic,
+  ) {
+    final isReceivable = event.debtItem.debt.debtType == DebtType.receivable;
+    final IconData iconData;
+    final Color fg;
+    final Color bg;
+    if (event.isVoided) {
+      iconData = Icons.block_outlined;
+      fg = semantic.textMuted;
+      bg = semantic.fillTertiary;
+    } else if (event.kindLabel == 'Write-off') {
+      iconData = Icons.remove_circle_outline;
+      fg = semantic.warning;
+      bg = semantic.warning.withValues(alpha: 0.14);
+    } else if (event.kindLabel == 'Opening Balance') {
+      iconData = DaywellIcons.history;
+      fg = semantic.textSecondary;
+      bg = semantic.fillTertiary;
+    } else if (event.isNonCash) {
+      iconData = DaywellIcons.handshake;
+      fg = semantic.tint;
+      bg = semantic.tint.withValues(alpha: 0.12);
+    } else if (event.kindLabel == 'Repayment' ||
+        event.kindLabel == 'Cash Repayment') {
+      iconData = Icons.payments_outlined;
+      fg = isReceivable ? semantic.income : semantic.expense;
+      bg = fg.withValues(alpha: 0.14);
+    } else {
+      iconData = isReceivable ? Icons.call_made : Icons.call_received;
+      fg = isReceivable ? semantic.income : semantic.expense;
+      bg = fg.withValues(alpha: 0.12);
+    }
+
+    return Container(
+      width: 32,
+      height: 32,
+      decoration: BoxDecoration(
+        color: bg,
+        shape: BoxShape.circle,
+      ),
+      alignment: Alignment.center,
+      child: Icon(iconData, size: DaywellIconSize.sm, color: fg),
+    );
   }
 
   @override
@@ -1127,6 +1221,12 @@ class _PersonDetailContentState extends State<PersonDetailContent> {
     final iOweThem = summary.activeEtbDebts
         .where((item) => item.debt.debtType == DebtType.payable)
         .toList(growable: false);
+    final detailMetaBits = <String>[
+      if (party.partyType != 'person')
+        PeopleBalancesUiHelpers.formatPartyType(party.partyType),
+      if (party.phone != null && party.phone!.trim().isNotEmpty)
+        party.phone!.trim(),
+    ];
 
     return Column(
       key: ValueKey<String>('pb_person_detail_${party.id}'),
@@ -1162,32 +1262,28 @@ class _PersonDetailContentState extends State<PersonDetailContent> {
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  DaywellStatusBadge(
-                    label: PeopleBalancesUiHelpers.formatPartyType(
-                      party.partyType,
-                    ),
-                    tone: DaywellStatusTone.info,
-                    showIcon: false,
-                  ),
-                  DaywellStatusBadge(
+                  DaywellStatusBadge.finance(
                     key: const ValueKey<String>('pb_person_net_status_badge'),
                     label: PeopleBalancesUiHelpers.netRelationshipLabel(
                       summary,
                     ),
                     tone: PeopleBalancesUiHelpers.netRelationshipTone(summary),
+                    neutral: summary.hasOpenEtbBalances &&
+                        summary.netPositionCents == 0,
                     showIcon: false,
                   ),
                   if (party.isArchived)
-                    const DaywellStatusBadge(
+                    const DaywellStatusBadge.finance(
                       label: 'Archived',
                       tone: DaywellStatusTone.warning,
+                      compact: true,
                     ),
                 ],
               ),
-              if (party.phone != null && party.phone!.trim().isNotEmpty) ...[
+              if (detailMetaBits.isNotEmpty) ...[
                 const SizedBox(height: SharedDesignTokens.spacingXs),
                 Text(
-                  'Phone: ${party.phone!}',
+                  detailMetaBits.join(' · '),
                   style: textTheme.bodySmall?.copyWith(
                     color: semantic.textSecondary,
                   ),
@@ -1204,9 +1300,9 @@ class _PersonDetailContentState extends State<PersonDetailContent> {
               ],
               if (party.isArchived && summary.hasOpenEtbBalances) ...[
                 const SizedBox(height: SharedDesignTokens.spacingSm),
-                const DaywellStatusBanner(
+                const DaywellStatusBanner.financeCompact(
                   message:
-                      'This person is archived, and their open ETB balances remain included in global totals.',
+                      'Archived person · Open ETB balances stay in global totals.',
                   tone: DaywellStatusTone.warning,
                 ),
               ],
@@ -1294,28 +1390,39 @@ class _PersonDetailContentState extends State<PersonDetailContent> {
               ),
               if (summary.totalOverdueCount > 0) ...[
                 const SizedBox(height: SharedDesignTokens.spacingSm),
-                DaywellStatusBadge(
+                DaywellStatusBadge.finance(
                   label:
                       '${summary.totalOverdueCount} overdue (${FinanceUiFormatters.formatEtbCents(summary.totalOverdueCents)})',
                   tone: DaywellStatusTone.warning,
                   showIcon: false,
+                  compact: true,
                 ),
               ],
             ],
           ),
         ),
-        const SizedBox(height: SharedDesignTokens.spacingMd),
-        DaywellSectionHeader(
-          title: 'They owe me',
-          count: theyOweMe.length,
-        ),
-        const SizedBox(height: SharedDesignTokens.spacingSm),
-        if (theyOweMe.isEmpty)
-          const DaywellCard(
-            padding: EdgeInsets.all(SharedDesignTokens.spacingCompact),
-            child: Text('No active receivables with this person.'),
-          )
-        else
+        if (theyOweMe.isEmpty && iOweThem.isEmpty) ...[
+          const SizedBox(height: SharedDesignTokens.spacingCompact),
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: SharedDesignTokens.spacingXs,
+              vertical: SharedDesignTokens.spacingSm,
+            ),
+            child: Text(
+              'No active ETB obligations with this person.',
+              style: textTheme.bodySmall?.copyWith(
+                color: semantic.textSecondary,
+              ),
+            ),
+          ),
+        ],
+        if (theyOweMe.isNotEmpty) ...[
+          const SizedBox(height: SharedDesignTokens.spacingMd),
+          DaywellSectionHeader(
+            title: 'They owe me',
+            count: theyOweMe.length,
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingSm),
           for (final item in theyOweMe) ...[
             DebtTimelineCard(
               item: item,
@@ -1328,18 +1435,14 @@ class _PersonDetailContentState extends State<PersonDetailContent> {
             ),
             const SizedBox(height: SharedDesignTokens.spacingSm),
           ],
-        const SizedBox(height: SharedDesignTokens.spacingMd),
-        DaywellSectionHeader(
-          title: 'I owe them',
-          count: iOweThem.length,
-        ),
-        const SizedBox(height: SharedDesignTokens.spacingSm),
-        if (iOweThem.isEmpty)
-          const DaywellCard(
-            padding: EdgeInsets.all(SharedDesignTokens.spacingCompact),
-            child: Text('No active payables owed to this person.'),
-          )
-        else
+        ],
+        if (iOweThem.isNotEmpty) ...[
+          const SizedBox(height: SharedDesignTokens.spacingMd),
+          DaywellSectionHeader(
+            title: 'I owe them',
+            count: iOweThem.length,
+          ),
+          const SizedBox(height: SharedDesignTokens.spacingSm),
           for (final item in iOweThem) ...[
             DebtTimelineCard(
               item: item,
@@ -1352,33 +1455,81 @@ class _PersonDetailContentState extends State<PersonDetailContent> {
             ),
             const SizedBox(height: SharedDesignTokens.spacingSm),
           ],
+        ],
         if (financialHistory.isNotEmpty) ...[
           const SizedBox(height: SharedDesignTokens.spacingMd),
           FinanceCollapsibleCard(
             key: const ValueKey<String>('pb_person_financial_history_card'),
             title: 'Financial History (${financialHistory.length})',
             subtitle: 'Lent, borrowed, repayments, settlements & write-offs',
-            leadingIcon: Icons.history_outlined,
+            leadingIcon: DaywellIcons.history,
             isExpanded: _showHistory,
             onToggle: () => setState(() => _showHistory = !_showHistory),
             padding: EdgeInsets.zero,
             child: DaywellGroupedSection.finance(
+              separatorIndent: DaywellGroupedSection.leadingIconSeparatorIndent(
+                context,
+                leadingWidth: 32,
+              ),
               children: [
                 for (final event in financialHistory)
                   DaywellListRow(
                     key: ValueKey<String>('pb_history_event_${event.keyId}'),
+                    leading: _historyLeadingIcon(event, semantic),
                     title: event.title,
-                    subtitle: [
-                      event.kindLabel,
-                      event.dateIso,
-                      if (event.isSmsOriginated) 'SMS',
-                      if (event.isNonCash) 'Non-cash',
-                      if (event.isVoided) 'Voided',
-                      if (event.isCorrected) 'Edited',
-                      if (event.isDebtOnly) 'Debt-only',
-                    ].join(' · '),
-                    trailing: FinanceAmountText(
-                      text: event.isEtb
+                    subtitle: '${event.kindLabel} · ${event.dateIso}',
+                    supportingWidget: (event.isSmsOriginated ||
+                            event.isNonCash ||
+                            event.isVoided ||
+                            event.isCorrected ||
+                            event.isDebtOnly)
+                        ? Wrap(
+                            spacing: SharedDesignTokens.spacingXs,
+                            runSpacing: SharedDesignTokens.spacingXxs,
+                            children: [
+                              if (event.isSmsOriginated)
+                                const DaywellStatusBadge.finance(
+                                  label: 'SMS',
+                                  tone: DaywellStatusTone.info,
+                                  quiet: true,
+                                  showIcon: false,
+                                  compact: true,
+                                ),
+                              if (event.isNonCash)
+                                const DaywellStatusBadge.finance(
+                                  label: 'Non-cash',
+                                  tone: DaywellStatusTone.info,
+                                  neutral: true,
+                                  showIcon: false,
+                                  compact: true,
+                                ),
+                              if (event.isVoided)
+                                const DaywellStatusBadge.finance(
+                                  label: 'Voided',
+                                  tone: DaywellStatusTone.error,
+                                  showIcon: false,
+                                  compact: true,
+                                )
+                              else if (event.isCorrected)
+                                const DaywellStatusBadge.finance(
+                                  label: 'Edited',
+                                  tone: DaywellStatusTone.success,
+                                  showIcon: false,
+                                  compact: true,
+                                ),
+                              if (event.isDebtOnly)
+                                const DaywellStatusBadge.finance(
+                                  label: 'Debt-only',
+                                  tone: DaywellStatusTone.warning,
+                                  quiet: true,
+                                  showIcon: false,
+                                  compact: true,
+                                ),
+                            ],
+                          )
+                        : null,
+                    trailing: Text(
+                      event.isEtb
                           ? FinanceUiFormatters.formatEtbCents(
                               event.amountCents,
                             )
@@ -1386,11 +1537,26 @@ class _PersonDetailContentState extends State<PersonDetailContent> {
                               event.amountCents,
                               currencyCode: event.currencyCode,
                             ),
-                      color: event.isVoided
-                          ? semantic.textMuted
-                          : semantic.textPrimary,
+                      style: DaywellTypography.numericBody(
+                        color: event.isVoided
+                            ? semantic.textMuted
+                            : ((event.kindLabel == 'Repayment' ||
+                                    event.kindLabel == 'Cash Repayment')
+                                ? (event.debtItem.debt.debtType ==
+                                        DebtType.receivable
+                                    ? semantic.income
+                                    : semantic.expense)
+                                : semantic.textPrimary),
+                      ).copyWith(
+                        fontWeight: FontWeight.w600,
+                        decoration:
+                            event.isVoided ? TextDecoration.lineThrough : null,
+                      ),
                     ),
                     showChevron: true,
+                    semanticHint: event.resolvedEntryId != null
+                        ? 'Opens transaction details'
+                        : 'Opens balance record history',
                     onTap: () {
                       final entryId = event.resolvedEntryId;
                       if (entryId != null && onInspectTransaction != null) {
@@ -1409,23 +1575,35 @@ class _PersonDetailContentState extends State<PersonDetailContent> {
         ],
         if (summary.settledOrClosedDebts.isNotEmpty) ...[
           const SizedBox(height: SharedDesignTokens.spacingMd),
-          DaywellSectionHeader(
-            title: 'Closed records',
-            count: summary.settledOrClosedDebts.length,
-          ),
-          const SizedBox(height: SharedDesignTokens.spacingSm),
-          for (final item in summary.settledOrClosedDebts) ...[
-            DebtTimelineCard(
-              item: item,
-              showPartyName: false,
-              onInspectDetails: () => onInspectDebt(item),
-              onEditMetadata:
-                  item.isEligibleEtb && item.debt.status != DebtStatus.voided
-                      ? () => onEditDebtMetadata(item)
-                      : null,
+          FinanceCollapsibleCard(
+            key: const ValueKey<String>('pb_person_closed_records_card'),
+            title: 'Closed records (${summary.settledOrClosedDebts.length})',
+            subtitle: 'Settled, written-off & voided obligations',
+            leadingIcon: DaywellIcons.checkCircleOutline,
+            isExpanded: _showClosedRecords,
+            onToggle: () =>
+                setState(() => _showClosedRecords = !_showClosedRecords),
+            padding: const EdgeInsets.only(
+              top: SharedDesignTokens.spacingSm,
             ),
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-          ],
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final item in summary.settledOrClosedDebts) ...[
+                  DebtTimelineCard(
+                    item: item,
+                    showPartyName: false,
+                    onInspectDetails: () => onInspectDebt(item),
+                    onEditMetadata: item.isEligibleEtb &&
+                            item.debt.status != DebtStatus.voided
+                        ? () => onEditDebtMetadata(item)
+                        : null,
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingSm),
+                ],
+              ],
+            ),
+          ),
         ],
         if (summary.excludedHistoricalOrNonEtbDebts.isNotEmpty) ...[
           const SizedBox(height: SharedDesignTokens.spacingMd),
