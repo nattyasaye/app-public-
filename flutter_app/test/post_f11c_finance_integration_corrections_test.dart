@@ -20,7 +20,6 @@ import 'package:personal_management_app/ui/screens/finance/finance_navigation.da
 import 'package:personal_management_app/ui/screens/finance/finance_overview_tab.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_plan_tab.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_setup_wizard.dart';
-import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
 import 'package:personal_management_app/ui/screens/finance/people_balances_workspace.dart';
 import 'package:personal_management_app/ui/screens/finance_view.dart';

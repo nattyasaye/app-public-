@@ -94,7 +94,6 @@ class _FinanceViewState extends State<FinanceView> {
   ({String entryId, int nonce})? _pendingTransactionInspect;
   int? _lastHandledTransactionInspectNonce;
   ({String draftId, int nonce})? _pendingSmsDraftInspect;
-  int _smsDraftInspectNonce = 0;
   PeopleBalancesBackHandler? _peopleBackHandler;
   PeopleBalancesFocusRequest? _pendingPeopleFocus;
   int _peopleFocusNonce = 0;

@@ -2090,7 +2090,6 @@ class PeopleBalancesSheets {
             commitmentSettlements: state.commitmentSettlements,
             smsDrafts: state.smsDrafts,
           );
-          final semantic = ctx.daywellColors;
           final textTheme = Theme.of(ctx).textTheme;
           final canMutateEtb = item.isEligibleEtb;
 

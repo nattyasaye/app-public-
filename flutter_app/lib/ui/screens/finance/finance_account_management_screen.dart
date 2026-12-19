@@ -259,7 +259,7 @@ class _FinanceAccountManagementScreenState
                 ),
                 SizedBox(height: metrics.spacingLg),
                 if (selectedItem == null)
-                  DaywellEmptyState.finance(
+                  const DaywellEmptyState.finance(
                     icon: DaywellIcons.wallet,
                     message: 'No active accounts yet',
                     subtitle: 'Add an ETB account above to review details, '

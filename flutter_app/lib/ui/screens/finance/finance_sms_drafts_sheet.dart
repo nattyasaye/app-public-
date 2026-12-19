@@ -2376,8 +2376,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   enabled: !_isBusy,
                   onPressed: () async {
                     await _ignoreDraft(draft);
-                    if (mounted &&
-                        _fullScreenReviewDraftId == draft.id &&
+                    if (!mounted || !context.mounted) return;
+                    if (_fullScreenReviewDraftId == draft.id &&
                         _draftErrors[draft.id] == null) {
                       _handleFullScreenBack(context);
                     }
@@ -2395,8 +2395,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             enabled: !_isBusy,
             onPressed: () async {
               await _ignoreDraft(draft);
-              if (mounted &&
-                  _fullScreenReviewDraftId == draft.id &&
+              if (!mounted || !context.mounted) return;
+              if (_fullScreenReviewDraftId == draft.id &&
                   _draftErrors[draft.id] == null) {
                 _handleFullScreenBack(context);
               }

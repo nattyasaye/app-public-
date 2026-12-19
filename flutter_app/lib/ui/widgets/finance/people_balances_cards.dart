@@ -401,7 +401,7 @@ class PeopleBalancesOverviewView extends StatelessWidget {
                     ),
                     DaywellButton.finance(
                       label: 'Review & Assign',
-                      leadingIcon: DaywellIcons.person,
+                      leadingIcon: DaywellIcons.personAdd,
                       variant: DaywellFinanceButtonVariant.tinted,
                       size: DaywellFinanceButtonSize.small,
                       onPressed: onReviewUnassigned,
