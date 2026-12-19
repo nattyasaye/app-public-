@@ -1117,34 +1117,99 @@ void main() {
         );
 
         // View Details & Balance Check action row opens detail sheet.
-        await tester.ensureVisible(find.text('View Details & Balance Check'));
-        await tester.tap(find.text('View Details & Balance Check'));
+        final viewDetailsBtn = find.text('View Details & Balance Check');
+        await Scrollable.ensureVisible(
+          tester.element(viewDetailsBtn),
+          alignment: 0.5,
+        );
         await _settle(tester);
-        expect(find.text('Recent Transactions'), findsOneWidget);
-        await tester.tap(find.byTooltip('Close').last);
+        await tester.tap(viewDetailsBtn);
+        await _settle(tester);
+        final detailSheet = find.byKey(DaywellSheetKeys.surfaceKey);
+        final recentHeader = find.descendant(
+          of: detailSheet,
+          matching: find.text('Recent Transactions'),
+        );
+        if (recentHeader.evaluate().isEmpty) {
+          final sheetScrollable = find
+              .descendant(
+                of: detailSheet,
+                matching: find.byType(Scrollable),
+              )
+              .first;
+          await tester.scrollUntilVisible(
+            recentHeader,
+            120,
+            scrollable: sheetScrollable,
+          );
+          await _settle(tester);
+        }
+        expect(recentHeader, findsOneWidget);
+        final closeBtn = find.descendant(
+          of: detailSheet,
+          matching: find.byTooltip('Close'),
+        );
+        if (closeBtn.evaluate().isEmpty) {
+          final sheetListView = tester.widget<ListView>(
+            find
+                .descendant(
+                  of: detailSheet,
+                  matching: find.byType(ListView),
+                )
+                .first,
+          );
+          sheetListView.controller?.jumpTo(0.0);
+          await _settle(tester);
+        }
+        await tester.tap(closeBtn);
         await _settle(tester);
 
         // Edit / Starting Balance action row opens Edit Account & saves rename.
-        await tester.ensureVisible(find.text('Edit / Starting Balance'));
-        await tester.tap(find.text('Edit / Starting Balance'));
+        final editBtn = find.text('Edit / Starting Balance');
+        await Scrollable.ensureVisible(
+          tester.element(editBtn),
+          alignment: 0.5,
+        );
+        await _settle(tester);
+        await tester.tap(editBtn);
         await _settle(tester);
         expect(find.text('Edit Account'), findsOneWidget);
         await tester.enterText(
           find.byType(TextFormField).first,
           'Telebirr Main',
         );
-        await tester.ensureVisible(
-          find.widgetWithText(DaywellButton, 'Save Account'),
+        final saveAccountBtn = find.widgetWithText(
+          DaywellButton,
+          'Save Account',
         );
-        await tester.tap(find.widgetWithText(DaywellButton, 'Save Account'));
+        await Scrollable.ensureVisible(
+          tester.element(saveAccountBtn),
+          alignment: 0.5,
+        );
+        await _settle(tester);
+        await tester.tap(saveAccountBtn);
+        for (var i = 0; i < 80; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          if (fixture.controller.state.accounts.any(
+            (a) => a.id == 'acc-telebirr' && a.name == 'Telebirr Main',
+          )) {
+            break;
+          }
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+        }
         await _settle(tester);
         expect(find.text('Selected Account · Telebirr Main'), findsOneWidget);
 
         // Open Balance Check Workspace row invokes onOpenMoreReconciliation.
-        await tester.ensureVisible(
-          find.text('Open Balance Check Workspace'),
+        final balanceCheckBtn = find.text('Open Balance Check Workspace');
+        await Scrollable.ensureVisible(
+          tester.element(balanceCheckBtn),
+          alignment: 0.5,
         );
-        await tester.tap(find.text('Open Balance Check Workspace'));
+        await _settle(tester);
+        await tester.tap(balanceCheckBtn);
         await _settle(tester);
         expect(balanceCheckCalls, 1);
 
@@ -1160,7 +1225,8 @@ void main() {
         await tester.tap(find.text('Archive'));
         for (var i = 0; i < 80; i++) {
           await tester.pump(const Duration(milliseconds: 50));
-          if (find.text('Show Archived (1)').evaluate().isNotEmpty) {
+          if (!fixture.controller.state.activeEtbUserAccounts
+              .any((a) => a.id == 'acc-telebirr')) {
             break;
           }
           await tester.runAsync(
@@ -1169,11 +1235,21 @@ void main() {
         }
         await _settle(tester);
 
-        expect(find.text('Show Archived (1)'), findsOneWidget);
         expect(find.text('Selected Account · CBE Checking'), findsOneWidget);
 
-        await tester.ensureVisible(find.text('Show Archived (1)'));
-        await tester.tap(find.text('Show Archived (1)'));
+        final showArchivedBtn = find.text('Show Archived (1)');
+        await tester.dragUntilVisible(
+          showArchivedBtn,
+          scrollView,
+          const Offset(0, -250),
+        );
+        await Scrollable.ensureVisible(
+          tester.element(showArchivedBtn),
+          alignment: 0.5,
+        );
+        await _settle(tester);
+        expect(showArchivedBtn, findsOneWidget);
+        await tester.tap(showArchivedBtn);
         await _settle(tester);
 
         final archivedCard = find.widgetWithText(
@@ -1185,13 +1261,18 @@ void main() {
           of: archivedCard,
           matching: find.byTooltip('Account actions'),
         );
-        await tester.ensureVisible(archivedMenu);
+        await Scrollable.ensureVisible(
+          tester.element(archivedMenu),
+          alignment: 0.5,
+        );
+        await _settle(tester);
         await tester.tap(archivedMenu);
         await _settle(tester);
         await tester.tap(find.text('Restore'));
         for (var i = 0; i < 80; i++) {
           await tester.pump(const Duration(milliseconds: 50));
-          if (find.text('Show Archived (1)').evaluate().isEmpty) {
+          if (fixture.controller.state.activeEtbUserAccounts
+              .any((a) => a.id == 'acc-telebirr')) {
             break;
           }
           await tester.runAsync(
@@ -1201,6 +1282,8 @@ void main() {
         await _settle(tester);
 
         expect(find.text('Show Archived (1)'), findsNothing);
+        tester.widget<CustomScrollView>(scrollView).controller!.jumpTo(0.0);
+        await _settle(tester);
         expect(find.text('1 of 4'), findsOneWidget);
         expect(find.text('Selected Account · CBE Checking'), findsOneWidget);
       },
