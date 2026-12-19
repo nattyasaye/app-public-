@@ -534,7 +534,15 @@ void main() {
         await _settle(tester);
 
         // Archived & Legacy Non-ETB Archive sections preserve functionality.
+        final accountsScrollView = find.byKey(
+          FinanceAccountsTab.scrollViewKey,
+        );
         final showArchivedBtn = find.text('Show Archived (1)');
+        await tester.dragUntilVisible(
+          showArchivedBtn,
+          accountsScrollView,
+          const Offset(0, -250),
+        );
         await Scrollable.ensureVisible(
           tester.element(showArchivedBtn),
           alignment: 0.5,
@@ -546,6 +554,11 @@ void main() {
 
         final legacyArchiveBtn = find.text(
           'Legacy Non-ETB Archive (Read-Only)',
+        );
+        await tester.dragUntilVisible(
+          legacyArchiveBtn,
+          accountsScrollView,
+          const Offset(0, -250),
         );
         await Scrollable.ensureVisible(
           tester.element(legacyArchiveBtn),

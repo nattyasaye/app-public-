@@ -370,7 +370,8 @@ void main() {
         expect(find.text('Voided Snack'), findsNothing);
 
         // Load More pagination & collapsed Legacy archive card.
-        final loadMoreBtn = find.text('Load More (3 remaining)');
+        // 3 seeded entries + 2 opening balance entries + 25 extra = 30 total.
+        final loadMoreBtn = find.text('Load More (5 remaining)');
         await tester.scrollUntilVisible(
           loadMoreBtn,
           200,
