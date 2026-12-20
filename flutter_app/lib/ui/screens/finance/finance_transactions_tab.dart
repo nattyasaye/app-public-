@@ -433,11 +433,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
         widget.viewMode == FinanceTransactionsViewMode.legacyOnly;
     final pendingSmsDrafts = isAllMode
         ? state.smsDrafts
-            .where(
-              (d) =>
-                  d.status == SmsDraftStatus.needsReview &&
-                  !d.isNonLedgerNotice,
-            )
+            .where((d) => d.status == SmsDraftStatus.needsReview)
             .toList(growable: false)
         : const <FinanceSmsDraftModel>[];
     final pendingSmsDraftVms = pendingSmsDrafts.isEmpty
@@ -1551,6 +1547,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
                       if (vm.feeCents > 0)
                         '+${FinanceUiFormatters.formatEtbCents(vm.feeCents)} fee',
                     ];
+                    final isNoticeOnly = issues?.nonLedgerNotice == true &&
+                        amountText == statusBadgeLabel;
                     return DaywellListRow(
                       key: ValueKey<String>('tx_needs_review_${vm.draftId}'),
                       leading: _TransactionLeadingBadge(
@@ -1594,15 +1592,18 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
                           ),
                         ],
                       ),
-                      trailing: FinanceAmountText(
-                        text: amountText,
-                        color: amountColor,
-                        isProminent: true,
-                        textAlign: TextAlign.end,
-                      ),
+                      trailing: isNoticeOnly
+                          ? null
+                          : FinanceAmountText(
+                              text: amountText,
+                              color: amountColor,
+                              isProminent: true,
+                              textAlign: TextAlign.end,
+                            ),
                       showChevron: true,
-                      semanticLabel:
-                          'SMS draft, ${vm.title}, $amountText, $statusBadgeLabel',
+                      semanticLabel: isNoticeOnly
+                          ? 'SMS draft, ${vm.title}, $statusBadgeLabel'
+                          : 'SMS draft, ${vm.title}, $amountText, $statusBadgeLabel',
                       onTap: () => _inspectSmsDraft(context, vm.draftId),
                     );
                   },

@@ -4025,21 +4025,22 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
 
               return <Widget>[
                 const SizedBox(height: SharedDesignTokens.spacingSm),
-                Row(
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: SharedDesignTokens.spacingSm,
+                  runSpacing: SharedDesignTokens.spacingXs,
                   children: [
-                    Expanded(
-                      child: Text(
-                        currentSplit != null
-                            ? 'Split portions (${currentSplit.length})'
-                            : 'Split into independent expenses, receivables, or transfers',
-                        style: textTheme.bodySmall?.copyWith(
-                          color: semantic.textSecondary,
-                          fontWeight:
-                              currentSplit != null ? FontWeight.w600 : null,
-                        ),
+                    Text(
+                      currentSplit != null
+                          ? 'Split portions (${currentSplit.length})'
+                          : 'Split into independent expenses, receivables, or transfers',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: semantic.textSecondary,
+                        fontWeight:
+                            currentSplit != null ? FontWeight.w600 : null,
                       ),
                     ),
-                    const SizedBox(width: SharedDesignTokens.spacingSm),
                     DaywellButton(
                       label: currentSplit != null
                           ? 'Cancel split'

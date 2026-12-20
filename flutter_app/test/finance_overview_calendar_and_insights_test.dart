@@ -384,8 +384,14 @@ void main() {
           find.byKey(FinanceOverviewCalendarSheet.prevMonthButtonKey),
         );
         await _settle(tester);
+        final calendarSheet = find.byKey(FinanceOverviewCalendarSheet.sheetKey);
         expect(
-          find.text('${prevMonth.gregorianFullMonthName} ${prevMonth.year}'),
+          find.descendant(
+            of: calendarSheet,
+            matching: find.text(
+              '${prevMonth.gregorianFullMonthName} ${prevMonth.year}',
+            ),
+          ),
           findsOneWidget,
         );
 
@@ -394,8 +400,11 @@ void main() {
         );
         await _settle(tester);
         expect(
-          find.text(
-            '${fixture.today.gregorianFullMonthName} ${fixture.today.year}',
+          find.descendant(
+            of: calendarSheet,
+            matching: find.text(
+              '${fixture.today.gregorianFullMonthName} ${fixture.today.year}',
+            ),
           ),
           findsOneWidget,
         );
