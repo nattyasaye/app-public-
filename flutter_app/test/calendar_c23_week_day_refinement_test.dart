@@ -542,8 +542,8 @@ void main() {
             _event(
               id: 'ev-other',
               title: 'Other Day Sync',
-              dateIso: CalendarDate(year: 2026, month: 5, day: 12)
-                  .toIsoString(),
+              dateIso:
+                  CalendarDate(year: 2026, month: 5, day: 12).toIsoString(),
               startTime: '14:00',
             ),
           ]),
@@ -599,10 +599,10 @@ void main() {
             _event(
               id: 'ev-span',
               title: 'Design Sprint',
-              dateIso: CalendarDate(year: 2026, month: 5, day: 11)
-                  .toIsoString(),
-              endDateIso: CalendarDate(year: 2026, month: 5, day: 13)
-                  .toIsoString(),
+              dateIso:
+                  CalendarDate(year: 2026, month: 5, day: 11).toIsoString(),
+              endDateIso:
+                  CalendarDate(year: 2026, month: 5, day: 13).toIsoString(),
               isAllDay: true,
             ),
           ]),
@@ -625,8 +625,8 @@ void main() {
           repository: _InMemoryDailyRhythmRepository(
             seed: [
               DailyRhythmDayEntity(
-                dateIso: CalendarDate(year: 2026, month: 5, day: 14)
-                    .toIsoString(),
+                dateIso:
+                    CalendarDate(year: 2026, month: 5, day: 14).toIsoString(),
                 bibleStudyDone: true,
                 prayerDone: true,
                 taskReviewConfirmed: true,

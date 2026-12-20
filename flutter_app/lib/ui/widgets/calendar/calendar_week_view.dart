@@ -90,9 +90,8 @@ class CalendarWeekView extends StatelessWidget {
     final selectedDayTasks = CalendarDayTimelineHelper.deduplicateTasks(
       TaskCalendarEngine.occurrencesOnDate(weekOccurrences, selectedDate),
     );
-    final otherWeekDays = weekDates
-        .where((day) => day != selectedDate)
-        .toList(growable: false);
+    final otherWeekDays =
+        weekDates.where((day) => day != selectedDate).toList(growable: false);
 
     final primarySpan = CalendarViewHelpers.formatShortDateSpanForSystem(
       weekDates.first,

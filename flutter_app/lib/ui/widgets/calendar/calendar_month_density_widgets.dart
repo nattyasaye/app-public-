@@ -174,6 +174,7 @@ class CalendarStackedMonthCell extends StatelessWidget {
   final bool isToday;
   final int maxVisiblePills;
   final bool isWideLayout;
+  final double? availableWidth;
   final VoidCallback onTap;
 
   const CalendarStackedMonthCell({
@@ -184,6 +185,7 @@ class CalendarStackedMonthCell extends StatelessWidget {
     required this.isToday,
     required this.maxVisiblePills,
     required this.isWideLayout,
+    this.availableWidth,
     required this.onTap,
   });
 
@@ -222,6 +224,26 @@ class CalendarStackedMonthCell extends StatelessWidget {
       activityLabel,
       if (rhythm != null) rhythm.accessibleLabel,
     ];
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final dayTextStyle = textTheme.labelSmall?.copyWith(
+      color: fgColor,
+      fontWeight: FontWeight.w700,
+      height: 1.1,
+    );
+    final secondaryTextStyle = textTheme.labelSmall?.copyWith(
+      fontSize: 9.5,
+      height: 1.1,
+      color: isSelected ? fgColor.withValues(alpha: 0.85) : semantic.textMuted,
+    );
+    final dayFontSize = dayTextStyle?.fontSize ?? 11.0;
+    final dayTracking = dayTextStyle?.letterSpacing ?? 0.2;
+    final minRowWidth = (dayFontSize + dayTracking) * 2.1 * textScale +
+        (showRhythm ? 12.0 * textScale : 0.0) +
+        6.0;
+    final effectiveWidth = availableWidth ??
+        (isWideLayout ? 80.0 : MediaQuery.sizeOf(context).width / 7 - 12.0);
+    final useStackedHeader =
+        effectiveWidth < minRowWidth || textScale >= 1.35;
 
     return Semantics(
       button: true,
@@ -260,39 +282,69 @@ class CalendarStackedMonthCell extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Text(
-                    '${cell.systemDay}',
-                    style: textTheme.labelSmall?.copyWith(
-                      color: fgColor,
-                      fontWeight: FontWeight.w700,
-                      height: 1.1,
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  Expanded(
-                    child: Text(
-                      secondaryLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.labelSmall?.copyWith(
-                        fontSize: 9.5,
-                        height: 1.1,
-                        color: isSelected
-                            ? fgColor.withValues(alpha: 0.85)
-                            : semantic.textMuted,
+              if (useStackedHeader) ...[
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      flex: 2,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          '${cell.systemDay}',
+                          maxLines: 1,
+                          style: dayTextStyle,
+                        ),
                       ),
                     ),
-                  ),
-                  if (showRhythm)
-                    DailyRhythmCalendarCellMarker(
-                      inspection: rhythm,
-                      isSelected: isSelected,
+                    if (showRhythm) ...[
+                      const SizedBox(width: 2),
+                      Flexible(
+                        flex: 1,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: DailyRhythmCalendarCellMarker(
+                            inspection: rhythm,
+                            isSelected: isSelected,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                Text(
+                  secondaryLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: secondaryTextStyle,
+                ),
+              ] else
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Text(
+                      '${cell.systemDay}',
+                      maxLines: 1,
+                      style: dayTextStyle,
                     ),
-                ],
-              ),
+                    const SizedBox(width: 2),
+                    Expanded(
+                      child: Text(
+                        secondaryLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: secondaryTextStyle,
+                      ),
+                    ),
+                    if (showRhythm)
+                      DailyRhythmCalendarCellMarker(
+                        inspection: rhythm,
+                        isSelected: isSelected,
+                      ),
+                  ],
+                ),
               if (activity.eventIndicators.hasMultiDayEvents) ...[
                 const SizedBox(height: 2),
                 Container(

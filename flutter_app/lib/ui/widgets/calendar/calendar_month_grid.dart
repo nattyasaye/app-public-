@@ -191,6 +191,9 @@ class CalendarMonthGridCard extends StatelessWidget {
               LayoutBuilder(
                 builder: (BuildContext context, BoxConstraints constraints) {
                   final isWide = constraints.maxWidth >= 600.0;
+                  final horizontalInset = isWide ? 14.0 : 10.0;
+                  final cellContentWidth =
+                      (constraints.maxWidth / 7) - horizontalInset;
                   final maxPills =
                       CalendarMonthActivityHelper.maxStackedPillsForLayout(
                     width: constraints.maxWidth,
@@ -228,6 +231,7 @@ class CalendarMonthGridCard extends StatelessWidget {
                                             isToday: cellDate == today,
                                             maxVisiblePills: maxPills,
                                             isWideLayout: isWide,
+                                            availableWidth: cellContentWidth,
                                             onTap: () => onSelectDate(cellDate),
                                           );
                                         },
