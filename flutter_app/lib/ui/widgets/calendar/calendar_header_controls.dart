@@ -330,6 +330,9 @@ class CalendarDayBanner extends StatelessWidget {
   final CalendarDate today;
   final CalendarSystem primarySystem;
   final ValueChanged<int> onStepDay;
+  final String? itemSummary;
+  final VoidCallback? onOpenTasks;
+  final VoidCallback? onAddEvent;
 
   const CalendarDayBanner({
     super.key,
@@ -337,6 +340,9 @@ class CalendarDayBanner extends StatelessWidget {
     required this.today,
     required this.primarySystem,
     required this.onStepDay,
+    this.itemSummary,
+    this.onOpenTasks,
+    this.onAddEvent,
   });
 
   @override
@@ -347,11 +353,19 @@ class CalendarDayBanner extends StatelessWidget {
     final eth = selectedDate.toEthiopian();
     final isDayToday = selectedDate == today;
     final primaryDateLabel = primarySystem == CalendarSystem.ethiopian
-        ? '${selectedDate.englishWeekdayName}, ${eth.englishMonthName} ${eth.day}, ${eth.year} E.C.'
-        : '${selectedDate.englishWeekdayName}, ${selectedDate.gregorianShortMonthName} ${selectedDate.day}, ${selectedDate.year}';
+        ? '${selectedDate.englishWeekdayName}, '
+            '${eth.englishMonthName} ${eth.day}, ${eth.year} E.C.'
+        : '${selectedDate.englishWeekdayName}, '
+            '${selectedDate.gregorianShortMonthName} '
+            '${selectedDate.day}, ${selectedDate.year}';
     final secondaryDateLabel = primarySystem == CalendarSystem.ethiopian
-        ? '${selectedDate.gregorianShortMonthName} ${selectedDate.day}, ${selectedDate.year}'
+        ? '${selectedDate.gregorianShortMonthName} '
+            '${selectedDate.day}, ${selectedDate.year}'
         : '${eth.englishMonthName} ${eth.day}, ${eth.year} E.C.';
+    final hasSummary = itemSummary != null && itemSummary!.trim().isNotEmpty;
+    final metaLine = hasSummary
+        ? '$secondaryDateLabel · ${itemSummary!.trim()}'
+        : secondaryDateLabel;
 
     return DaywellCard(
       color: semantic.surfaceSubtle,
@@ -359,57 +373,91 @@ class CalendarDayBanner extends StatelessWidget {
         horizontal: SharedDesignTokens.spacingCompact,
         vertical: SharedDesignTokens.spacingSm,
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(
-            Icons.today_outlined,
-            size: DaywellIconSize.sm,
-            color: colorScheme.primary,
-          ),
-          const SizedBox(width: SharedDesignTokens.spacingSm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: SharedDesignTokens.spacingXs,
-                  runSpacing: SharedDesignTokens.spacingXs,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+          Row(
+            children: [
+              Icon(
+                Icons.today_outlined,
+                size: DaywellIconSize.sm,
+                color: colorScheme.primary,
+              ),
+              const SizedBox(width: SharedDesignTokens.spacingSm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Wrap(
+                      spacing: SharedDesignTokens.spacingXs,
+                      runSpacing: SharedDesignTokens.spacingXs,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Semantics(
+                          header: true,
+                          child: Text(
+                            primaryDateLabel,
+                            style: textTheme.titleSmall?.copyWith(
+                              color: semantic.textPrimary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        if (isDayToday)
+                          const DaywellStatusBadge(
+                            label: 'Today',
+                            tone: DaywellStatusTone.info,
+                            showIcon: false,
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
                     Text(
-                      primaryDateLabel,
-                      style: textTheme.titleSmall?.copyWith(
-                        color: semantic.textPrimary,
-                        fontWeight: FontWeight.w700,
+                      metaLine,
+                      style: textTheme.labelSmall?.copyWith(
+                        color: semantic.textMuted,
                       ),
                     ),
-                    if (isDayToday)
-                      const DaywellStatusBadge(
-                        label: 'Today',
-                        tone: DaywellStatusTone.info,
-                        showIcon: false,
-                      ),
                   ],
                 ),
-                Text(
-                  secondaryDateLabel,
-                  style: textTheme.labelSmall?.copyWith(
-                    color: semantic.textMuted,
+              ),
+              DaywellIconButton(
+                icon: Icons.chevron_left,
+                tooltip: 'Previous Day',
+                onPressed: () => onStepDay(-1),
+              ),
+              DaywellIconButton(
+                icon: Icons.chevron_right,
+                tooltip: 'Next Day',
+                onPressed: () => onStepDay(1),
+              ),
+            ],
+          ),
+          if (onOpenTasks != null || onAddEvent != null) ...[
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+            Wrap(
+              spacing: SharedDesignTokens.spacingSm,
+              runSpacing: SharedDesignTokens.spacingXs,
+              alignment: WrapAlignment.end,
+              children: [
+                if (onOpenTasks != null)
+                  DaywellButton(
+                    label: 'Open Tasks',
+                    variant: DaywellButtonVariant.text,
+                    size: DaywellButtonSize.compact,
+                    onPressed: onOpenTasks,
                   ),
-                ),
+                if (onAddEvent != null)
+                  DaywellButton(
+                    label: 'Add Event',
+                    variant: DaywellButtonVariant.text,
+                    size: DaywellButtonSize.compact,
+                    onPressed: onAddEvent,
+                  ),
               ],
             ),
-          ),
-          DaywellIconButton(
-            icon: Icons.chevron_left,
-            tooltip: 'Previous Day',
-            onPressed: () => onStepDay(-1),
-          ),
-          DaywellIconButton(
-            icon: Icons.chevron_right,
-            tooltip: 'Next Day',
-            onPressed: () => onStepDay(1),
-          ),
+          ],
         ],
       ),
     );

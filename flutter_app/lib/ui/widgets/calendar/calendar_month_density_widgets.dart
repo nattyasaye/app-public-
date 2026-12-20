@@ -629,25 +629,31 @@ class _MonthListDayRow extends StatelessWidget {
                 ),
                 if (isWide) ...[
                   const SizedBox(width: 8),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        secondaryCue,
-                        style: textTheme.labelSmall?.copyWith(
-                          color: semantic.textMuted,
-                        ),
-                      ),
-                      if (isToday)
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                         Text(
-                          'Today',
+                          secondaryCue,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: textTheme.labelSmall?.copyWith(
-                            color: colorScheme.primary,
-                            fontWeight: FontWeight.w700,
+                            color: semantic.textMuted,
                           ),
                         ),
-                    ],
+                        if (isToday)
+                          Text(
+                            'Today',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.labelSmall?.copyWith(
+                              color: colorScheme.primary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ],
               ],
@@ -757,7 +763,7 @@ class _MonthListDayRow extends StatelessWidget {
           ? Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SizedBox(width: 124, child: dateColumn),
+                SizedBox(width: 144, child: dateColumn),
                 const SizedBox(width: SharedDesignTokens.spacingSm),
                 Expanded(
                   child: ConstrainedBox(

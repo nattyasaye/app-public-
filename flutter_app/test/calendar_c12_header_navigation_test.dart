@@ -161,6 +161,12 @@ void main() {
     testWidgets(
       '3. Category filter in Options sheet shows active filter strip and clears cleanly',
       (WidgetTester tester) async {
+        // C2.2 added the density selector and activity legend inside the Month
+        // card, pushing selected-day cards below Flutter's default 800x600
+        // ListView viewport.
+        await tester.binding.setSurfaceSize(const Size(800, 1000));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
         final today = CalendarDate.today();
         final ctrl = CalendarController(
           repository: _InMemoryCalendarRepository([

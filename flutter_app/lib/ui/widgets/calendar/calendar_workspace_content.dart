@@ -357,6 +357,7 @@ class CalendarWorkspaceContent extends StatelessWidget {
                     selectedRhythmInspection: selectedRhythmInspection,
                     onStepWeek: onStepWeek,
                     onSelectDate: onSelectDate,
+                    onOpenDay: () => onSelectViewMode('day'),
                     onEditEvent: onEditEvent,
                     onAddEvent: (date) => onAddEvent(initialDate: date),
                     onOpenTask: onOpenTask,

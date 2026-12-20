@@ -328,8 +328,8 @@ void main() {
         await tester.tap(find.text('Week'));
         await tester.pumpAndSettle();
 
-        expect(find.text('THIS WEEK (MON–SUN)'), findsOneWidget);
-        expect(find.text('Weekly Team Review'), findsNWidgets(2));
+        expect(find.text('OTHER DAYS THIS WEEK'), findsOneWidget);
+        expect(find.text('Weekly Team Review'), findsOneWidget);
         expect(find.text('Free'), findsWidgets);
         expect(tester.takeException(), isNull);
       },

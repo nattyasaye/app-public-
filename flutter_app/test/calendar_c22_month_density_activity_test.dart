@@ -700,6 +700,9 @@ void main() {
         expect(feb2024.daysInMonth, 29);
         expect(feb2026.daysInMonth, 28);
 
+        await tester.binding.setSurfaceSize(const Size(800, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
         final calCtrl = CalendarController(
           repository: _InMemoryCalendarRepository(),
           initialState: CalendarModuleState(
@@ -719,7 +722,13 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.textContaining('Pagume 2019 E.C.'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(CalendarMonthGridCard),
+            matching: find.textContaining('Pagume 2019 E.C.'),
+          ),
+          findsOneWidget,
+        );
         expect(find.textContaining('6 days'), findsOneWidget);
         for (var d = 1; d <= 6; d++) {
           final iso = CalendarDate.fromEthiopian(2019, 13, d).toIsoString();
