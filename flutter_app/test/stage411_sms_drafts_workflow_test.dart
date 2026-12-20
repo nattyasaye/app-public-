@@ -85,6 +85,23 @@ Future<void> _pumpReviewScreen(
   await tester.pumpAndSettle();
 }
 
+Future<void> _pumpUntilAsyncDone(
+  WidgetTester tester, {
+  required bool Function() isDone,
+}) async {
+  final watch = Stopwatch()..start();
+  while (!isDone()) {
+    if (watch.elapsed > const Duration(seconds: 10)) {
+      break;
+    }
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
+    );
+  }
+  await tester.pumpAndSettle();
+}
+
 void main() {
   setUpAll(configureSqliteForHostTests);
 
@@ -156,13 +173,19 @@ void main() {
         await tester.pumpAndSettle();
         await tester.enterText(amountField, '300.50');
         await tester.pumpAndSettle();
-        await tester.scrollUntilVisible(
-          find.text('Save'),
-          200,
-          scrollable: find.byType(Scrollable).first,
+        final saveButton = find.text('Save');
+        final editView = find.byKey(
+          ValueKey<String>('sms_review_edit_$draftId'),
         );
-        await tester.tap(find.text('Save'));
+        await tester.ensureVisible(saveButton);
         await tester.pumpAndSettle();
+        await tester.tap(saveButton);
+        await _pumpUntilAsyncDone(
+          tester,
+          isDone: () =>
+              editView.evaluate().isEmpty ||
+              fixture.controller.state.errorMessage != null,
+        );
 
         expect(
           fixture.controller.state.journalEntries.length,

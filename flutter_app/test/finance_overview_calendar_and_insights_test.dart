@@ -433,9 +433,17 @@ void main() {
         );
         expect(find.text('Groceries Market'), findsWidgets);
 
-        await tester.tap(
-          find.byKey(FinanceOverviewCalendarSheet.closeButtonKey),
+        final closeButton = find.byKey(
+          FinanceOverviewCalendarSheet.closeButtonKey,
         );
+        await tester.scrollUntilVisible(
+          closeButton,
+          -200,
+          scrollable: calendarScrollable,
+        );
+        await tester.ensureVisible(closeButton);
+        await _settle(tester);
+        await tester.tap(closeButton);
         await _settle(tester);
         expect(
           find.byKey(FinanceOverviewCalendarSheet.sheetKey),
@@ -527,7 +535,9 @@ void main() {
         await _settle(tester);
         final cfScrollable = find.descendant(
           of: find.byKey(FinanceCashFlowSheet.sheetKey),
-          matching: find.byType(Scrollable),
+          matching: find.byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+          ),
         );
         final cfReportsBtn =
             find.byKey(FinanceCashFlowSheet.openReportsButtonKey);
@@ -561,7 +571,9 @@ void main() {
         );
         final spScrollable = find.descendant(
           of: find.byKey(FinanceSpendingBreakdownSheet.sheetKey),
-          matching: find.byType(Scrollable),
+          matching: find.byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+          ),
         );
         final firstCatKey = FinanceSpendingBreakdownSheet.categoryRowKey(
           catReport.rows.first.categoryId,
@@ -607,7 +619,9 @@ void main() {
         expect(find.byKey(FinanceTrendSheet.sheetKey), findsOneWidget);
         final trScrollable = find.descendant(
           of: find.byKey(FinanceTrendSheet.sheetKey),
-          matching: find.byType(Scrollable),
+          matching: find.byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+          ),
         );
         final firstBar = find.byKey(FinanceTrendSheet.barKey(0));
         await tester.scrollUntilVisible(

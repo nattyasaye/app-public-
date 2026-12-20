@@ -570,6 +570,19 @@ void main() {
           );
         });
         await _settle(tester);
+        expect(
+          fixture.dailyRhythm.state.dayFor('2026-12-19').financeCloseStatus,
+          equals(DailyRhythmFinanceCloseStatuses.needsReconfirmation),
+        );
+        final verticalScrollable = find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        );
+        await tester.scrollUntilVisible(
+          find.byType(DailyFinanceCloseCard),
+          200,
+          scrollable: verticalScrollable,
+        );
+        await _settle(tester);
         expect(find.byType(DailyFinanceCloseCard), findsOneWidget);
         expect(
           fixture.finance.state.journalEntries.length,
@@ -578,7 +591,10 @@ void main() {
 
         // Re-confirm the refreshed review -> hidden again.
         fakeNow = DateTime.utc(2026, 12, 19, 17, 20);
-        await tester.tap(find.text('Reconfirm'));
+        final reconfirmButton = find.text('Reconfirm');
+        await tester.ensureVisible(reconfirmButton);
+        await _settle(tester);
+        await tester.tap(reconfirmButton);
         await _waitForCondition(
           tester,
           () =>
