@@ -310,7 +310,8 @@ class _FinanceViewState extends State<FinanceView> {
   ) async {
     final drCtrl = widget.effectiveDailyRhythmController;
     if (drCtrl == null) return;
-    final todayIso = CalendarDate.today().toIsoString();
+    final today = CalendarDate.today();
+    final todayIso = today.toIsoString();
     final record = drCtrl.state.dayFor(todayIso);
     final isConfirmed =
         DailyRhythmFinanceCloseStatuses.isClosed(record.financeCloseStatus);
@@ -323,7 +324,8 @@ class _FinanceViewState extends State<FinanceView> {
       confirmLabel: isConfirmed ? 'Reset Review' : 'OK',
     );
     if (!confirmed || !isConfirmed || !mounted) return;
-    final res = await drCtrl.reopenFinanceDay(dateIso: todayIso);
+    final res =
+        await drCtrl.reopenFinanceDay(dateIso: todayIso, today: today);
     if (!scopedContext.mounted) return;
     if (res.applied) {
       DaywellFinanceFeedback.info(

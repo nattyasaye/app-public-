@@ -676,7 +676,8 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
   Future<void> _confirmResetTodayFinanceReview(BuildContext context) async {
     final drCtrl = widget.dailyRhythmController;
     if (drCtrl == null) return;
-    final todayIso = CalendarDate.today().toIsoString();
+    final today = CalendarDate.today();
+    final todayIso = today.toIsoString();
     final record = drCtrl.state.dayFor(todayIso);
     final isConfirmed =
         DailyRhythmFinanceCloseStatuses.isClosed(record.financeCloseStatus);
@@ -689,7 +690,8 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
       confirmLabel: isConfirmed ? 'Reset Review' : 'OK',
     );
     if (!confirmed || !isConfirmed) return;
-    final res = await drCtrl.reopenFinanceDay(dateIso: todayIso);
+    final res =
+        await drCtrl.reopenFinanceDay(dateIso: todayIso, today: today);
     if (!context.mounted) return;
     if (res.applied) {
       DaywellFinanceFeedback.info(

@@ -278,7 +278,9 @@ void main() {
           direction: SmsDirection.incoming,
           principalCents: 100000,
           transactionTimestampUtc: t0,
-          receivedAtUtc: t0.add(const Duration(seconds: 10)),
+          // Keep receipt time equal to t0 so the 15m00s/15m01s boundary is not
+          // shifted by the mixed receipt-to-receipt fallback window.
+          receivedAtUtc: t0,
           counterpartyName: 'Commercial Bank of Ethiopia',
           suggestedAccountId: 'acc-telebirr',
           suggestedType: SmsSuggestedTransactionType.income,

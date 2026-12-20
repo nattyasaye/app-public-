@@ -606,9 +606,11 @@ void main() {
     testWidgets(
       'Settings recovery resets confirmed daily review non-destructively',
       (WidgetTester tester) async {
+        final nowUtc = DateTime.utc(2026, 12, 19, 17, 30); // 20:30 UTC+3
+        EthiopiaClock.setClockForTesting(() => nowUtc);
+        addTearDown(() => EthiopiaClock.setClockForTesting(null));
         final today = CalendarDate.today();
         final todayIso = today.toIsoString();
-        final nowUtc = DateTime.utc(today.year, today.month, today.day, 17, 30);
         final fixture = await _createRefinementFixture(
           tester,
           seedActivity: true,
@@ -660,13 +662,25 @@ void main() {
           findsOneWidget,
         );
 
-        await tester.tap(find.text('Reset Review'));
-        await _waitForCondition(
-          tester,
-          () =>
-              fixture.dailyRhythm.state.dayFor(todayIso).financeCloseStatus ==
-              DailyRhythmFinanceCloseStatuses.open,
-        );
+        final confirmButton = find.widgetWithText(FilledButton, 'Reset Review');
+        await tester.ensureVisible(confirmButton);
+        await _settle(tester);
+        await tester.tap(confirmButton);
+        final resetWatch = Stopwatch()..start();
+        bool isReset() =>
+            fixture.dailyRhythm.state.dayFor(todayIso).financeCloseStatus ==
+            DailyRhythmFinanceCloseStatuses.open;
+        while (!isReset() &&
+            fixture.dailyRhythm.state.errorMessage == null &&
+            resetWatch.elapsed < const Duration(seconds: 10)) {
+          await tester.pump(const Duration(milliseconds: 20));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)),
+          );
+        }
+        await _settle(tester);
+        expect(find.text("Reset Today's Finance Review?"), findsNothing);
+        expect(fixture.dailyRhythm.state.errorMessage, isNull);
         expect(
           fixture.dailyRhythm.state.dayFor(todayIso).financeCloseStatus,
           equals(DailyRhythmFinanceCloseStatuses.open),

@@ -129,10 +129,21 @@ void main() {
         await tester.tap(find.text('Edit'));
         await tester.pumpAndSettle();
 
-        final amountField = find.widgetWithText(TextFormField, '250.00');
+        final field = find.widgetWithText(DaywellTextField, 'Amount (ETB)');
+        expect(field, findsOneWidget);
+        final amountField = find.descendant(
+          of: field,
+          matching: find.byType(TextFormField),
+        );
         expect(amountField, findsOneWidget);
+        expect(
+          tester.widget<TextFormField>(amountField).initialValue,
+          '250.00',
+        );
 
         // Zero amount shows inline validation error.
+        await tester.ensureVisible(amountField);
+        await tester.pumpAndSettle();
         await tester.enterText(amountField, '0.00');
         await tester.pumpAndSettle();
         expect(
@@ -141,10 +152,9 @@ void main() {
         );
 
         // Enter corrected principal amount and save edits without posting.
-        await tester.enterText(
-          find.widgetWithText(TextFormField, '0.00'),
-          '300.50',
-        );
+        await tester.ensureVisible(amountField);
+        await tester.pumpAndSettle();
+        await tester.enterText(amountField, '300.50');
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
           find.text('Save'),
