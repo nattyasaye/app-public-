@@ -522,9 +522,8 @@ void main() {
         await tester.tap(find.text('Confirm'));
         await _waitForCondition(
           tester,
-          () => fixture.dailyRhythm.state
-              .dayFor('2026-12-19')
-              .isFinanceComplete,
+          () =>
+              fixture.dailyRhythm.state.dayFor('2026-12-19').isFinanceComplete,
         );
         expect(find.byType(DailyFinanceCloseCard), findsNothing);
         expect(find.text('Undo'), findsOneWidget);
@@ -533,9 +532,8 @@ void main() {
         await tester.tap(find.text('Undo'));
         await _waitForCondition(
           tester,
-          () => !fixture.dailyRhythm.state
-              .dayFor('2026-12-19')
-              .isFinanceComplete,
+          () =>
+              !fixture.dailyRhythm.state.dayFor('2026-12-19').isFinanceComplete,
         );
         expect(find.byType(DailyFinanceCloseCard), findsOneWidget);
 
@@ -543,9 +541,8 @@ void main() {
         await tester.tap(find.text('Confirm'));
         await _waitForCondition(
           tester,
-          () => fixture.dailyRhythm.state
-              .dayFor('2026-12-19')
-              .isFinanceComplete,
+          () =>
+              fixture.dailyRhythm.state.dayFor('2026-12-19').isFinanceComplete,
         );
         expect(find.byType(DailyFinanceCloseCard), findsNothing);
         await tester.runAsync(
@@ -584,9 +581,8 @@ void main() {
         await tester.tap(find.text('Reconfirm'));
         await _waitForCondition(
           tester,
-          () => fixture.dailyRhythm.state
-              .dayFor('2026-12-19')
-              .isFinanceComplete,
+          () =>
+              fixture.dailyRhythm.state.dayFor('2026-12-19').isFinanceComplete,
         );
         expect(find.byType(DailyFinanceCloseCard), findsNothing);
 

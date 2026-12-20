@@ -324,8 +324,7 @@ class _FinanceViewState extends State<FinanceView> {
       confirmLabel: isConfirmed ? 'Reset Review' : 'OK',
     );
     if (!confirmed || !isConfirmed || !mounted) return;
-    final res =
-        await drCtrl.reopenFinanceDay(dateIso: todayIso, today: today);
+    final res = await drCtrl.reopenFinanceDay(dateIso: todayIso, today: today);
     if (!scopedContext.mounted) return;
     if (res.applied) {
       DaywellFinanceFeedback.info(

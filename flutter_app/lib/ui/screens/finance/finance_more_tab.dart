@@ -690,8 +690,7 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
       confirmLabel: isConfirmed ? 'Reset Review' : 'OK',
     );
     if (!confirmed || !isConfirmed) return;
-    final res =
-        await drCtrl.reopenFinanceDay(dateIso: todayIso, today: today);
+    final res = await drCtrl.reopenFinanceDay(dateIso: todayIso, today: today);
     if (!context.mounted) return;
     if (res.applied) {
       DaywellFinanceFeedback.info(
