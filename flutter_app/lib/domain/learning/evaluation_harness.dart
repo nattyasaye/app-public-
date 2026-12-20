@@ -406,8 +406,8 @@ class LearningEvaluationHarness {
       final testRecords = <CanonicalTrainingRecord>[];
       var nextCursor = cursor;
 
-      while (nextCursor < clusters.length &&
-          testRecords.length < testWindowSize) {
+      while (
+          nextCursor < clusters.length && testRecords.length < testWindowSize) {
         final candidateCluster = clusters[nextCursor];
         final isStrictlyFuture = groupByOccurrenceDate
             ? candidateCluster.minDateIso.compareTo(maxTrainDate) > 0
@@ -464,8 +464,7 @@ class LearningEvaluationHarness {
     required LearningDataOrigin dataOrigin,
     required List<CanonicalTrainingRecord> records,
     required IFoldTrainer<TState> trainer,
-    int featureSchemaVersion =
-        LearningPolicyConfig.currentFeatureSchemaVersion,
+    int featureSchemaVersion = LearningPolicyConfig.currentFeatureSchemaVersion,
     int evalProtocolVersion = LearningPolicyConfig.currentEvalProtocolVersion,
     int minInitialTrainCount = 10,
     int testWindowSize = 5,
@@ -692,8 +691,9 @@ class LearningEvaluationHarness {
       final support = tp + fn;
       final precision = (tp + fp) > 0 ? tp / (tp + fp) : 0.0;
       final recall = support > 0 ? tp / support : 0.0;
-      final f1 =
-          (precision + recall) > 0 ? 2.0 * precision * recall / (precision + recall) : 0.0;
+      final f1 = (precision + recall) > 0
+          ? 2.0 * precision * recall / (precision + recall)
+          : 0.0;
       final fpr = (fp + tn) > 0 ? fp / (fp + tn) : 0.0;
 
       perClass[c] = ClassMetricSummary(

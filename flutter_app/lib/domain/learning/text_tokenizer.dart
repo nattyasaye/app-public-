@@ -209,7 +209,8 @@ class LearningTextTokenizer implements ILearningTextTokenizer {
     text = text.replaceAll(_amountOrNumberPattern, ' ');
     text = text.toLowerCase();
     text = text.replaceAll(_separatorPattern, ' ');
-    text = text.replaceAllMapped(_repeatedAsciiPattern, (m) => '${m[1]}${m[1]}');
+    text =
+        text.replaceAllMapped(_repeatedAsciiPattern, (m) => '${m[1]}${m[1]}');
     return text.replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
@@ -335,7 +336,8 @@ class LearningTextTokenizer implements ILearningTextTokenizer {
     counts.forEach((key, count) {
       final base = baseWeights[key] ?? 1.0;
       if (count > 0 && base > 0.0) {
-        scaled.add(MapEntry<String, double>(key, base * (1.0 + math.log(count))));
+        scaled
+            .add(MapEntry<String, double>(key, base * (1.0 + math.log(count))));
       }
     });
 
@@ -344,8 +346,7 @@ class LearningTextTokenizer implements ILearningTextTokenizer {
       final cmp = b.value.compareTo(a.value);
       return cmp != 0 ? cmp : a.key.compareTo(b.key);
     });
-    final selected =
-        scaled.length > cap ? scaled.sublist(0, cap) : scaled;
+    final selected = scaled.length > cap ? scaled.sublist(0, cap) : scaled;
 
     // L2 normalize.
     var sumSquares = 0.0;

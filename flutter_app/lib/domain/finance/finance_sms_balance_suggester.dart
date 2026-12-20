@@ -214,8 +214,8 @@ class FinanceSmsBalanceSuggester {
               !lower.contains('cbebirr') &&
               !lower.contains('cbe birr')) ||
           lower.contains('commercial bank');
-      final mentionsBoa = RegExp(r'\bboa\b').hasMatch(lower) ||
-          lower.contains('abyssinia');
+      final mentionsBoa =
+          RegExp(r'\bboa\b').hasMatch(lower) || lower.contains('abyssinia');
       final mentionsTelebirr = lower.contains('telebirr');
       final matches = <SmsProvider>{
         if (mentionsCbe) SmsProvider.cbe,
@@ -307,7 +307,8 @@ class FinanceSmsBalanceSuggester {
     return '${provider.dbValue}:default';
   }
 
-  static bool _matchesDigitFilter(String? candidateDigits, String filterDigits) {
+  static bool _matchesDigitFilter(
+      String? candidateDigits, String filterDigits) {
     if (candidateDigits == null || candidateDigits.isEmpty) return false;
     return candidateDigits.endsWith(filterDigits) ||
         filterDigits.endsWith(candidateDigits);
@@ -441,10 +442,9 @@ class FinanceSmsBalanceSuggester {
         fallbackHint: accountHint,
       );
       final trailingDigits = _extractTrailingDigitsFromText(ownHint);
-      final explicitDt =
-          explicitTimestampUtc ??
-              FinanceSmsParsers.extractExplicitSmsBodyDateTime(rawBody)
-                  ?.timestampUtc;
+      final explicitDt = explicitTimestampUtc ??
+          FinanceSmsParsers.extractExplicitSmsBodyDateTime(rawBody)
+              ?.timestampUtc;
       final effectiveTs = (explicitDt ?? fallbackTimestampUtc).toUtc();
 
       seenFingerprints.add(fp);
@@ -463,7 +463,8 @@ class FinanceSmsBalanceSuggester {
             trailingDigits: trailingDigits,
           ),
           fingerprint: fp,
-          reference: reference?.trim().isEmpty == true ? null : reference?.trim(),
+          reference:
+              reference?.trim().isEmpty == true ? null : reference?.trim(),
           sourceDraftId: sourceDraftId,
         ),
       );
@@ -542,7 +543,9 @@ class FinanceSmsBalanceSuggester {
       // of the same provider are NEVER mixed or guessed.
       final byIdentity = <String, List<_BalanceCandidate>>{};
       for (final c in candidates) {
-        byIdentity.putIfAbsent(c.identityKey, () => <_BalanceCandidate>[]).add(c);
+        byIdentity
+            .putIfAbsent(c.identityKey, () => <_BalanceCandidate>[])
+            .add(c);
       }
 
       // Exclude identities already claimed by an existing active account.
@@ -568,7 +571,8 @@ class FinanceSmsBalanceSuggester {
 
       if (unclaimedEntries.length > 1) {
         final hints = unclaimedEntries
-            .map((e) => e.value.first.maskedAccountHint ?? e.value.first.trailingDigits)
+            .map((e) =>
+                e.value.first.maskedAccountHint ?? e.value.first.trailingDigits)
             .whereType<String>()
             .toSet()
             .toList()
@@ -616,8 +620,8 @@ class FinanceSmsBalanceSuggester {
       );
     }
 
-    final isStale = nowUtc.toUtc().difference(latest.timestampUtc) >=
-        staleThreshold;
+    final isStale =
+        nowUtc.toUtc().difference(latest.timestampUtc) >= staleThreshold;
     final suggestedOpeningDate = CalendarDate.fromUtcInstantInEthiopia(
       latest.timestampUtc,
     );

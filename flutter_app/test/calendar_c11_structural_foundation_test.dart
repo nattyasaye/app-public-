@@ -315,9 +315,8 @@ void main() {
 
         final moreToggle = find.text('More details (Multi-day, Notes)');
         expect(moreToggle, findsOneWidget);
-        final toggleInkWell = find
-            .ancestor(of: moreToggle, matching: find.byType(InkWell))
-            .first;
+        final toggleInkWell =
+            find.ancestor(of: moreToggle, matching: find.byType(InkWell)).first;
         expect(tester.getSize(toggleInkWell).height, greaterThanOrEqualTo(48));
 
         await tester.tap(moreToggle);
@@ -389,7 +388,8 @@ void main() {
         expect(tester.getSize(todayTrigger).height, greaterThanOrEqualTo(48));
         expect(tester.getSize(todayTrigger).width, greaterThanOrEqualTo(48));
 
-        final searchTrigger = find.byKey(CalendarMonthHeaderBar.searchButtonKey);
+        final searchTrigger =
+            find.byKey(CalendarMonthHeaderBar.searchButtonKey);
         expect(tester.getSize(searchTrigger).height, greaterThanOrEqualTo(48));
         expect(tester.getSize(searchTrigger).width, greaterThanOrEqualTo(48));
 

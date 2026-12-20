@@ -677,8 +677,7 @@ class FinanceSetupWizardState extends State<FinanceSetupWizard> {
                       picked.suggestedBalanceCents,
                     );
                     _openingDate = picked.suggestedOpeningDate;
-                    _suggestionAppliedKey =
-                        '${picked.provider.dbValue}:'
+                    _suggestionAppliedKey = '${picked.provider.dbValue}:'
                         '${picked.suggestedBalanceCents}:'
                         '${picked.balanceTimestampUtc.toIso8601String()}';
                     _errorText = null;

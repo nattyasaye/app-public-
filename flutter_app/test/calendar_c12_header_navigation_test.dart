@@ -383,17 +383,20 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.byIcon(Icons.today_outlined), findsOneWidget);
         expect(
-          tester.getSize(find.byKey(CalendarMonthHeaderBar.todayButtonKey))
+          tester
+              .getSize(find.byKey(CalendarMonthHeaderBar.todayButtonKey))
               .height,
           greaterThanOrEqualTo(48),
         );
         expect(
-          tester.getSize(find.byKey(CalendarMonthHeaderBar.searchButtonKey))
+          tester
+              .getSize(find.byKey(CalendarMonthHeaderBar.searchButtonKey))
               .height,
           greaterThanOrEqualTo(48),
         );
         expect(
-          tester.getSize(find.byKey(CalendarMonthHeaderBar.optionsButtonKey))
+          tester
+              .getSize(find.byKey(CalendarMonthHeaderBar.optionsButtonKey))
               .height,
           greaterThanOrEqualTo(48),
         );

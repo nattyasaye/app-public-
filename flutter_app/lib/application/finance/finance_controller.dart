@@ -2203,8 +2203,7 @@ class FinanceController extends ChangeNotifier {
   Future<DateTime> ensureSmsSyncBaseline() async {
     final baseline =
         await _repository.ensureSmsSyncBaseline(_nowUtcProvider().toUtc());
-    if (!_isDisposed &&
-        _state.smsScanCheckpoint.syncBaselineUtc != baseline) {
+    if (!_isDisposed && _state.smsScanCheckpoint.syncBaselineUtc != baseline) {
       _state = _state.copyWith(
         smsScanCheckpoint: _state.smsScanCheckpoint.copyWith(
           syncBaselineUtc: baseline,

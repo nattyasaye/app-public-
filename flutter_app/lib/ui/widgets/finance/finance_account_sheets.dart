@@ -1231,8 +1231,7 @@ class FinanceAccountSheets {
                           suggestion.suggestedBalanceCents,
                         );
                         openingDate = suggestion.suggestedOpeningDate;
-                        suggestionAppliedKey =
-                            '${suggestion.provider.dbValue}:'
+                        suggestionAppliedKey = '${suggestion.provider.dbValue}:'
                             '${suggestion.suggestedBalanceCents}:'
                             '${suggestion.balanceTimestampUtc.toIso8601String()}';
                         error = null;
@@ -1388,7 +1387,8 @@ class FinanceSmsBalanceSuggestionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     if (result.status == SmsOpeningBalanceSuggestionStatus.unavailable) {
       final reason = result.reason;
-      if (reason == SmsBalanceSuggestionUnavailableReason.cashAccountManualOnly ||
+      if (reason ==
+              SmsBalanceSuggestionUnavailableReason.cashAccountManualOnly ||
           reason ==
               SmsBalanceSuggestionUnavailableReason.unsupportedAccountType ||
           reason == SmsBalanceSuggestionUnavailableReason.unsupportedProvider ||

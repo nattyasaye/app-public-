@@ -70,7 +70,8 @@ class _CapturingMajorityTrainer implements IFoldTrainer<Map<String, int>> {
           ),
         )
         .toList()
-      ..sort((a, b) => b.calibratedProbability.compareTo(a.calibratedProbability));
+      ..sort(
+          (a, b) => b.calibratedProbability.compareTo(a.calibratedProbability));
 
     return LearningPredictionSnapshot(
       domain: LearningDomain.finance,
@@ -183,7 +184,8 @@ EvaluationReport _makeReport({
 
 void main() {
   group('Stage 2B — Evaluation Harness & Promotion Gate', () {
-    test('strict chronological ordering sorts by occurrenceDate, createdAt, then recordId',
+    test(
+        'strict chronological ordering sorts by occurrenceDate, createdAt, then recordId',
         () {
       final records = <CanonicalTrainingRecord>[
         _syntheticRecord(
@@ -223,7 +225,8 @@ void main() {
       );
     });
 
-    test('expanding-window folds prevent future-data and same-day/group leakage',
+    test(
+        'expanding-window folds prevent future-data and same-day/group leakage',
         () {
       final records = <CanonicalTrainingRecord>[
         for (var day = 1; day <= 20; day++)
@@ -306,7 +309,8 @@ void main() {
       }
     });
 
-    test('computes Macro-F1 vs Weighted-F1 under imbalance, log-loss, Brier, and ECE accurately',
+    test(
+        'computes Macro-F1 vs Weighted-F1 under imbalance, log-loss, Brier, and ECE accurately',
         () {
       final t = DateTime.utc(2026, 11, 1, 9);
       final samples = <EvaluatedSample>[
@@ -374,8 +378,7 @@ void main() {
       expect(m.weightedF1, greaterThan(m.macroF1));
 
       // Exact log-loss: (8 * -ln(0.9) + 2 * -ln(0.2)) / 10
-      final expectedLogLoss =
-          (8 * -math.log(0.9) + 2 * -math.log(0.2)) / 10.0;
+      final expectedLogLoss = (8 * -math.log(0.9) + 2 * -math.log(0.2)) / 10.0;
       expect(m.logLoss, closeTo(expectedLogLoss, 1e-9));
 
       // Exact multi-class Brier:
@@ -391,7 +394,8 @@ void main() {
       expect(m.confusionMatrix.countFor('cat-utilities', 'cat-food'), 2);
     });
 
-    test('promotion gate rejects higher-sample candidate with worse F1 and blocks mixed origins',
+    test(
+        'promotion gate rejects higher-sample candidate with worse F1 and blocks mixed origins',
         () {
       final base = _makeReport(
         algorithm: 'b1_nb',
@@ -531,13 +535,15 @@ void main() {
           ),
         ];
 
-    test('never unions legacy mirror transactions, excludes fees, voids, corrections, opening balances, transfers, debts, and settlements',
+    test(
+        'never unions legacy mirror transactions, excludes fees, voids, corrections, opening balances, transfers, debts, and settlements',
         () {
       final accounts = baseAccounts();
       final entries = <JournalEntryModel>[];
       final postings = <PostingModel>[];
 
-      void addBuilt(Map<String, dynamic> built, {String? legacyTxId, bool isVoided = false, String? correctedFrom}) {
+      void addBuilt(Map<String, dynamic> built,
+          {String? legacyTxId, bool isVoided = false, String? correctedFrom}) {
         final e = (built['entry'] as JournalEntryModel).copyWith(
           legacySourceTxId: legacyTxId,
           isVoided: isVoided,
@@ -760,12 +766,14 @@ void main() {
 
       // Only 2 active ordinary nominal lines: e-exp-1 principal + e-corr-1.
       expect(res.trainingRecords.length, 2);
-      expect(res.trainingRecords.map((r) => r.amountCents), containsAll(<int>[30000, 20000]));
+      expect(res.trainingRecords.map((r) => r.amountCents),
+          containsAll(<int>[30000, 20000]));
       expect(res.ignoredMirrorRecordCount, 1);
       expect(res.unmatchedMirrorRecordCount, 1);
 
       // Enriched payee token from mirror row appears without creating duplicate record.
-      final expRec = res.trainingRecords.firstWhere((r) => r.amountCents == 30000);
+      final expRec =
+          res.trainingRecords.firstWhere((r) => r.amountCents == 30000);
       expect(expRec.featureVector.weights.keys, contains('w:bakery'));
 
       final reasons = res.excludedItems.map((e) => e.reason).toSet();
@@ -785,7 +793,8 @@ void main() {
       );
     });
 
-    test('handles manual split posting lines and groups SMS split child entries deterministically',
+    test(
+        'handles manual split posting lines and groups SMS split child entries deterministically',
         () {
       final accounts = baseAccounts();
       final entries = <JournalEntryModel>[];

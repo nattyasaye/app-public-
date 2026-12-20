@@ -79,7 +79,8 @@ enum LearningEpistemicState {
   final String wireValue;
   const LearningEpistemicState(this.wireValue);
 
-  bool get isConfirmedFact => this == LearningEpistemicState.confirmedHistorical;
+  bool get isConfirmedFact =>
+      this == LearningEpistemicState.confirmedHistorical;
 
   bool get isAdvisoryPrediction =>
       this == LearningEpistemicState.learnedAssociation ||
@@ -214,8 +215,7 @@ enum LearningDataOrigin {
   final String wireValue;
   const LearningDataOrigin(this.wireValue);
 
-  bool get isRealUserData =>
-      this == LearningDataOrigin.localUserHistoryReplay;
+  bool get isRealUserData => this == LearningDataOrigin.localUserHistoryReplay;
 
   static LearningDataOrigin? tryParse(String? raw) {
     if (raw == null) return null;
@@ -411,8 +411,7 @@ class LearningFeatureVector {
 
   bool get isEmpty => weights.isEmpty && metadataTags.isEmpty;
 
-  List<String> get featureKeys =>
-      List<String>.unmodifiable(weights.keys);
+  List<String> get featureKeys => List<String>.unmodifiable(weights.keys);
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'featureSchemaVersion': featureSchemaVersion,

@@ -7017,7 +7017,8 @@ class DriftFinanceRepository implements IFinanceRepository {
         await _readDeviceSmsSetting(deviceSmsLastErrorSummaryKey);
     final olderLimitedRaw =
         await _readDeviceSmsSetting(deviceSmsOlderHistoryLimitedKey);
-    final earliestRaw = await _readDeviceSmsSetting(deviceSmsEarliestScannedKey);
+    final earliestRaw =
+        await _readDeviceSmsSetting(deviceSmsEarliestScannedKey);
     final backlogRaw =
         await _readDeviceSmsSetting(deviceSmsHasBacklogRemainingKey);
 
@@ -7034,10 +7035,9 @@ class DriftFinanceRepository implements IFinanceRepository {
       syncStatus: SmsSyncStatus.fromDbValue(statusRaw),
       scanInProgress: inProgressRaw == 'true',
       consecutiveFailureCount: int.tryParse(failuresRaw ?? '') ?? 0,
-      lastErrorSummary:
-          (lastErrorRaw != null && lastErrorRaw.trim().isNotEmpty)
-              ? lastErrorRaw.trim()
-              : null,
+      lastErrorSummary: (lastErrorRaw != null && lastErrorRaw.trim().isNotEmpty)
+          ? lastErrorRaw.trim()
+          : null,
       olderHistoryLimited: olderLimitedRaw == 'true',
       earliestScannedMessageUtc: EthiopiaClock.tryParseInstantUtc(earliestRaw),
       hasBacklogRemaining: backlogRaw == 'true',

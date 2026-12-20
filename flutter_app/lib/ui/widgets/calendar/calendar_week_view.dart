@@ -469,9 +469,8 @@ class CalendarWeekView extends StatelessWidget {
                               day.shortEnglishWeekdayName.toUpperCase(),
                               style: textTheme.labelSmall?.copyWith(
                                 fontSize: 10,
-                                color: isSelected
-                                    ? fgColor
-                                    : semantic.textMuted,
+                                color:
+                                    isSelected ? fgColor : semantic.textMuted,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -487,9 +486,8 @@ class CalendarWeekView extends StatelessWidget {
                               '$secondaryDay',
                               style: textTheme.labelSmall?.copyWith(
                                 fontSize: 10,
-                                color: isSelected
-                                    ? fgColor
-                                    : semantic.textMuted,
+                                color:
+                                    isSelected ? fgColor : semantic.textMuted,
                               ),
                             ),
                             const SizedBox(height: 2),

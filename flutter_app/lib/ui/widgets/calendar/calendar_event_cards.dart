@@ -167,7 +167,8 @@ class CalendarEventCard extends StatelessWidget {
                       ),
                     ],
                   ),
-                  if (event.notes != null && event.notes!.trim().isNotEmpty) ...[
+                  if (event.notes != null &&
+                      event.notes!.trim().isNotEmpty) ...[
                     const SizedBox(height: SharedDesignTokens.spacingXs),
                     Text(
                       event.notes!,

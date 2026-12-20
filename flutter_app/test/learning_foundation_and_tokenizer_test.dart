@@ -9,7 +9,8 @@ void main() {
   group('Stage 2A — Learning models & contracts', () {
     test('epistemic states separate confirmed facts from advisory predictions',
         () {
-      expect(LearningEpistemicState.confirmedHistorical.isConfirmedFact, isTrue);
+      expect(
+          LearningEpistemicState.confirmedHistorical.isConfirmedFact, isTrue);
       expect(
         LearningEpistemicState.confirmedHistorical.isAdvisoryPrediction,
         isFalse,
@@ -41,7 +42,8 @@ void main() {
           confidenceBand: LearningConfidenceBand.high,
           epistemicState: LearningEpistemicState.confirmedHistorical,
           modelVersion: 1,
-          featureSchemaVersion: LearningPolicyConfig.currentFeatureSchemaVersion,
+          featureSchemaVersion:
+              LearningPolicyConfig.currentFeatureSchemaVersion,
         ),
         throwsArgumentError,
       );
@@ -56,13 +58,15 @@ void main() {
           confidenceBand: LearningConfidenceBand.high,
           epistemicState: LearningEpistemicState.learnedAssociation,
           modelVersion: 1,
-          featureSchemaVersion: LearningPolicyConfig.currentFeatureSchemaVersion,
+          featureSchemaVersion:
+              LearningPolicyConfig.currentFeatureSchemaVersion,
         ),
         throwsArgumentError,
       );
     });
 
-    test('feedback actions preserve exact non-negative semantics for dismissals',
+    test(
+        'feedback actions preserve exact non-negative semantics for dismissals',
         () {
       expect(LearningFeedbackAction.accepted.isPositiveEvidence, isTrue);
       expect(LearningFeedbackAction.confirmedMatch.isPositiveEvidence, isTrue);
@@ -96,13 +100,13 @@ void main() {
         isFalse,
       );
       expect(
-        LearningFeedbackAction.dismissedDuplicateOrRecorded
-            .shouldSuppressRepeatedSuggestion,
+        LearningFeedbackAction
+            .dismissedDuplicateOrRecorded.shouldSuppressRepeatedSuggestion,
         isTrue,
       );
       expect(
-        LearningFeedbackAction.dismissedNonLedger
-            .shouldSuppressRepeatedSuggestion,
+        LearningFeedbackAction
+            .dismissedNonLedger.shouldSuppressRepeatedSuggestion,
         isTrue,
       );
       expect(
@@ -266,21 +270,22 @@ void main() {
     const tokenizer = LearningTextTokenizer();
 
     test('preserves English, Amharic, and Ethiopic/Ge\'ez words cleanly', () {
-      const sample =
-          'Paid at ቡና ቤት፡ የምግብ ግብይት። Fresh chicken & coffee፣ ተከፈለ!';
+      const sample = 'Paid at ቡና ቤት፡ የምግብ ግብይት። Fresh chicken & coffee፣ ተከፈለ!';
       final tokens = tokenizer.tokenizeWords(sample);
 
-      expect(tokens, containsAll(<String>[
-        'paid',
-        'ቡና',
-        'ቤት',
-        'የምግብ',
-        'ግብይት',
-        'fresh',
-        'chicken',
-        'coffee',
-        'ተከፈለ',
-      ]));
+      expect(
+          tokens,
+          containsAll(<String>[
+            'paid',
+            'ቡና',
+            'ቤት',
+            'የምግብ',
+            'ግብይት',
+            'fresh',
+            'chicken',
+            'coffee',
+            'ተከፈለ',
+          ]));
       // Ethiopic punctuation and single-char prepositions are excluded.
       expect(tokens, isNot(contains('፡')));
       expect(tokens, isNot(contains('።')));
@@ -367,15 +372,15 @@ void main() {
       expect(vecA.weights.keys, contains('c:ምግብ'));
 
       // Shared character/Ethiopic features yield positive similarity.
-      final sharedKeys = vecA.weights.keys
-          .toSet()
-          .intersection(vecB.weights.keys.toSet());
+      final sharedKeys =
+          vecA.weights.keys.toSet().intersection(vecB.weights.keys.toSet());
       expect(sharedKeys, isNotEmpty);
       expect(sharedKeys, contains('c:super'));
       expect(sharedKeys, contains('w:የምግብ'));
     });
 
-    test('enforces deterministic maxFeatures cap and detects leaked identifiers',
+    test(
+        'enforces deterministic maxFeatures cap and detects leaked identifiers',
         () {
       final vec = tokenizer.extractFeatureVector(
         text: 'Bole cafe coffee breakfast pastry morning commute taxi fuel',

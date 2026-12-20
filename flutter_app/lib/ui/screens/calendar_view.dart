@@ -346,7 +346,8 @@ class _CalendarViewState extends State<CalendarView> {
 
   void _stepDay(int deltaDays) {
     final current = widget.calendarController.state.selectedCalendarDate;
-    widget.calendarController.setSelectedCalendarDate(current.addDays(deltaDays));
+    widget.calendarController
+        .setSelectedCalendarDate(current.addDays(deltaDays));
   }
 
   void _handleTickerSelectDate(CalendarDate date) {
@@ -569,8 +570,9 @@ class _CalendarViewState extends State<CalendarView> {
                       ),
                     )
                 : null,
-            onRetryRhythm:
-                rhythmCtrl != null ? () => unawaited(rhythmCtrl.loadAll()) : null,
+            onRetryRhythm: rhythmCtrl != null
+                ? () => unawaited(rhythmCtrl.loadAll())
+                : null,
           );
         },
       ),
