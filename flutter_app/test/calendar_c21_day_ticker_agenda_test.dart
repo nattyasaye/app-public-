@@ -72,7 +72,12 @@ class _InMemoryTasksRepository implements ITasksRepository {
       : _tasks = List<TaskEntity>.from(seed ?? const []);
 
   @override
-  Future<List<TaskEntity>> getTasks({bool includeArchived = false}) async {
+  Future<List<TaskEntity>> getTasks({
+    String? status,
+    String? priority,
+    String? projectId,
+    bool? isOverdue,
+  }) async {
     return List<TaskEntity>.from(_tasks);
   }
 
@@ -105,6 +110,104 @@ class _InMemoryTasksRepository implements ITasksRepository {
   Future<void> deleteTask(String id) async {
     _tasks.removeWhere((t) => t.id == id);
   }
+
+  @override
+  Future<void> updateTaskStatus(String id, String newStatus) async {}
+
+  @override
+  Future<void> rescheduleTask(String id, CalendarDate? newDueDate) async {}
+
+  @override
+  Future<void> postponeTaskDays(String id, int days) async {}
+
+  @override
+  Future<List<TaskEntity>> getTasksForProject(String projectId) async =>
+      const <TaskEntity>[];
+
+  @override
+  Future<List<DailyPlanningEntryEntity>> getDailyPlanningEntries({
+    CalendarDate? planDate,
+    String? taskId,
+  }) async =>
+      const <DailyPlanningEntryEntity>[];
+
+  @override
+  Future<DailyPlanningEntryEntity> upsertDailyPlanningEntry(
+    DailyPlanningEntryEntity entry,
+  ) async =>
+      entry;
+
+  @override
+  Future<void> deleteDailyPlanningEntry(String id) async {}
+
+  @override
+  Future<void> deleteDailyPlanningEntriesForTask(String taskId) async {}
+
+  @override
+  Future<List<TaskReminderEntity>> getTaskReminders() async =>
+      const <TaskReminderEntity>[];
+
+  @override
+  Future<TaskReminderEntity?> getTaskReminderForTask(String taskId) async =>
+      null;
+
+  @override
+  Future<TaskReminderEntity> upsertTaskReminder(
+    TaskReminderEntity reminder,
+  ) async =>
+      reminder;
+
+  @override
+  Future<void> deleteTaskReminderForTask(String taskId) async {}
+
+  @override
+  Future<List<ProjectEntity>> getProjects({String? status}) async =>
+      const <ProjectEntity>[];
+
+  @override
+  Future<ProjectEntity?> getProjectById(String id) async => null;
+
+  @override
+  Future<ProjectEntity> createProject(ProjectEntity project) async => project;
+
+  @override
+  Future<ProjectEntity> updateProject(ProjectEntity project) async => project;
+
+  @override
+  Future<void> deleteProject(String id) async {}
+
+  @override
+  Future<List<MilestoneEntity>> getAllMilestones() async =>
+      const <MilestoneEntity>[];
+
+  @override
+  Future<List<MilestoneEntity>> getMilestonesForProject(
+    String projectId,
+  ) async =>
+      const <MilestoneEntity>[];
+
+  @override
+  Future<MilestoneEntity> createMilestone(MilestoneEntity milestone) async =>
+      milestone;
+
+  @override
+  Future<MilestoneEntity> updateMilestone(MilestoneEntity milestone) async =>
+      milestone;
+
+  @override
+  Future<void> toggleMilestone(String milestoneId, bool isCompleted) async {}
+
+  @override
+  Future<void> deleteMilestone(String milestoneId) async {}
+
+  @override
+  Future<
+      ({
+        ProjectEntity project,
+        List<TaskEntity> tasks,
+        List<MilestoneEntity> milestones,
+        int progressPercentage,
+      })?> getProjectWithProgress(String projectId) async => null;
 }
 
 class _InMemoryDailyRhythmRepository implements IDailyRhythmRepository {

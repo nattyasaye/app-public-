@@ -63,7 +63,7 @@ class CalendarDayTicker extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: semantic.surface,
+        color: Theme.of(context).colorScheme.surface,
         border: Border(
           bottom: BorderSide(
             color: semantic.divider,

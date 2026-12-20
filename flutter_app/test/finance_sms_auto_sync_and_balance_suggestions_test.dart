@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/finance/finance_controller.dart';
 import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/interfaces/platform_service_interfaces.dart';
-import 'package:personal_management_app/core/theme/daywell_finance_theme.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
@@ -15,10 +14,11 @@ import 'package:personal_management_app/ui/widgets/finance/finance_account_sheet
 
 class _SyntheticSmsInboxService implements ISmsInboxService {
   DeviceSmsPermissionStatus permissionStatus;
-  DeviceSmsPermissionStatus receivePermissionStatus;
+  DeviceSmsPermissionStatus receivePermissionStatus =
+      DeviceSmsPermissionStatus.denied;
   List<RawDeviceSmsMessage> messages;
   Object? readError;
-  bool lockAcquired;
+  bool lockAcquired = true;
   int readCalls = 0;
   int requestPermissionCalls = 0;
   final List<DateTime?> requestedSinceUtc = <DateTime?>[];
@@ -26,10 +26,7 @@ class _SyntheticSmsInboxService implements ISmsInboxService {
 
   _SyntheticSmsInboxService({
     this.permissionStatus = DeviceSmsPermissionStatus.granted,
-    this.receivePermissionStatus = DeviceSmsPermissionStatus.denied,
     List<RawDeviceSmsMessage>? messages,
-    this.readError,
-    this.lockAcquired = true,
   }) : messages = messages ?? <RawDeviceSmsMessage>[];
 
   @override
@@ -466,9 +463,9 @@ void main() {
 
         // Two-SMS CBE -> Telebirr transfer matching still works cleanly
         final pairResult =
-            FinanceReconciliationHelper.matchPendingTransferPairs(
+            FinanceReconciliationHelper.buildMatchedPendingTransferPairs(
           drafts: controller.state.smsDrafts,
-          accounts: const <AccountModel>[
+          accounts: <AccountModel>[
             AccountModel(
               id: 'acc-cbe',
               name: 'CBE 1111',

@@ -17,6 +17,7 @@ Future<void> toggleCalendarTaskWithUndo({
 }) async {
   final wasCompleted = task.isCompleted;
   final previousSnapshot = task;
+  final messenger = ScaffoldMessenger.of(context);
   final res = await tasksController.toggleTaskWithRecurrence(task.id);
 
   if (res.updatedTask != null &&
@@ -47,8 +48,8 @@ Future<void> toggleCalendarTaskWithUndo({
               ? 'Completed "${task.title}" · Series ended'
               : 'Completed "${task.title}"';
 
-  ScaffoldMessenger.of(context).clearSnackBars();
-  ScaffoldMessenger.of(context).showSnackBar(
+  messenger.clearSnackBars();
+  messenger.showSnackBar(
     SnackBar(
       content: Text(message),
       action: SnackBarAction(

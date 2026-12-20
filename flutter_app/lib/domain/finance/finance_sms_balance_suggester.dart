@@ -1,4 +1,5 @@
 import '../../core/date/shared_date.dart';
+import 'double_entry_engine.dart';
 import 'finance_sms_inbox_scanner.dart';
 import 'finance_sms_models.dart';
 import 'finance_sms_parsers.dart';
@@ -81,7 +82,7 @@ class SmsOpeningBalanceSuggestionResult {
 
   const SmsOpeningBalanceSuggestionResult.unavailable({
     required SmsBalanceSuggestionUnavailableReason this.reason,
-    String? this.explanation,
+    this.explanation,
   })  : status = SmsOpeningBalanceSuggestionStatus.unavailable,
         suggestion = null,
         detectedAccountHints = const <String>[];

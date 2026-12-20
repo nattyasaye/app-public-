@@ -372,7 +372,7 @@ void main() {
 
       // cat-food: TP=8, FP=2, FN=0 -> prec=0.8, rec=1.0, f1=16/18=0.888888...
       // cat-utilities: TP=0, FP=0, FN=2 -> f1=0.0
-      final foodF1 = (2 * 0.8 * 1.0) / (0.8 + 1.0);
+      const foodF1 = (2 * 0.8 * 1.0) / (0.8 + 1.0);
       expect(m.macroF1, closeTo(foodF1 / 2.0, 1e-9));
       expect(m.weightedF1, closeTo((8 * foodF1) / 10.0, 1e-9));
       expect(m.weightedF1, greaterThan(m.macroF1));
@@ -383,11 +383,11 @@ void main() {
 
       // Exact multi-class Brier:
       // maj: (0.9-1)^2 + (0.1-0)^2 = 0.02; min: (0.8-0)^2 + (0.2-1)^2 = 1.28
-      final expectedBrier = (8 * 0.02 + 2 * 1.28) / 10.0;
+      const expectedBrier = (8 * 0.02 + 2 * 1.28) / 10.0;
       expect(m.brierScore, closeTo(expectedBrier, 1e-9));
 
       // Reliability bins: bin 9 has 8 correct at 0.9 (gap 0.1); bin 8 has 0/2 at 0.8 (gap 0.8)
-      final expectedEce = (8 * 0.1 + 2 * 0.8) / 10.0;
+      const expectedEce = (8 * 0.1 + 2 * 0.8) / 10.0;
       expect(m.expectedCalibrationError, closeTo(expectedEce, 1e-9));
       expect(m.reliabilityBins[9].count, 8);
       expect(m.reliabilityBins[8].count, 2);

@@ -370,8 +370,8 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
       final topY = box.localToGlobal(Offset.zero).dy;
       if (topY <= anchorY) {
         lastAboveAnchor = section.date;
-      } else if (firstVisible == null) {
-        firstVisible = section.date;
+      } else {
+        firstVisible ??= section.date;
       }
     }
 
