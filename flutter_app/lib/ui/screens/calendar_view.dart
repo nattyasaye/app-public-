@@ -13,6 +13,7 @@ import '../../domain/calendar/calendar_models.dart';
 import '../../domain/calendar/calendar_view_helpers.dart';
 import '../../domain/tasks/task_models.dart';
 import '../shell/daywell_shell_routes.dart';
+import '../widgets/calendar/calendar_agenda_range_helper.dart';
 import '../widgets/calendar/calendar_event_form_sheet.dart';
 import '../widgets/calendar/calendar_month_year_jump_dialog.dart';
 import '../widgets/calendar/calendar_options_sheet.dart';
@@ -65,6 +66,9 @@ class _CalendarViewState extends State<CalendarView> {
   late String _lastSyncedViewMode;
   late int _lastExternalFocusNonce;
   CalendarDate _agendaAnchorDate = CalendarDate.today();
+  late CalendarDate _tickerWindowStartDate;
+  int _agendaScrollNonce = 0;
+  bool _isUpdatingDateFromAgendaScroll = false;
   String _categoryFilter = 'all';
   String _searchQuery = '';
   bool _isSearchExpanded = false;
@@ -91,6 +95,9 @@ class _CalendarViewState extends State<CalendarView> {
     _displayedMonth = CalendarViewHelpers.normalizeMonthAnchor(
       _lastSyncedSelectedDate,
       _lastPrimarySystem,
+    );
+    _tickerWindowStartDate = CalendarAgendaRangeHelper.resolveTickerWindowStart(
+      selectedDate: _lastSyncedSelectedDate,
     );
     _navHistory.add(
       (viewMode: _lastSyncedViewMode, selectedDate: _lastSyncedSelectedDate),
@@ -232,7 +239,15 @@ class _CalendarViewState extends State<CalendarView> {
     _lastSyncedSelectedDate = selected;
     _lastPrimarySystem = system;
     _lastSyncedViewMode = targetMode;
-    _recordNavState(viewMode: targetMode, selectedDate: selected);
+    if (!_isUpdatingDateFromAgendaScroll) {
+      _recordNavState(viewMode: targetMode, selectedDate: selected);
+    }
+
+    final nextTickerStart = CalendarAgendaRangeHelper.resolveTickerWindowStart(
+      selectedDate: selected,
+      currentStart: controllerSwapped ? null : _tickerWindowStartDate,
+    );
+    final tickerWindowChanged = nextTickerStart != _tickerWindowStartDate;
 
     final selectedCoords = CalendarViewHelpers.getMonthCoordinatesForSystem(
       selected,
@@ -246,12 +261,15 @@ class _CalendarViewState extends State<CalendarView> {
         systemChanged ||
         selectedCoords.year != displayedCoords.year ||
         selectedCoords.month != displayedCoords.month;
-    if (needsMonthUpdate && mounted) {
+    if ((needsMonthUpdate || tickerWindowChanged) && mounted) {
       setState(() {
-        _displayedMonth = CalendarViewHelpers.normalizeMonthAnchor(
-          selected,
-          system,
-        );
+        if (needsMonthUpdate) {
+          _displayedMonth = CalendarViewHelpers.normalizeMonthAnchor(
+            selected,
+            system,
+          );
+        }
+        _tickerWindowStartDate = nextTickerStart;
       });
     }
     if (shouldExitAgendaForFocus) {
@@ -331,12 +349,51 @@ class _CalendarViewState extends State<CalendarView> {
     widget.calendarController.setSelectedCalendarDate(current.addDays(deltaDays));
   }
 
+  void _handleTickerSelectDate(CalendarDate date) {
+    setState(() {
+      _agendaScrollNonce += 1;
+      _tickerWindowStartDate =
+          CalendarAgendaRangeHelper.resolveTickerWindowStart(
+        selectedDate: date,
+        currentStart: _tickerWindowStartDate,
+      );
+    });
+    widget.calendarController.setSelectedCalendarDate(date);
+  }
+
+  void _handleStepTickerWindow(int deltaDays) {
+    final nextStart = _tickerWindowStartDate.addDays(deltaDays);
+    final nextSelected =
+        widget.calendarController.state.selectedCalendarDate.addDays(deltaDays);
+    setState(() {
+      _tickerWindowStartDate = nextStart;
+      _agendaScrollNonce += 1;
+    });
+    widget.calendarController.setSelectedCalendarDate(nextSelected);
+  }
+
+  void _handleAgendaVisibleDateChanged(CalendarDate date) {
+    if (widget.calendarController.state.selectedCalendarDate == date) return;
+    _isUpdatingDateFromAgendaScroll = true;
+    try {
+      widget.calendarController.setSelectedCalendarDate(date);
+    } finally {
+      _isUpdatingDateFromAgendaScroll = false;
+    }
+  }
+
   void _jumpToToday() {
     final today = CalendarDate.today();
     final system = widget.calendarController.state.primaryCalendarSystem;
     setState(() {
       _displayedMonth = CalendarViewHelpers.normalizeMonthAnchor(today, system);
       _agendaAnchorDate = today;
+      _tickerWindowStartDate =
+          CalendarAgendaRangeHelper.resolveTickerWindowStart(
+        selectedDate: today,
+        currentStart: _tickerWindowStartDate,
+      );
+      _agendaScrollNonce += 1;
     });
     widget.calendarController.setSelectedCalendarDate(today);
   }
@@ -356,6 +413,12 @@ class _CalendarViewState extends State<CalendarView> {
             resolved,
             system,
           );
+          _tickerWindowStartDate =
+              CalendarAgendaRangeHelper.resolveTickerWindowStart(
+            selectedDate: resolved,
+            currentStart: _tickerWindowStartDate,
+          );
+          _agendaScrollNonce += 1;
         });
         widget.calendarController.setSelectedCalendarDate(resolved);
       },
@@ -456,6 +519,8 @@ class _CalendarViewState extends State<CalendarView> {
             viewMode: _currentViewMode,
             displayedMonth: _displayedMonth,
             agendaAnchorDate: _agendaAnchorDate,
+            tickerWindowStartDate: _tickerWindowStartDate,
+            agendaScrollToDateNonce: _agendaScrollNonce,
             categoryFilter: _categoryFilter,
             isSearchExpanded: _isSearchExpanded,
             searchController: _searchController,
@@ -478,6 +543,9 @@ class _CalendarViewState extends State<CalendarView> {
                 widget.calendarController.clearReminderNotice,
             onSelectViewMode: _setViewMode,
             onSelectDate: widget.calendarController.setSelectedCalendarDate,
+            onTickerSelectDate: _handleTickerSelectDate,
+            onStepTickerWindow: _handleStepTickerWindow,
+            onAgendaVisibleDateChanged: _handleAgendaVisibleDateChanged,
             onStepWeek: _stepWeek,
             onStepDay: _stepDay,
             onSearchChanged: (val) => setState(() => _searchQuery = val),

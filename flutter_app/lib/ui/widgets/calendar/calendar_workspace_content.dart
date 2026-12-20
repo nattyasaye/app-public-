@@ -13,8 +13,10 @@ import '../../../domain/notes/note_models.dart';
 import '../../../domain/tasks/task_calendar_engine.dart';
 import '../../../domain/tasks/task_models.dart';
 import '../shared_ui_widgets.dart';
+import 'calendar_agenda_range_helper.dart';
 import 'calendar_agenda_view.dart';
 import 'calendar_day_schedule_section.dart';
+import 'calendar_day_ticker.dart';
 import 'calendar_header_controls.dart';
 import 'calendar_month_grid.dart';
 import 'calendar_week_view.dart';
@@ -27,6 +29,8 @@ class CalendarWorkspaceContent extends StatelessWidget {
   final String viewMode;
   final CalendarDate displayedMonth;
   final CalendarDate agendaAnchorDate;
+  final CalendarDate? tickerWindowStartDate;
+  final int agendaScrollToDateNonce;
   final String categoryFilter;
   final bool isSearchExpanded;
   final TextEditingController searchController;
@@ -45,6 +49,9 @@ class CalendarWorkspaceContent extends StatelessWidget {
   final VoidCallback onClearReminderNotice;
   final ValueChanged<String> onSelectViewMode;
   final ValueChanged<CalendarDate> onSelectDate;
+  final ValueChanged<CalendarDate>? onTickerSelectDate;
+  final ValueChanged<int>? onStepTickerWindow;
+  final ValueChanged<CalendarDate>? onAgendaVisibleDateChanged;
   final ValueChanged<int> onStepWeek;
   final ValueChanged<int> onStepDay;
   final ValueChanged<String> onSearchChanged;
@@ -64,6 +71,8 @@ class CalendarWorkspaceContent extends StatelessWidget {
     required this.viewMode,
     required this.displayedMonth,
     required this.agendaAnchorDate,
+    this.tickerWindowStartDate,
+    this.agendaScrollToDateNonce = 0,
     required this.categoryFilter,
     this.isSearchExpanded = false,
     required this.searchController,
@@ -82,6 +91,9 @@ class CalendarWorkspaceContent extends StatelessWidget {
     required this.onClearReminderNotice,
     required this.onSelectViewMode,
     required this.onSelectDate,
+    this.onTickerSelectDate,
+    this.onStepTickerWindow,
+    this.onAgendaVisibleDateChanged,
     required this.onStepWeek,
     required this.onStepDay,
     required this.onSearchChanged,
@@ -151,6 +163,18 @@ class CalendarWorkspaceContent extends StatelessWidget {
             : null;
     final reminderNotice = calendarState.reminderNoticeMessage;
 
+    final effectiveTickerStart = tickerWindowStartDate ??
+        CalendarAgendaRangeHelper.resolveTickerWindowStart(
+          selectedDate: selectedDate,
+        );
+    final tickerRange = DateRange(
+      start: effectiveTickerStart,
+      end: effectiveTickerStart.addDays(
+        CalendarAgendaRangeHelper.dayTickerVisibleDays - 1,
+      ),
+    );
+    final isAgendaSurface = hasActiveSearchQuery || viewMode == 'agenda';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -203,42 +227,85 @@ class CalendarWorkspaceContent extends StatelessWidget {
           thickness: metrics.hairlineThickness(context),
           color: semantic.divider,
         ),
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-            children: [
-              if (reminderNotice != null &&
-                  reminderNotice.trim().isNotEmpty) ...[
-                DaywellStatusBanner(
-                  tone: DaywellStatusTone.warning,
-                  title: 'Notifications disabled',
-                  message: reminderNotice,
-                  actionLabel: 'Allow',
-                  onActionPressed: onRequestNotificationPermission,
-                  onDismiss: onClearReminderNotice,
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingSm),
-              ],
-              if (hasActiveSearchQuery || viewMode == 'agenda')
-                CalendarAgendaView(
-                  searchController: searchController,
-                  searchQuery: searchQuery,
-                  agendaAnchorDate: agendaAnchorDate,
-                  selectedDate: selectedDate,
-                  today: today,
-                  events: calendarState.events,
-                  allTasks: allTasks,
-                  notes: notes,
-                  effectiveCategoryFilter: effectiveCategoryFilter,
-                  onSearchChanged: onSearchChanged,
-                  onAgendaAnchorChanged: onAgendaAnchorChanged,
-                  onEditEvent: onEditEvent,
-                  onAddEvent: () => onAddEvent(),
-                  onOpenTask: onOpenTask,
-                  onToggleTask: onToggleTask,
-                  showSearchField: false,
-                )
-              else if (viewMode == 'month') ...[
+        if (isAgendaSurface) ...[
+          if (!hasActiveSearchQuery)
+            CalendarDayTicker(
+              windowStartDate: effectiveTickerStart,
+              selectedDate: selectedDate,
+              today: today,
+              primarySystem: primarySystem,
+              events: calendarState.events,
+              projectedTasks: TaskCalendarEngine.projectTasksForDateRange(
+                allTasks,
+                tickerRange,
+              ),
+              effectiveCategoryFilter: effectiveCategoryFilter,
+              rhythmSummary: rhythmSummary,
+              onSelectDate: onTickerSelectDate ?? onSelectDate,
+              onStepWindow: onStepTickerWindow ??
+                  (delta) => onSelectDate(selectedDate.addDays(delta)),
+            ),
+          if (reminderNotice != null && reminderNotice.trim().isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                SharedDesignTokens.spacingMd,
+                SharedDesignTokens.spacingSm,
+                SharedDesignTokens.spacingMd,
+                0,
+              ),
+              child: DaywellStatusBanner(
+                tone: DaywellStatusTone.warning,
+                title: 'Notifications disabled',
+                message: reminderNotice,
+                actionLabel: 'Allow',
+                onActionPressed: onRequestNotificationPermission,
+                onDismiss: onClearReminderNotice,
+              ),
+            ),
+          Expanded(
+            child: CalendarAgendaView(
+              searchController: searchController,
+              searchQuery: searchQuery,
+              agendaAnchorDate: agendaAnchorDate,
+              selectedDate: selectedDate,
+              today: today,
+              primarySystem: primarySystem,
+              events: calendarState.events,
+              allTasks: allTasks,
+              notes: notes,
+              rhythmSummary: rhythmSummary,
+              effectiveCategoryFilter: effectiveCategoryFilter,
+              scrollToDateNonce: agendaScrollToDateNonce,
+              onSearchChanged: onSearchChanged,
+              onAgendaAnchorChanged: onAgendaAnchorChanged,
+              onVisibleDateChanged: onAgendaVisibleDateChanged,
+              onSelectDate: onTickerSelectDate ?? onSelectDate,
+              onEditEvent: onEditEvent,
+              onAddEvent: () => onAddEvent(),
+              onAddEventOnDate: (date) => onAddEvent(initialDate: date),
+              onOpenTask: onOpenTask,
+              onToggleTask: onToggleTask,
+              showSearchField: false,
+            ),
+          ),
+        ] else
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
+              children: [
+                if (reminderNotice != null &&
+                    reminderNotice.trim().isNotEmpty) ...[
+                  DaywellStatusBanner(
+                    tone: DaywellStatusTone.warning,
+                    title: 'Notifications disabled',
+                    message: reminderNotice,
+                    actionLabel: 'Allow',
+                    onActionPressed: onRequestNotificationPermission,
+                    onDismiss: onClearReminderNotice,
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingSm),
+                ],
+                if (viewMode == 'month') ...[
                 CalendarMonthGridCard(
                   monthGrid: monthGrid,
                   primarySystem: primarySystem,

@@ -298,17 +298,17 @@ void main() {
         expect(find.text('Field Workshop'), findsOneWidget);
         expect(find.text('Day 1 of 3'), findsOneWidget);
 
-        // Switch to Agenda view
+        // Switch to Agenda view (C2.1 continuous scrolling agenda with -30d..+60d initial range)
         await tester.tap(find.text('Agenda'));
         await tester.pumpAndSettle();
 
         expect(find.text('Field Workshop'), findsOneWidget);
-        expect(find.text('3-day span'), findsOneWidget);
+        expect(find.text('Day 1 of 3'), findsOneWidget);
         expect(find.text('Old Archived Meeting'), findsNothing);
-        expect(find.text('1 earlier'), findsOneWidget);
+        expect(find.text('Load earlier (1 earlier)'), findsOneWidget);
 
-        // Jump to earlier window to verify historical event remains reachable
-        await tester.tap(find.text('1 earlier'));
+        // Expand earlier range to verify historical event remains reachable
+        await tester.tap(find.text('Load earlier (1 earlier)'));
         await tester.pumpAndSettle();
         expect(find.text('Old Archived Meeting'), findsOneWidget);
 
