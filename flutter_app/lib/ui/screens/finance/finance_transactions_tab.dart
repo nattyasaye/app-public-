@@ -1037,7 +1037,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
       button: true,
       label: action.tooltip ?? action.label,
       child: Material(
-        color: Colors.transparent,
+        type: MaterialType.transparency,
         child: InkWell(
           key: FinanceTransactionsTab.quickActionKey(action.id),
           borderRadius: BorderRadius.circular(metrics.cardRadius),

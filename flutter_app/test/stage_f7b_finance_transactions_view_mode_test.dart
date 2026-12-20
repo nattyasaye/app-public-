@@ -190,11 +190,25 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.textContaining('Active ETB Coffee'), findsOneWidget);
-        expect(find.textContaining('Voided ETB Lunch'), findsOneWidget);
         final txListScrollable = find.byWidgetPredicate(
           (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
         );
+        final activeCoffeeFinder = find.textContaining('Active ETB Coffee');
+        final voidedLunchFinder = find.textContaining('Voided ETB Lunch');
+        await tester.scrollUntilVisible(
+          voidedLunchFinder,
+          200,
+          scrollable: txListScrollable,
+        );
+        await tester.pumpAndSettle();
+        expect(voidedLunchFinder, findsOneWidget);
+        await tester.scrollUntilVisible(
+          activeCoffeeFinder,
+          200,
+          scrollable: txListScrollable,
+        );
+        await tester.pumpAndSettle();
+        expect(activeCoffeeFinder, findsOneWidget);
         final legacyTwoFinder = find.textContaining(
           'Legacy Non-ETB Entries (2) · Read-Only',
         );
@@ -436,7 +450,17 @@ void main() {
           find.byKey(FinanceTransactionsTab.showVoidedSwitchKey),
         );
         expect(switchTile.value, isTrue);
-        expect(find.textContaining('Voided ETB Lunch'), findsOneWidget);
+        final txListScrollable = find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        );
+        final voidedLunchFinder = find.textContaining('Voided ETB Lunch');
+        await tester.scrollUntilVisible(
+          voidedLunchFinder,
+          200,
+          scrollable: txListScrollable,
+        );
+        await tester.pumpAndSettle();
+        expect(voidedLunchFinder, findsOneWidget);
       },
     );
 

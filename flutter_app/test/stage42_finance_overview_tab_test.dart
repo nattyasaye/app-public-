@@ -358,23 +358,38 @@ void main() {
         await _settle(tester);
         expect(openedTransactions, 1);
 
+        final listScrollable = find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        );
+
         // Tapping the alert strip still navigates to Accounts.
-        await tester.ensureVisible(find.text('Check Accounts'));
+        await tester.scrollUntilVisible(
+          find.text('Check Accounts'),
+          -200,
+          scrollable: listScrollable,
+        );
         await _settle(tester);
         await tester.tap(find.text('Check Accounts'));
         await _settle(tester);
         expect(openedAccounts, 1);
 
         // Collapsible Legacy Archive expands and invokes callback.
-        await tester.ensureVisible(
+        await tester.scrollUntilVisible(
           find.text('Legacy Non-ETB Archive (Read-Only)'),
+          200,
+          scrollable: listScrollable,
         );
         await _settle(tester);
         await tester.tap(find.text('Legacy Non-ETB Archive (Read-Only)'));
         await _settle(tester);
         expect(find.text('Legacy USD Account (USD)'), findsOneWidget);
 
-        await tester.ensureVisible(find.text('Open Legacy Archive'));
+        await tester.scrollUntilVisible(
+          find.text('Open Legacy Archive'),
+          200,
+          scrollable: listScrollable,
+        );
         await _settle(tester);
         await tester.tap(find.text('Open Legacy Archive'));
         await _settle(tester);

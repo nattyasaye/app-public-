@@ -134,6 +134,11 @@ void main() {
           find.text('Suggested from SMS · Not in balances until approved.'),
           findsOneWidget,
         );
+        await tester.scrollUntilVisible(
+          find.text('On approval'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('On approval'), findsOneWidget);
         expect(
           find.textContaining('Records expense from'),
@@ -214,6 +219,11 @@ void main() {
 
         expect(tester.takeException(), isNull);
         expect(find.text('Split (2)'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Split Portions (2)'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('Split Portions (2)'), findsOneWidget);
         expect(find.textContaining('Creates receivable'), findsOneWidget);
         expect(

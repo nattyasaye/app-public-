@@ -182,7 +182,7 @@ Future<
         rawMessages: const <String>[
           'Your account 1****5678 was debited with ETB 120.00 for Coffee. '
               'Available Balance: ETB 29,880.00. '
-              'https://cs.bankofabyssinia.com/slip/?trx=FT26330REFIN1',
+              'https://apps.cbe.com.et:100/?id=FT26330REFIN1',
         ],
         receivedAtUtc: DateTime.utc(2026, 12, 19, 10, 0),
       );
@@ -347,8 +347,22 @@ void main() {
         await _settle(tester);
         expect(find.text('This Month'), findsOneWidget);
         expect(find.text('Spending Breakdown'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.byKey(FinanceOverviewTab.trendChartCardKey),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await _settle(tester);
         expect(
-            find.byKey(FinanceOverviewTab.trendChartCardKey), findsOneWidget);
+          find.byKey(FinanceOverviewTab.trendChartCardKey),
+          findsOneWidget,
+        );
+        await tester.scrollUntilVisible(
+          find.byKey(FinanceOverviewTab.recentActivitySectionKey),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await _settle(tester);
         expect(
           find.byKey(FinanceOverviewTab.recentActivitySectionKey),
           findsOneWidget,
@@ -491,7 +505,7 @@ void main() {
         expect(find.byType(DailyFinanceCloseCard), findsOneWidget);
 
         // Confirm today's review -> hides card immediately & shows Undo.
-        await tester.tap(find.text('No transactions today'));
+        await tester.tap(find.text('Confirm'));
         await _settle(tester);
         expect(find.byType(DailyFinanceCloseCard), findsNothing);
         expect(find.text('Undo'), findsOneWidget);
@@ -502,7 +516,7 @@ void main() {
         expect(find.byType(DailyFinanceCloseCard), findsOneWidget);
 
         // Confirm again and verify persistence across reload.
-        await tester.tap(find.text('No transactions today'));
+        await tester.tap(find.text('Confirm'));
         await _settle(tester);
         expect(find.byType(DailyFinanceCloseCard), findsNothing);
         await tester.runAsync(
@@ -538,7 +552,7 @@ void main() {
 
         // Re-confirm the refreshed review -> hidden again.
         fakeNow = DateTime.utc(2026, 12, 19, 17, 20);
-        await tester.tap(find.text('No transactions today'));
+        await tester.tap(find.text('Reconfirm'));
         await _settle(tester);
         expect(find.byType(DailyFinanceCloseCard), findsNothing);
 
@@ -594,7 +608,14 @@ void main() {
         await tester.tap(find.byKey(FinanceView.phoneMoreButtonKey));
         await _settle(tester);
         final resetRow = find.byKey(FinancePhoneMoreScreen.resetDailyReviewKey);
-        await tester.ensureVisible(resetRow);
+        await tester.scrollUntilVisible(
+          resetRow,
+          200,
+          scrollable: find.descendant(
+            of: find.byType(FinancePhoneMoreScreen),
+            matching: find.byType(Scrollable),
+          ),
+        );
         await _settle(tester);
         await tester.tap(resetRow);
         await _settle(tester);
