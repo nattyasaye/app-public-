@@ -103,7 +103,13 @@ void main() {
 
         expect(ctrl.state.primaryCalendarSystem, CalendarSystem.ethiopian);
         expect(find.text('Pagume 2018 E.C.'), findsOneWidget);
-        expect(find.textContaining('E.C. ·'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(CalendarMonthHeaderBar),
+            matching: find.textContaining('E.C. ·'),
+          ),
+          findsOneWidget,
+        );
 
         // Tap Month/Year title to open Ethiopian Month & Year jump dialog
         await tester.tap(find.byKey(CalendarMonthHeaderBar.monthJumpButtonKey));

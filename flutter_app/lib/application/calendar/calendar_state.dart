@@ -2,12 +2,26 @@ import '../../core/date/shared_date.dart';
 import '../../domain/calendar/calendar_models.dart';
 import '../../domain/calendar/calendar_reminder_engine.dart';
 
+/// Display density modes for the Calendar Month view (Stage C2.2).
+enum CalendarMonthDensityMode {
+  compact,
+  stacked,
+  list;
+
+  String get label => switch (this) {
+        CalendarMonthDensityMode.compact => 'Compact',
+        CalendarMonthDensityMode.stacked => 'Stacked',
+        CalendarMonthDensityMode.list => 'List',
+      };
+}
+
 /// Immutable state container for the Daywell Calendar module.
 class CalendarModuleState {
   final List<CalendarEventEntity> events;
   final CalendarDate selectedCalendarDate;
   final CalendarSystem primaryCalendarSystem;
   final String viewMode; // 'month', 'week', 'day', 'agenda'
+  final CalendarMonthDensityMode monthDensityMode;
   final int externalFocusNonce;
   final bool isLoading;
   final String? errorMessage;
@@ -20,6 +34,7 @@ class CalendarModuleState {
     DateTime? selectedDate,
     this.primaryCalendarSystem = CalendarSystem.gregorian,
     this.viewMode = 'month',
+    this.monthDensityMode = CalendarMonthDensityMode.compact,
     this.externalFocusNonce = 0,
     this.isLoading = false,
     this.errorMessage,
@@ -42,6 +57,7 @@ class CalendarModuleState {
     DateTime? selectedDate,
     CalendarSystem? primaryCalendarSystem,
     String? viewMode,
+    CalendarMonthDensityMode? monthDensityMode,
     int? externalFocusNonce,
     bool? isLoading,
     String? errorMessage,
@@ -62,6 +78,7 @@ class CalendarModuleState {
       primaryCalendarSystem:
           primaryCalendarSystem ?? this.primaryCalendarSystem,
       viewMode: viewMode ?? this.viewMode,
+      monthDensityMode: monthDensityMode ?? this.monthDensityMode,
       externalFocusNonce: externalFocusNonce ?? this.externalFocusNonce,
       isLoading: isLoading ?? this.isLoading,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),

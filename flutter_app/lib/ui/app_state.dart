@@ -1247,9 +1247,8 @@ class AppStateManager extends ChangeNotifier {
 
       await db.ensureInitialized();
       final repo = DriftFinanceRepository(db);
-      await repo.ensureSmsSyncBaseline(nowUtc);
-      final checkpoint = await repo.getSmsScanCheckpointState();
-      if (!checkpoint.dailyScanEnabled) {
+      final checkpointBefore = await repo.getSmsScanCheckpointState();
+      if (!checkpointBefore.dailyScanEnabled) {
         try {
           await service.cancelDailyScan();
         } catch (_) {}
@@ -1257,15 +1256,24 @@ class AppStateManager extends ChangeNotifier {
         return true;
       }
 
+      if (checkpointBefore.syncBaselineUtc == null) {
+        await repo.ensureSmsSyncBaseline(nowUtc);
+      }
+      final checkpoint = checkpointBefore.syncBaselineUtc != null
+          ? checkpointBefore
+          : await repo.getSmsScanCheckpointState();
+
       await repo.recordSmsScanAttempt(nowUtc);
       await repo.updateSmsSyncMetadata(
         syncStatus: SmsSyncStatus.syncing,
         scanInProgress: true,
         permissionPreviouslyGranted: true,
       );
+      // Match FinanceController: preserve legacy 7-day lookback when no
+      // baseline was persisted prior to this scan.
       final windowStart = FinanceSmsInboxScanner.computeInboxReadWindowStartUtc(
-        checkpointUtc: checkpoint.lastProcessedReceivedAtUtc,
-        syncBaselineUtc: checkpoint.syncBaselineUtc,
+        checkpointUtc: checkpointBefore.lastProcessedReceivedAtUtc,
+        syncBaselineUtc: checkpointBefore.syncBaselineUtc,
         nowUtc: nowUtc,
       );
       var pageStart = windowStart;
@@ -1324,8 +1332,8 @@ class AppStateManager extends ChangeNotifier {
         }
         final olderHistoryLimited = checkpoint.olderHistoryLimited ||
             FinanceSmsInboxScanner.detectOlderHistoryPossiblyMissing(
-              syncBaselineUtc: checkpoint.syncBaselineUtc,
-              priorCheckpointUtc: checkpoint.lastProcessedReceivedAtUtc,
+              syncBaselineUtc: checkpointBefore.syncBaselineUtc,
+              priorCheckpointUtc: checkpointBefore.lastProcessedReceivedAtUtc,
               earliestReturnedMessageUtc: earliestSeenUtc,
               nowUtc: nowUtc,
             );

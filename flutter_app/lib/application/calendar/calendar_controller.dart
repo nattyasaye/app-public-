@@ -75,6 +75,12 @@ class CalendarController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setMonthDensityMode(CalendarMonthDensityMode mode) {
+    if (_state.monthDensityMode == mode) return;
+    _state = _state.copyWith(monthDensityMode: mode);
+    notifyListeners();
+  }
+
   void setPrimaryCalendarSystem(CalendarSystem system) {
     if (_state.primaryCalendarSystem == system) return;
     _state = _state.copyWith(primaryCalendarSystem: system);

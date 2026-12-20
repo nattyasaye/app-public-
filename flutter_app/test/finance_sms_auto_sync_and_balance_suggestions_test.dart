@@ -366,8 +366,8 @@ void main() {
     test(
       '10-12. Read failures never advance checkpoint; repeated failures alert; interrupted sync recovers cleanly',
       () async {
-        await controller.ensureSmsSyncBaseline();
-        final priorCheckpoint = DateTime.utc(2026, 12, 10, 7, 0, 0);
+        final baseline = await controller.ensureSmsSyncBaseline();
+        final priorCheckpoint = baseline.add(const Duration(minutes: 5));
         smsService.messages.add(
           RawDeviceSmsMessage(
             deviceMessageId: 'p1',
@@ -428,7 +428,7 @@ void main() {
               deviceMessageId: 'cbe-xfer',
               senderAddress: 'CBE',
               body:
-                  'You have successfully transferred ETB 1,000.00 from account 1****1111 to Telebirr (251900000001). Service charge ETB 5.00. VAT ETB 0.75. Total debited ETB 1,005.75. Your current balance is ETB 4,000.00. https://apps.cbe.com.et:100/?id=FTXFER01',
+                  'You have successfully transferred ETB 1,000.00 from account 1****1111 to account 251900000001 (Telebirr). Service charge ETB 5.00. VAT ETB 0.75. Total debited ETB 1,005.75. Your current balance is ETB 4,000.00. https://apps.cbe.com.et:100/?id=FTXFER01',
               receivedAtUtc: ts,
             );
           }
@@ -462,6 +462,10 @@ void main() {
         expect(res.hasMoreBacklog, isFalse);
 
         // Two-SMS CBE -> Telebirr transfer matching still works cleanly
+        final cbeDraft = controller.state.smsDrafts
+            .firstWhere((d) => d.provider == SmsProvider.cbe);
+        final tbDraft = controller.state.smsDrafts
+            .firstWhere((d) => d.provider == SmsProvider.telebirr);
         final pairResult =
             FinanceReconciliationHelper.buildMatchedPendingTransferPairs(
           drafts: controller.state.smsDrafts,
@@ -481,6 +485,18 @@ void main() {
               currencyCode: 'ETB',
             ),
           ],
+          editOverrides: <String, SmsDraftEditOverride>{
+            cbeDraft.id: (
+              finalType: SmsSuggestedTransactionType.transfer,
+              accountId: 'acc-cbe',
+              destinationAccountId: 'acc-tb',
+            ),
+            tbDraft.id: (
+              finalType: SmsSuggestedTransactionType.transfer,
+              accountId: 'acc-tb',
+              destinationAccountId: null,
+            ),
+          },
         );
         expect(pairResult.pairs.length, 1);
 

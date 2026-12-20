@@ -2267,7 +2267,6 @@ class FinanceController extends ChangeNotifier {
 
   Future<void> refreshSmsInboxStatus() async {
     try {
-      await _repository.ensureSmsSyncBaseline(_nowUtcProvider().toUtc());
       final checkpoint = await _repository.getSmsScanCheckpointState();
       final permission = _smsInboxService != null
           ? await _smsInboxService.getPermissionStatus()

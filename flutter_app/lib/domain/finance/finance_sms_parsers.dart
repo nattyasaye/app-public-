@@ -427,31 +427,22 @@ class FinanceSmsParsers {
   /// return `null` here so an explicit inbox sender or user alias isn't overridden.
   static SmsProvider? detectStrongProviderCue(String rawSmsText) {
     final lower = rawSmsText.toLowerCase();
-    // 1. Explicit Telebirr & BoA brand names, receipt domains, and exclusive
-    // Telebirr transaction-number cue take precedence over counterparty mentions
-    // such as "from Commercial Bank of Ethiopia" inside a Telebirr credit SMS.
-    if (lower.contains('telebirr') ||
+    // 1. Exclusive receipt domains and provider-only syntax cues take
+    // precedence over counterparty brand mentions (e.g. CBE transferring "to
+    // Telebirr" or Telebirr receiving "from Commercial Bank of Ethiopia").
+    if (lower.contains('transactioninfo.ethiotelecom.et') ||
         lower.contains('e-money account') ||
-        lower.contains('transactioninfo.ethiotelecom.et') ||
         lower.contains('your transaction number is')) {
       return SmsProvider.telebirr;
     }
-    if (lower.contains('bank of abyssinia') ||
-        lower.contains('cs.bankofabyssinia.com')) {
+    if (lower.contains('cs.bankofabyssinia.com') ||
+        (lower.contains('is locked from your account') &&
+            lower.contains('pos transaction'))) {
       return SmsProvider.boa;
     }
-    if (lower.contains('commercial bank of ethiopia') ||
-        lower.contains('apps.cbe.com.et') ||
-        lower.contains('disaster recovery')) {
-      return SmsProvider.cbe;
-    }
-
-    // 2. Remaining exclusive provider syntax cues
-    if (lower.contains('is locked from your account') &&
-        lower.contains('pos transaction')) {
-      return SmsProvider.boa;
-    }
-    if (RegExp(
+    if (lower.contains('apps.cbe.com.et') ||
+        lower.contains('disaster recovery') ||
+        RegExp(
           r'you have successfully transferred etb\s+[0-9,.]+\s+from account',
           caseSensitive: false,
         ).hasMatch(rawSmsText) ||
@@ -459,6 +450,17 @@ class FinanceSmsParsers {
           r'you have received etb\s+[0-9,.]+\s+from account\s+[0-9*xX]+',
           caseSensitive: false,
         ).hasMatch(rawSmsText)) {
+      return SmsProvider.cbe;
+    }
+
+    // 2. Fallback brand-name cues when no exclusive domain/syntax matched.
+    if (lower.contains('telebirr')) {
+      return SmsProvider.telebirr;
+    }
+    if (lower.contains('bank of abyssinia')) {
+      return SmsProvider.boa;
+    }
+    if (lower.contains('commercial bank of ethiopia')) {
       return SmsProvider.cbe;
     }
     return null;

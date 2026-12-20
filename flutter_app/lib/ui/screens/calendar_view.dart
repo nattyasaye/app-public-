@@ -543,6 +543,7 @@ class _CalendarViewState extends State<CalendarView> {
             onClearReminderNotice:
                 widget.calendarController.clearReminderNotice,
             onSelectViewMode: _setViewMode,
+            onSelectDensityMode: widget.calendarController.setMonthDensityMode,
             onSelectDate: widget.calendarController.setSelectedCalendarDate,
             onTickerSelectDate: _handleTickerSelectDate,
             onStepTickerWindow: _handleStepTickerWindow,

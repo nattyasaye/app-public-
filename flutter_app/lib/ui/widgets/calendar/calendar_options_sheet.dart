@@ -6,6 +6,7 @@ import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/calendar/calendar_view_helpers.dart';
 import '../shared_ui_widgets.dart';
+import 'calendar_month_density_widgets.dart';
 
 /// Opens the restrained Calendar options & filters bottom sheet grouping
 /// existing Gregorian/Ethiopian selection and category filter controls.
@@ -94,6 +95,24 @@ Future<void> showCalendarOptionsSheet({
                       ],
                       selectedValue: primarySystem,
                       onChanged: calendarController.setPrimaryCalendarSystem,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: SharedDesignTokens.spacingMd),
+                DaywellGroupedSection(
+                  title: 'Month View Density',
+                  footerText:
+                      'Choose how much detail appears per day in Month view.',
+                  cardPadding: const EdgeInsets.all(
+                    SharedDesignTokens.spacingSm,
+                  ),
+                  children: [
+                    CalendarMonthDensitySelector(
+                      widgetKey: const ValueKey<String>(
+                        'calendar_options_density_control',
+                      ),
+                      selectedMode: state.monthDensityMode,
+                      onChanged: calendarController.setMonthDensityMode,
                     ),
                   ],
                 ),

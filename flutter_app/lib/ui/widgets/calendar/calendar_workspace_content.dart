@@ -48,6 +48,7 @@ class CalendarWorkspaceContent extends StatelessWidget {
   final VoidCallback onRequestNotificationPermission;
   final VoidCallback onClearReminderNotice;
   final ValueChanged<String> onSelectViewMode;
+  final ValueChanged<CalendarMonthDensityMode>? onSelectDensityMode;
   final ValueChanged<CalendarDate> onSelectDate;
   final ValueChanged<CalendarDate>? onTickerSelectDate;
   final ValueChanged<int>? onStepTickerWindow;
@@ -90,6 +91,7 @@ class CalendarWorkspaceContent extends StatelessWidget {
     required this.onRequestNotificationPermission,
     required this.onClearReminderNotice,
     required this.onSelectViewMode,
+    this.onSelectDensityMode,
     required this.onSelectDate,
     this.onTickerSelectDate,
     this.onStepTickerWindow,
@@ -315,8 +317,13 @@ class CalendarWorkspaceContent extends StatelessWidget {
                     monthOccurrences: monthOccurrences,
                     effectiveCategoryFilter: effectiveCategoryFilter,
                     rhythmSummary: rhythmSummary,
+                    densityMode: calendarState.monthDensityMode,
+                    onSelectDensityMode: onSelectDensityMode,
                     onSelectDate: onSelectDate,
                     onNavigateMonth: onNavigateMonth,
+                    onEditEvent: onEditEvent,
+                    onOpenTask: onOpenTask,
+                    onToggleTask: onToggleTask,
                   ),
                   const SizedBox(height: SharedDesignTokens.spacingMd),
                   CalendarDayScheduleSection(
