@@ -467,8 +467,8 @@ class CalendarMonthListView extends StatelessWidget {
                 primarySystem: primarySystem,
                 isSelected: currentMonthCells[i].date == selectedDate,
                 isToday: currentMonthCells[i].date == today,
-                activity: activityByDateIso[
-                    currentMonthCells[i].date.toIsoString()]!,
+                activity:
+                    activityByDateIso[currentMonthCells[i].date.toIsoString()]!,
                 isWide: isWide,
                 onSelectDate: onSelectDate,
                 onEditEvent: onEditEvent,
@@ -527,10 +527,10 @@ class _MonthListDayRow extends StatelessWidget {
             : Color.alphaBlend(
                 colorScheme.primary.withValues(
                   alpha: calendarActivityTintAlpha(
-                    level: activity.level,
-                    isDark: isDark,
-                    isCurrentMonth: true,
-                  ) *
+                        level: activity.level,
+                        isDark: isDark,
+                        isCurrentMonth: true,
+                      ) *
                       0.55,
                 ),
                 semantic.card,
@@ -673,9 +673,8 @@ class _MonthListDayRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: textTheme.labelSmall?.copyWith(
-                        color: isToday
-                            ? colorScheme.primary
-                            : semantic.textMuted,
+                        color:
+                            isToday ? colorScheme.primary : semantic.textMuted,
                         fontWeight: isToday ? FontWeight.w700 : FontWeight.w500,
                       ),
                     ),
@@ -730,9 +729,8 @@ class _MonthListDayRow extends StatelessWidget {
                   : (!occ.completed && onToggleTask != null)
                       ? () => onToggleTask!(occ.task)
                       : () => onSelectDate(cell.date),
-              onToggle: onToggleTask != null
-                  ? () => onToggleTask!(occ.task)
-                  : null,
+              onToggle:
+                  onToggleTask != null ? () => onToggleTask!(occ.task) : null,
             ),
           for (final occ in activity.projectedTasks)
             _MonthListTaskTile(

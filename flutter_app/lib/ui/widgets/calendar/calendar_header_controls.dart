@@ -53,8 +53,10 @@ class CalendarMonthHeaderBar extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
+        // CalendarWorkspaceContent applies spacingMd (16dp) horizontal padding
+        // on each side, so a 340dp viewport yields 308dp inner maxWidth.
         final useCompactTodayIcon =
-            constraints.maxWidth < 340.0 || textScale >= 1.4;
+            constraints.maxWidth < 308.0 || textScale >= 1.4;
         final monthTitle = CalendarViewHelpers.formatMonthHeaderPrimary(
           monthGrid,
         );

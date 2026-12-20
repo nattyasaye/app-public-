@@ -127,9 +127,7 @@ class CalendarDayActivity {
     }
     if (uniqueStoredTaskCount > 0) {
       parts.add(
-        uniqueStoredTaskCount == 1
-            ? '1 task'
-            : '$uniqueStoredTaskCount tasks',
+        uniqueStoredTaskCount == 1 ? '1 task' : '$uniqueStoredTaskCount tasks',
       );
     }
     if (uniqueProjectedTaskCount > 0) {
