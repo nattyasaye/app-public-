@@ -365,8 +365,8 @@ void main() {
         // Month view shows Finance Audit in Day details and indicator on cell
         expect(find.text('Finance Audit'), findsOneWidget);
 
-        // Filter to Work -> Finance Audit disappears from Day view & Month indicators
-        await tester.tap(find.text('All Categories'));
+        // Filter to Work via options sheet -> Finance Audit disappears from Day view & Month indicators
+        await tester.tap(find.byTooltip('Calendar options & filters'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Work').last);
         await tester.pumpAndSettle();

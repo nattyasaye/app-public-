@@ -104,7 +104,7 @@ void main() {
     }
 
     testWidgets(
-      '1. Search filter in Agenda does not ghost-filter Month, Week, or Day views and returns cleanly to Agenda',
+      '1. Header search works across Agenda, Day, Week, and Month views and restores active view on cancel',
       (WidgetTester tester) async {
         final today = CalendarDate.today();
         final harness = await createHarness(
@@ -138,7 +138,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Filter in Agenda view to Beta only
+        // Filter from Agenda view using header search bar
         await tester.tap(find.text('Agenda'));
         await tester.pumpAndSettle();
         await tester.enterText(find.byType(TextField).first, 'Beta');
@@ -147,18 +147,24 @@ void main() {
         expect(find.text('Beta Errand'), findsOneWidget);
         expect(find.text('Alpha Meeting'), findsNothing);
 
-        // Switching to Day, Week, and Month restores all day items without ghost-filtering
+        // Switching to Day, Week, and Month preserves active unified search results
         await tester.tap(find.text('Day'));
         await tester.pumpAndSettle();
-        expect(find.text('Alpha Meeting'), findsOneWidget);
         expect(find.text('Beta Errand'), findsOneWidget);
+        expect(find.text('Alpha Meeting'), findsNothing);
 
         await tester.tap(find.text('Week'));
         await tester.pumpAndSettle();
-        expect(find.text('Alpha Meeting'), findsWidgets);
-        expect(find.text('Beta Errand'), findsWidgets);
+        expect(find.text('Beta Errand'), findsOneWidget);
+        expect(find.text('Alpha Meeting'), findsNothing);
 
         await tester.tap(find.text('Month'));
+        await tester.pumpAndSettle();
+        expect(find.text('Beta Errand'), findsOneWidget);
+        expect(find.text('Alpha Meeting'), findsNothing);
+
+        // Cancelling search restores the active Month view with all items
+        await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
           find.text('Alpha Meeting'),
@@ -172,19 +178,6 @@ void main() {
           scrollable: find.byType(Scrollable).first,
         );
         expect(find.text('Beta Errand'), findsOneWidget);
-
-        // Returning to Agenda retains the search query cleanly
-        await tester.scrollUntilVisible(
-          find.text('Agenda'),
-          -200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await tester.ensureVisible(find.text('Agenda'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Agenda'));
-        await tester.pumpAndSettle();
-        expect(find.text('Beta Errand'), findsOneWidget);
-        expect(find.text('Alpha Meeting'), findsNothing);
       },
     );
 

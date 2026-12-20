@@ -176,7 +176,10 @@ void main() {
         expect(find.text('Dual Ethiopian-Gregorian Calendar'), findsNothing);
         expect(find.text('Month & Year Jump'), findsNothing);
         expect(find.textContaining('Selected: '), findsOneWidget);
-        expect(find.text('All Categories'), findsOneWidget);
+        expect(find.text('All Categories'), findsNothing);
+        expect(find.byTooltip('Calendar options & filters'), findsOneWidget);
+        expect(find.byTooltip('Search Calendar'), findsOneWidget);
+        expect(find.byTooltip('Today'), findsOneWidget);
         await tester.scrollUntilVisible(
           find.textContaining('Schedule for '),
           200,

@@ -37,6 +37,7 @@ class DaywellSegmentedControl<T> extends StatelessWidget {
   final String? semanticLabel;
   final String? semanticHint;
   final bool expand;
+  final bool compact;
   final bool _useFinanceStyle;
 
   const DaywellSegmentedControl({
@@ -48,6 +49,7 @@ class DaywellSegmentedControl<T> extends StatelessWidget {
     this.semanticLabel,
     this.semanticHint,
     this.expand = true,
+    this.compact = false,
   }) : _useFinanceStyle = false;
 
   /// Creates a Finance-scoped [DaywellSegmentedControl] bound to
@@ -61,6 +63,7 @@ class DaywellSegmentedControl<T> extends StatelessWidget {
     this.semanticLabel,
     this.semanticHint,
     this.expand = true,
+    this.compact = true,
   }) : _useFinanceStyle = true;
 
   static bool _isAhemTestFont(TextStyle style) {
@@ -177,7 +180,8 @@ class DaywellSegmentedControl<T> extends StatelessWidget {
             constraints.maxWidth < 260.0 ||
             (!isAhemTestFont && totalRequiredWidth > availableWidth);
 
-        final bool compactFinanceTrack = resolveFinance && textScale < 1.35;
+        final bool compactFinanceTrack =
+            (resolveFinance || compact) && textScale < 1.35;
         final BoxDecoration trackDecoration = BoxDecoration(
           color: trackColor,
           borderRadius: BorderRadius.circular(metrics.smallRadius + 2),

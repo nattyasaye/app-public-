@@ -6,6 +6,8 @@ import path from 'node:path';
 import { checkUiConsistency } from '../check_ui_consistency.mjs';
 
 const REPO_ROOT = process.cwd();
+const TASKS_VIEW_REL = path.join('flutter_app', 'lib', 'ui', 'screens', 'tasks_view.dart');
+const HAS_TASKS_VIEW = fs.existsSync(path.join(REPO_ROOT, TASKS_VIEW_REL));
 
 function copyMinimalUiFixtureRepo(tmpRoot) {
   const dirsToCopy = [path.join('flutter_app', 'lib', 'ui', 'widgets')];
@@ -16,7 +18,7 @@ function copyMinimalUiFixtureRepo(tmpRoot) {
     path.join('flutter_app', 'lib', 'core', 'shared_foundation.dart'),
     path.join('flutter_app', 'lib', 'ui', 'screens', 'more_view.dart'),
     path.join('flutter_app', 'lib', 'ui', 'screens', 'dashboard_view.dart'),
-    path.join('flutter_app', 'lib', 'ui', 'screens', 'tasks_view.dart'),
+    ...(HAS_TASKS_VIEW ? [TASKS_VIEW_REL] : []),
     path.join('flutter_app', 'lib', 'ui', 'screens', 'notes_view.dart'),
     path.join('flutter_app', 'lib', 'ui', 'screens', 'backup_view.dart'),
     path.join('flutter_app', 'lib', 'ui', 'screens', 'finance_view.dart'),
@@ -149,17 +151,18 @@ describe('PERMANENT FLUTTER UI CONSISTENCY & DESIGN SYSTEM GOVERNANCE', () => {
         /\[flutter-unallowlisted-colors\] flutter_app\/lib\/ui\/screens\/more_view\.dart/
       );
 
-      // (c) Graduated TasksView also fails closed on unallowlisted Colors.*, and overflowing remaining allowlist fails closed
+      // (c) Graduated TasksView (or DashboardView if tasks_view.dart is absent) also fails closed on unallowlisted Colors.*, and overflowing remaining allowlist fails closed
       fs.writeFileSync(moreViewPath, originalMore, 'utf8');
-      const tasksViewPath = path.join(tmpRoot, 'flutter_app', 'lib', 'ui', 'screens', 'tasks_view.dart');
-      const originalTasks = fs.readFileSync(tasksViewPath, 'utf8');
-      fs.appendFileSync(tasksViewPath, '\nfinal _extraLegacyColor = Colors.amber;\n', 'utf8');
+      const graduatedFileName = HAS_TASKS_VIEW ? 'tasks_view.dart' : 'dashboard_view.dart';
+      const graduatedViewPath = path.join(tmpRoot, 'flutter_app', 'lib', 'ui', 'screens', graduatedFileName);
+      const originalGraduated = fs.readFileSync(graduatedViewPath, 'utf8');
+      fs.appendFileSync(graduatedViewPath, '\nfinal _extraLegacyColor = Colors.amber;\n', 'utf8');
       assert.throws(
         () => checkUiConsistency({ rootDir: tmpRoot, silent: true }),
-        /\[flutter-unallowlisted-colors\] flutter_app\/lib\/ui\/screens\/tasks_view\.dart/
+        new RegExp(`\\[flutter-unallowlisted-colors\\] flutter_app\\/lib\\/ui\\/screens\\/${graduatedFileName.replace('.', '\\.')}`)
       );
 
-      fs.writeFileSync(tasksViewPath, originalTasks, 'utf8');
+      fs.writeFileSync(graduatedViewPath, originalGraduated, 'utf8');
       const backupViewPath = path.join(tmpRoot, 'flutter_app', 'lib', 'ui', 'screens', 'backup_view.dart');
       fs.appendFileSync(backupViewPath, '\nfinal _extraBackupColor = Colors.amber;\n', 'utf8');
       assert.throws(
@@ -226,10 +229,9 @@ describe('PERMANENT FLUTTER UI CONSISTENCY & DESIGN SYSTEM GOVERNANCE', () => {
       notesSource,
       ...notesWidgetEntries.map(([, src]) => src),
     ].join('\n');
-    const tasksSource = fs.readFileSync(
-      path.join(REPO_ROOT, 'flutter_app', 'lib', 'ui', 'screens', 'tasks_view.dart'),
-      'utf8'
-    );
+    const tasksSourceEntries = HAS_TASKS_VIEW
+      ? [['tasks_view.dart', fs.readFileSync(path.join(REPO_ROOT, TASKS_VIEW_REL), 'utf8')]]
+      : [];
     const quickCaptureSource = fs.readFileSync(
       path.join(REPO_ROOT, 'flutter_app', 'lib', 'ui', 'widgets', 'quick_capture_dialog.dart'),
       'utf8'
@@ -244,7 +246,7 @@ describe('PERMANENT FLUTTER UI CONSISTENCY & DESIGN SYSTEM GOVERNANCE', () => {
       ['dashboard_view.dart', dashboardSource],
       ['notes_view.dart', notesSource],
       ...notesWidgetEntries,
-      ['tasks_view.dart', tasksSource],
+      ...tasksSourceEntries,
       ['quick_capture_dialog.dart', quickCaptureSource],
       ['daily_rhythm_dashboard_widgets.dart', dailyRhythmDashboardSource],
     ]) {
@@ -401,9 +403,10 @@ describe('PERMANENT FLUTTER UI CONSISTENCY & DESIGN SYSTEM GOVERNANCE', () => {
       allowlist.flutter.iosMigrated = [];
       fs.writeFileSync(allowlistPath, JSON.stringify(allowlist, null, 2), 'utf8');
 
-      const tasksViewPath = path.join(tmpRoot, 'flutter_app', 'lib', 'ui', 'screens', 'tasks_view.dart');
+      const unlistedFileName = HAS_TASKS_VIEW ? 'tasks_view.dart' : 'dashboard_view.dart';
+      const unlistedViewPath = path.join(tmpRoot, 'flutter_app', 'lib', 'ui', 'screens', unlistedFileName);
       fs.appendFileSync(
-        tasksViewPath,
+        unlistedViewPath,
         [
           '',
           'Widget _unlistedLegacyMaterialSample(BuildContext context) {',

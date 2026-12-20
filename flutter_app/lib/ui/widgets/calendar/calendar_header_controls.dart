@@ -1,0 +1,415 @@
+import 'package:flutter/material.dart';
+
+import '../../../core/date/shared_date.dart';
+import '../../../core/shared_foundation.dart';
+import '../../../core/theme/daywell_theme.dart';
+import '../../../domain/calendar/calendar_view_helpers.dart';
+import '../shared_ui_widgets.dart';
+
+/// Compact Stage C1.2 Calendar header featuring a tappable Month/Year jump
+/// title, active calendar-system cue, Today shortcut, Search toggle, and
+/// discreet Options/Filter button.
+class CalendarMonthHeaderBar extends StatelessWidget {
+  static const ValueKey<String> monthJumpButtonKey =
+      ValueKey<String>('calendar_header_month_jump_button');
+  static const ValueKey<String> todayButtonKey =
+      ValueKey<String>('calendar_header_today_button');
+  static const ValueKey<String> searchButtonKey =
+      ValueKey<String>('calendar_header_search_button');
+  static const ValueKey<String> optionsButtonKey =
+      ValueKey<String>('calendar_header_options_button');
+
+  final CalendarMonthGrid monthGrid;
+  final CalendarSystem primarySystem;
+  final bool isSearchActive;
+  final bool hasActiveCategoryFilter;
+  final VoidCallback onOpenMonthYearJump;
+  final VoidCallback onOpenToday;
+  final VoidCallback onToggleSearch;
+  final VoidCallback onOpenOptions;
+
+  const CalendarMonthHeaderBar({
+    super.key,
+    required this.monthGrid,
+    required this.primarySystem,
+    this.isSearchActive = false,
+    this.hasActiveCategoryFilter = false,
+    required this.onOpenMonthYearJump,
+    required this.onOpenToday,
+    required this.onToggleSearch,
+    required this.onOpenOptions,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.daywellColors;
+    final colorScheme = Theme.of(context).colorScheme;
+    final isEth = primarySystem == CalendarSystem.ethiopian;
+    final secondaryCue = CalendarViewHelpers.formatMonthHeaderSecondaryBadge(
+      monthGrid,
+    );
+    final systemCue = isEth ? 'E.C. · $secondaryCue' : secondaryCue;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final useCompactTodayIcon =
+            constraints.maxWidth < 340.0 || textScale >= 1.4;
+        final monthTitle = CalendarViewHelpers.formatMonthHeaderPrimary(
+          monthGrid,
+        );
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Semantics(
+                button: true,
+                label: '$monthTitle, $systemCue. Tap to change month or year.',
+                excludeSemantics: true,
+                child: InkWell(
+                  key: monthJumpButtonKey,
+                  borderRadius: BorderRadius.circular(
+                    SharedDesignTokens.radiusSm,
+                  ),
+                  onTap: onOpenMonthYearJump,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: 48,
+                      minWidth: 48,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 2,
+                        vertical: 4,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  monthTitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: DaywellTypography.title2(
+                                    color: semantic.textPrimary,
+                                  ).copyWith(fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                              const SizedBox(width: 2),
+                              Icon(
+                                Icons.arrow_drop_down,
+                                size: DaywellIconSize.sm,
+                                color: colorScheme.primary,
+                              ),
+                            ],
+                          ),
+                          Text(
+                            systemCue,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: DaywellTypography.caption1(
+                              color: isEth
+                                  ? colorScheme.primary
+                                  : semantic.textMuted,
+                            ).copyWith(
+                              fontWeight:
+                                  isEth ? FontWeight.w600 : FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: SharedDesignTokens.spacingXs),
+            if (useCompactTodayIcon)
+              DaywellIconButton(
+                key: todayButtonKey,
+                icon: Icons.today_outlined,
+                tooltip: 'Today',
+                semanticLabel: 'Jump to Today',
+                foregroundColor: colorScheme.primary,
+                onPressed: onOpenToday,
+              )
+            else
+              DaywellButton(
+                key: todayButtonKey,
+                label: 'Today',
+                variant: DaywellButtonVariant.text,
+                size: DaywellButtonSize.compact,
+                onPressed: onOpenToday,
+              ),
+            DaywellIconButton(
+              key: searchButtonKey,
+              icon: isSearchActive ? DaywellIcons.close : DaywellIcons.search,
+              tooltip: isSearchActive ? 'Close search' : 'Search Calendar',
+              semanticLabel:
+                  isSearchActive ? 'Close Calendar search' : 'Search Calendar',
+              foregroundColor:
+                  isSearchActive ? colorScheme.primary : semantic.textSecondary,
+              onPressed: onToggleSearch,
+            ),
+            Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
+                DaywellIconButton(
+                  key: optionsButtonKey,
+                  icon: DaywellIcons.tune,
+                  tooltip: 'Calendar options & filters',
+                  semanticLabel: hasActiveCategoryFilter
+                      ? 'Calendar options and filters (filter active)'
+                      : 'Calendar options and filters',
+                  foregroundColor: hasActiveCategoryFilter
+                      ? colorScheme.primary
+                      : semantic.textSecondary,
+                  onPressed: onOpenOptions,
+                ),
+                if (hasActiveCategoryFilter)
+                  Positioned(
+                    top: 10,
+                    right: 10,
+                    child: IgnorePointer(
+                      child: Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: colorScheme.primary,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Collapsible Calendar search input reused across Month, Week, Day, and Agenda
+/// views so search behaves consistently without duplicating search widgets.
+class CalendarSearchBar extends StatelessWidget {
+  static const ValueKey<String> fieldKey =
+      ValueKey<String>('calendar_header_search_field');
+
+  final TextEditingController controller;
+  final FocusNode? focusNode;
+  final bool autofocus;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onCleared;
+  final VoidCallback onCancelled;
+
+  const CalendarSearchBar({
+    super.key,
+    required this.controller,
+    this.focusNode,
+    this.autofocus = false,
+    required this.onChanged,
+    required this.onCleared,
+    required this.onCancelled,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return DaywellSearchField(
+      key: fieldKey,
+      controller: controller,
+      focusNode: focusNode,
+      autofocus: autofocus,
+      hintText: 'Search events & tasks in window...',
+      semanticLabel: 'Search Calendar events and tasks',
+      showCancelButton: true,
+      onChanged: onChanged,
+      onCleared: onCleared,
+      onCancelled: onCancelled,
+    );
+  }
+}
+
+/// Quiet inline reminder strip shown only when a category filter is active.
+class CalendarActiveFilterStrip extends StatelessWidget {
+  final String categoryLabel;
+  final VoidCallback onClear;
+
+  const CalendarActiveFilterStrip({
+    super.key,
+    required this.categoryLabel,
+    required this.onClear,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.daywellColors;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Row(
+      children: [
+        Icon(
+          DaywellIcons.filter,
+          size: DaywellIconSize.xs,
+          color: colorScheme.primary,
+        ),
+        const SizedBox(width: SharedDesignTokens.spacingXs),
+        Expanded(
+          child: Text(
+            'Category: $categoryLabel',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: DaywellTypography.footnote(color: semantic.textSecondary)
+                .copyWith(fontWeight: FontWeight.w600),
+          ),
+        ),
+        DaywellButton(
+          label: 'Clear',
+          variant: DaywellButtonVariant.text,
+          size: DaywellButtonSize.compact,
+          onPressed: onClear,
+        ),
+      ],
+    );
+  }
+}
+
+/// Slim Calendar view-mode selector bound directly to the authoritative
+/// controller [viewMode] (`'month'`, `'week'`, `'day'`, `'agenda'`).
+class CalendarViewModeSwitcher extends StatelessWidget {
+  final String viewMode;
+  final ValueChanged<String> onSelectViewMode;
+
+  const CalendarViewModeSwitcher({
+    super.key,
+    required this.viewMode,
+    required this.onSelectViewMode,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return DaywellSegmentedControl<String>(
+      compact: true,
+      semanticLabel: 'Calendar view mode',
+      options: const <DaywellSegmentOption<String>>[
+        DaywellSegmentOption<String>(
+          value: 'month',
+          label: 'Month',
+        ),
+        DaywellSegmentOption<String>(
+          value: 'week',
+          label: 'Week',
+        ),
+        DaywellSegmentOption<String>(
+          value: 'day',
+          label: 'Day',
+        ),
+        DaywellSegmentOption<String>(
+          value: 'agenda',
+          label: 'Agenda',
+        ),
+      ],
+      selectedValue: viewMode,
+      onChanged: onSelectViewMode,
+    );
+  }
+}
+
+/// Compact dual-calendar header card shown at the top of Day view.
+class CalendarDayBanner extends StatelessWidget {
+  final CalendarDate selectedDate;
+  final CalendarDate today;
+  final CalendarSystem primarySystem;
+  final ValueChanged<int> onStepDay;
+
+  const CalendarDayBanner({
+    super.key,
+    required this.selectedDate,
+    required this.today,
+    required this.primarySystem,
+    required this.onStepDay,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.daywellColors;
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final eth = selectedDate.toEthiopian();
+    final isDayToday = selectedDate == today;
+    final primaryDateLabel = primarySystem == CalendarSystem.ethiopian
+        ? '${selectedDate.englishWeekdayName}, ${eth.englishMonthName} ${eth.day}, ${eth.year} E.C.'
+        : '${selectedDate.englishWeekdayName}, ${selectedDate.gregorianShortMonthName} ${selectedDate.day}, ${selectedDate.year}';
+    final secondaryDateLabel = primarySystem == CalendarSystem.ethiopian
+        ? '${selectedDate.gregorianShortMonthName} ${selectedDate.day}, ${selectedDate.year}'
+        : '${eth.englishMonthName} ${eth.day}, ${eth.year} E.C.';
+
+    return DaywellCard(
+      color: semantic.surfaceSubtle,
+      padding: const EdgeInsets.symmetric(
+        horizontal: SharedDesignTokens.spacingCompact,
+        vertical: SharedDesignTokens.spacingSm,
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.today_outlined,
+            size: DaywellIconSize.sm,
+            color: colorScheme.primary,
+          ),
+          const SizedBox(width: SharedDesignTokens.spacingSm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: SharedDesignTokens.spacingXs,
+                  runSpacing: SharedDesignTokens.spacingXs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      primaryDateLabel,
+                      style: textTheme.titleSmall?.copyWith(
+                        color: semantic.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (isDayToday)
+                      const DaywellStatusBadge(
+                        label: 'Today',
+                        tone: DaywellStatusTone.info,
+                        showIcon: false,
+                      ),
+                  ],
+                ),
+                Text(
+                  secondaryDateLabel,
+                  style: textTheme.labelSmall?.copyWith(
+                    color: semantic.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          DaywellIconButton(
+            icon: Icons.chevron_left,
+            tooltip: 'Previous Day',
+            onPressed: () => onStepDay(-1),
+          ),
+          DaywellIconButton(
+            icon: Icons.chevron_right,
+            tooltip: 'Next Day',
+            onPressed: () => onStepDay(1),
+          ),
+        ],
+      ),
+    );
+  }
+}

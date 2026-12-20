@@ -293,8 +293,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Switch primary grid to Ethiopian
+        // Switch primary grid to Ethiopian via Calendar options sheet
+        await tester.tap(find.byTooltip('Calendar options & filters'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Ethiopian'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Close options'));
         await tester.pumpAndSettle();
 
         expect(
@@ -334,8 +338,12 @@ void main() {
           findsOneWidget,
         );
 
-        // Switch back to Gregorian and confirm canonical date preserved
+        // Switch back to Gregorian via Calendar options sheet and confirm canonical date preserved
+        await tester.tap(find.byTooltip('Calendar options & filters'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Gregorian'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Close options'));
         await tester.pumpAndSettle();
         expect(find.text('September 2027'), findsOneWidget);
         expect(
