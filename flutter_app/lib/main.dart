@@ -10,6 +10,7 @@ import 'core/date/shared_date.dart';
 import 'core/theme/daywell_theme.dart';
 import 'domain/calendar/calendar_models.dart';
 import 'domain/calendar/calendar_reminder_engine.dart';
+import 'domain/finance/finance_sms_models.dart';
 import 'domain/notifications/notification_models.dart';
 import 'ui/app_state.dart';
 import 'ui/screens/backup_view.dart';
@@ -264,7 +265,9 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
       unawaited(_state.syncFinanceDailyReminder());
       unawaited(_state.syncDailyRhythmReminder());
       unawaited(
-        _state.financeController.runForegroundCatchUpSmsScanIfNeeded(),
+        _state.financeController.runLifecycleAutoSmsSyncIfNeeded(
+          trigger: SmsScanTrigger.appResume,
+        ),
       );
     }
   }

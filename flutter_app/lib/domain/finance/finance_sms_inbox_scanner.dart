@@ -17,24 +17,64 @@ class FinanceSmsInboxScanner {
   static const Duration defaultCheckpointOverlap = Duration(minutes: 20);
   static const Duration defaultForegroundCatchUpThreshold = Duration(hours: 25);
   static const Duration defaultForegroundAttemptCooldown = Duration(minutes: 5);
+  static const Duration defaultLifecycleAutoSyncCooldown =
+      Duration(seconds: 60);
+  static const Duration defaultStaleCheckpointAlertThreshold =
+      Duration(hours: 48);
+  static const Duration defaultOlderHistoryGapThreshold = Duration(hours: 24);
+  static const int defaultInboxBatchSize = 500;
+  static const int defaultMaxBatchesPerScan = 4;
+  static const int repeatedFailureAlertThreshold = 2;
 
   /// Computes the inclusive inbox read lower bound (`DATE >= sinceUtc`).
   ///
   /// When a prior checkpoint exists, subtracts [overlap] (default 20 minutes)
   /// to protect against Android SMS timestamp skew or interrupted runs while
   /// relying on Stage 5 deduplication to avoid duplicate drafts.
-  /// When no checkpoint exists yet, performs a bounded [initialLookback] (7 days).
+  /// When no checkpoint exists yet and a persistent [syncBaselineUtc] is
+  /// provided, reads from that original initialization baseline onward (never
+  /// silently moving the baseline forward on delayed permission grants).
+  /// Falls back to a bounded [initialLookback] (7 days) when neither exists.
   static DateTime computeInboxReadWindowStartUtc({
     DateTime? checkpointUtc,
+    DateTime? syncBaselineUtc,
     required DateTime nowUtc,
     Duration initialLookback = defaultInitialLookback,
     Duration overlap = defaultCheckpointOverlap,
   }) {
     final normalizedNow = nowUtc.toUtc();
-    if (checkpointUtc == null) {
-      return normalizedNow.subtract(initialLookback);
+    if (checkpointUtc != null) {
+      return checkpointUtc.toUtc().subtract(overlap);
     }
-    return checkpointUtc.toUtc().subtract(overlap);
+    if (syncBaselineUtc != null) {
+      return syncBaselineUtc.toUtc();
+    }
+    return normalizedNow.subtract(initialLookback);
+  }
+
+  /// Detects when an initial baseline scan may be missing older SMS messages
+  /// (e.g., delayed permission grant where messages older than the earliest
+  /// message returned from Android were deleted or pruned).
+  static bool detectOlderHistoryPossiblyMissing({
+    required DateTime? syncBaselineUtc,
+    required DateTime? priorCheckpointUtc,
+    required DateTime? earliestReturnedMessageUtc,
+    required DateTime nowUtc,
+    Duration gapThreshold = defaultOlderHistoryGapThreshold,
+  }) {
+    if (priorCheckpointUtc != null || syncBaselineUtc == null) {
+      return false;
+    }
+    final baseline = syncBaselineUtc.toUtc();
+    final now = nowUtc.toUtc();
+    if (now.difference(baseline) < gapThreshold) {
+      return false;
+    }
+    if (earliestReturnedMessageUtc == null) {
+      return true;
+    }
+    return earliestReturnedMessageUtc.toUtc().difference(baseline) >
+        gapThreshold;
   }
 
   /// Computes a bounded inbox query window for an incoming `SMS_RECEIVED` event
@@ -55,8 +95,8 @@ class FinanceSmsInboxScanner {
         : checkpointWindowStart;
   }
 
-  /// Determines whether opening or resuming Daywell should run a foreground
-  /// catch-up inbox scan.
+  /// Determines whether opening or resuming Daywell should run the legacy
+  /// overdue foreground catch-up inbox scan (>= 25h since last success).
   ///
   /// Disabling the periodic WorkManager toggle (`dailyScanEnabled = false`)
   /// stops background scheduling only; manual scans and foreground catch-up
@@ -82,6 +122,134 @@ class FinanceSmsInboxScanner {
       return true;
     }
     return normalizedNow.difference(lastSuccess) >= catchUpThreshold;
+  }
+
+  /// Determines whether Daywell initialization or resume should run an
+  /// automatic incremental SMS synchronization check.
+  ///
+  /// Unlike [shouldRunForegroundCatchUp], this runs on every real launch or
+  /// resume with a short anti-storm [attemptCooldown] (default 60s), and always
+  /// retries immediately after an interrupted scan or when backlog remains.
+  static bool shouldRunLifecycleAutoSync({
+    required bool isPermissionGranted,
+    required SmsScanCheckpointState checkpoint,
+    required DateTime nowUtc,
+    required SmsScanTrigger trigger,
+    Duration attemptCooldown = defaultLifecycleAutoSyncCooldown,
+  }) {
+    if (!isPermissionGranted) {
+      return false;
+    }
+    if (checkpoint.scanInProgress || checkpoint.hasBacklogRemaining) {
+      return true;
+    }
+    if (trigger == SmsScanTrigger.appInit &&
+        checkpoint.lastSuccessUtc == null) {
+      return true;
+    }
+    final lastAttempt = checkpoint.lastScanAttemptUtc?.toUtc();
+    if (lastAttempt != null) {
+      final elapsed = nowUtc.toUtc().difference(lastAttempt);
+      if (!elapsed.isNegative && elapsed < attemptCooldown) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Evaluates current SMS sync health and decides whether a restrained,
+  /// privacy-safe notification should be raised.
+  static SmsSyncHealthEvaluation evaluateSyncHealth({
+    required bool isPermissionGranted,
+    required bool isPermissionUnavailable,
+    required SmsScanCheckpointState checkpoint,
+    required DateTime nowUtc,
+    Duration staleThreshold = defaultStaleCheckpointAlertThreshold,
+  }) {
+    if (isPermissionUnavailable) {
+      return const SmsSyncHealthEvaluation(status: SmsSyncStatus.idle);
+    }
+
+    if (!isPermissionGranted) {
+      if (checkpoint.permissionPreviouslyGranted) {
+        return const SmsSyncHealthEvaluation(
+          status: SmsSyncStatus.permissionRevoked,
+          shouldNotify: true,
+          notificationReason: 'permission_revoked',
+          userMessage:
+              'SMS inbox access was turned off. Automatic sync is paused until you re-enable READ_SMS in App Settings; manual SMS paste still works.',
+          isPermissionRevoked: true,
+        );
+      }
+      if (checkpoint.permissionAsked) {
+        return const SmsSyncHealthEvaluation(
+          status: SmsSyncStatus.permissionDenied,
+          userMessage:
+              'Automatic SMS sync is off because inbox permission was not granted. Manual SMS paste and transaction entry remain available.',
+        );
+      }
+      return const SmsSyncHealthEvaluation(status: SmsSyncStatus.idle);
+    }
+
+    if (checkpoint.scanInProgress ||
+        checkpoint.syncStatus == SmsSyncStatus.interrupted) {
+      return const SmsSyncHealthEvaluation(
+        status: SmsSyncStatus.interrupted,
+        shouldNotify: true,
+        notificationReason: 'interrupted',
+        userMessage:
+            'The previous SMS sync was interrupted before finishing. Daywell will resume safely from the last saved checkpoint.',
+      );
+    }
+
+    if (checkpoint.consecutiveFailureCount >= repeatedFailureAlertThreshold) {
+      return SmsSyncHealthEvaluation(
+        status: SmsSyncStatus.failed,
+        shouldNotify: true,
+        notificationReason: 'repeated_failure',
+        userMessage: checkpoint.lastErrorSummary ??
+            'Automatic SMS sync failed repeatedly. Your saved ledger and checkpoint remain intact.',
+      );
+    }
+
+    if (checkpoint.syncStatus == SmsSyncStatus.failed) {
+      return SmsSyncHealthEvaluation(
+        status: SmsSyncStatus.failed,
+        userMessage: checkpoint.lastErrorSummary ??
+            'The last SMS sync could not complete. Daywell will retry automatically.',
+      );
+    }
+
+    if (checkpoint.hasBacklogRemaining) {
+      return SmsSyncHealthEvaluation(
+        status: SmsSyncStatus.behind,
+        shouldNotify: true,
+        notificationReason: 'backlog_remaining',
+        userMessage:
+            'More SMS messages are waiting to be synced. Daywell will continue catching up safely without skipping older messages.',
+        isBehind: true,
+        isOlderHistoryPossiblyMissing: checkpoint.olderHistoryLimited,
+      );
+    }
+
+    final lastSuccess = checkpoint.lastSuccessUtc?.toUtc();
+    if (lastSuccess != null &&
+        nowUtc.toUtc().difference(lastSuccess) >= staleThreshold) {
+      return SmsSyncHealthEvaluation(
+        status: SmsSyncStatus.behind,
+        shouldNotify: true,
+        notificationReason: 'stale_checkpoint',
+        userMessage:
+            'Automatic SMS sync has not completed recently. Open SMS Review or tap Scan Inbox Now to catch up.',
+        isBehind: true,
+        isOlderHistoryPossiblyMissing: checkpoint.olderHistoryLimited,
+      );
+    }
+
+    return SmsSyncHealthEvaluation(
+      status: SmsSyncStatus.ok,
+      isOlderHistoryPossiblyMissing: checkpoint.olderHistoryLimited,
+    );
   }
 
   static String normalizeSenderKey(String rawSender) {

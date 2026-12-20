@@ -20,6 +20,8 @@ class FinanceController extends ChangeNotifier {
       _onSmsDraftsPersisted;
   final Future<void> Function(List<FinanceSmsDraftModel> importedDrafts)?
       _onSmsDraftsImported;
+  final Future<void> Function(SmsSyncHealthEvaluation health)?
+      _onSmsSyncHealthChanged;
   final Uuid _uuid = const Uuid();
   FinanceModuleState _state;
   Future<SmsInboxScanResult>? _inFlightSmsScanFuture;
@@ -33,12 +35,15 @@ class FinanceController extends ChangeNotifier {
         onSmsDraftsPersisted,
     Future<void> Function(List<FinanceSmsDraftModel> importedDrafts)?
         onSmsDraftsImported,
+    Future<void> Function(SmsSyncHealthEvaluation health)?
+        onSmsSyncHealthChanged,
     FinanceModuleState? initialState,
   })  : _repository = repository,
         _smsInboxService = smsInboxService,
         _nowUtcProvider = nowUtcProvider ?? EthiopiaClock.nowUtc,
         _onSmsDraftsPersisted = onSmsDraftsPersisted,
         _onSmsDraftsImported = onSmsDraftsImported,
+        _onSmsSyncHealthChanged = onSmsSyncHealthChanged,
         _state = initialState ?? const FinanceModuleState();
 
   FinanceModuleState get state => _state;
@@ -2192,8 +2197,78 @@ class FinanceController extends ChangeNotifier {
     }
   }
 
+  /// Persists the initial SMS synchronization baseline timestamp once.
+  /// Subsequent calls return the original baseline unchanged so delayed
+  /// permission grants never silently move the baseline forward.
+  Future<DateTime> ensureSmsSyncBaseline() async {
+    final baseline =
+        await _repository.ensureSmsSyncBaseline(_nowUtcProvider().toUtc());
+    if (!_isDisposed &&
+        _state.smsScanCheckpoint.syncBaselineUtc != baseline) {
+      _state = _state.copyWith(
+        smsScanCheckpoint: _state.smsScanCheckpoint.copyWith(
+          syncBaselineUtc: baseline,
+        ),
+      );
+      notifyListeners();
+    }
+    return baseline;
+  }
+
+  /// Read-only helper that loads available inbox SMS messages when `READ_SMS`
+  /// is granted so new-account opening balance suggestions can inspect the
+  /// latest reliable balance without modifying drafts, checkpoints, or ledger.
+  Future<List<SmsInboxMessage>> readRawInboxMessagesForBalanceSuggestion({
+    int limit = 300,
+  }) async {
+    final service = _smsInboxService;
+    if (service == null || _isDisposed) return const <SmsInboxMessage>[];
+    try {
+      final status = await service.getPermissionStatus();
+      if (status != DeviceSmsPermissionStatus.granted) {
+        return const <SmsInboxMessage>[];
+      }
+      final raw = await service.readInboxMessages(limit: limit);
+      return raw
+          .map(
+            (m) => SmsInboxMessage(
+              deviceMessageId: m.deviceMessageId,
+              senderAddress: m.senderAddress,
+              body: m.body,
+              receivedAtUtc: m.receivedAtUtc,
+            ),
+          )
+          .toList(growable: false);
+    } catch (_) {
+      return const <SmsInboxMessage>[];
+    }
+  }
+
+  Future<void> _emitSyncHealth({
+    required DeviceSmsPermissionStatus permissionStatus,
+    required SmsScanCheckpointState checkpoint,
+    required DateTime nowUtc,
+  }) async {
+    final callback = _onSmsSyncHealthChanged;
+    if (callback == null) return;
+    try {
+      final evaluation = FinanceSmsInboxScanner.evaluateSyncHealth(
+        isPermissionGranted:
+            permissionStatus == DeviceSmsPermissionStatus.granted,
+        isPermissionUnavailable:
+            permissionStatus == DeviceSmsPermissionStatus.unavailable,
+        checkpoint: checkpoint,
+        nowUtc: nowUtc,
+      );
+      await callback(evaluation);
+    } catch (_) {
+      // Sync health notification errors must never block SMS sync or Finance UI.
+    }
+  }
+
   Future<void> refreshSmsInboxStatus() async {
     try {
+      await _repository.ensureSmsSyncBaseline(_nowUtcProvider().toUtc());
       final checkpoint = await _repository.getSmsScanCheckpointState();
       final permission = _smsInboxService != null
           ? await _smsInboxService.getPermissionStatus()
@@ -2407,6 +2482,152 @@ class FinanceController extends ChangeNotifier {
     );
   }
 
+  /// Automatic SMS synchronization invoked on app initialization and resume.
+  ///
+  /// Uses a persistent initialization baseline on first scan, incremental
+  /// overlapping windows thereafter, an anti-storm cooldown to avoid rebuild
+  /// spam, and a concurrency guard so overlapping scans never execute.
+  Future<SmsInboxScanResult> runLifecycleAutoSmsSyncIfNeeded({
+    required SmsScanTrigger trigger,
+    Duration attemptCooldown =
+        FinanceSmsInboxScanner.defaultLifecycleAutoSyncCooldown,
+  }) async {
+    final nowUtc = _nowUtcProvider().toUtc();
+    DateTime? baselineUtc;
+    try {
+      baselineUtc = await _repository.ensureSmsSyncBaseline(nowUtc);
+    } catch (_) {}
+
+    final service = _smsInboxService;
+    if (service == null || _isDisposed) {
+      return SmsInboxScanResult(
+        trigger: trigger,
+        executed: false,
+        skippedBecausePermission: true,
+        syncBaselineUtc: baselineUtc,
+      );
+    }
+    if (_inFlightSmsScanFuture != null) {
+      return SmsInboxScanResult(
+        trigger: trigger,
+        executed: false,
+        skippedBecauseLocked: true,
+        syncBaselineUtc: baselineUtc,
+      );
+    }
+
+    try {
+      final status = await service.getPermissionStatus();
+      final receiveStatus = await service.getReceivePermissionStatus();
+      var checkpoint = await _repository.getSmsScanCheckpointState();
+      if (_isDisposed) {
+        return SmsInboxScanResult(
+          trigger: trigger,
+          executed: false,
+          skippedBecauseFresh: true,
+          syncBaselineUtc: checkpoint.syncBaselineUtc ?? baselineUtc,
+        );
+      }
+
+      if (status != DeviceSmsPermissionStatus.granted) {
+        if (status != DeviceSmsPermissionStatus.unavailable) {
+          final nextStatus = checkpoint.permissionPreviouslyGranted
+              ? SmsSyncStatus.permissionRevoked
+              : (checkpoint.permissionAsked
+                  ? SmsSyncStatus.permissionDenied
+                  : SmsSyncStatus.idle);
+          if (checkpoint.syncStatus != nextStatus) {
+            await _repository.updateSmsSyncMetadata(syncStatus: nextStatus);
+            checkpoint = await _repository.getSmsScanCheckpointState();
+          }
+          await _emitSyncHealth(
+            permissionStatus: status,
+            checkpoint: checkpoint,
+            nowUtc: nowUtc,
+          );
+        }
+        if (!_isDisposed) {
+          _state = _state.copyWith(
+            smsPermissionStatus: status,
+            smsReceivePermissionStatus: receiveStatus,
+            smsScanCheckpoint: checkpoint,
+          );
+          notifyListeners();
+        }
+        await _reconcileDailySchedule(
+          permissionStatus: status,
+          checkpoint: checkpoint,
+        );
+        return SmsInboxScanResult(
+          trigger: trigger,
+          executed: false,
+          skippedBecausePermission: true,
+          syncBaselineUtc: checkpoint.syncBaselineUtc ?? baselineUtc,
+          checkpointBeforeUtc: checkpoint.lastProcessedReceivedAtUtc,
+          checkpointAfterUtc: checkpoint.lastProcessedReceivedAtUtc,
+          syncStatus: checkpoint.syncStatus,
+        );
+      }
+
+      if (!checkpoint.permissionPreviouslyGranted) {
+        await _repository.updateSmsSyncMetadata(
+          permissionPreviouslyGranted: true,
+        );
+        checkpoint = await _repository.getSmsScanCheckpointState();
+      }
+
+      await _reconcileDailySchedule(
+        permissionStatus: status,
+        checkpoint: checkpoint,
+      );
+
+      final shouldScan = FinanceSmsInboxScanner.shouldRunLifecycleAutoSync(
+        isPermissionGranted: true,
+        checkpoint: checkpoint,
+        nowUtc: nowUtc,
+        trigger: trigger,
+        attemptCooldown: attemptCooldown,
+      );
+      if (!shouldScan) {
+        if (!_isDisposed) {
+          _state = _state.copyWith(
+            smsPermissionStatus: status,
+            smsReceivePermissionStatus: receiveStatus,
+            smsScanCheckpoint: checkpoint,
+          );
+          notifyListeners();
+        }
+        await _emitSyncHealth(
+          permissionStatus: status,
+          checkpoint: checkpoint,
+          nowUtc: nowUtc,
+        );
+        return SmsInboxScanResult(
+          trigger: trigger,
+          executed: false,
+          skippedBecauseFresh: true,
+          syncBaselineUtc: checkpoint.syncBaselineUtc ?? baselineUtc,
+          checkpointBeforeUtc: checkpoint.lastProcessedReceivedAtUtc,
+          checkpointAfterUtc: checkpoint.lastProcessedReceivedAtUtc,
+          syncStatus: checkpoint.syncStatus,
+        );
+      }
+
+      return _runLockedInboxScan(
+        trigger: trigger,
+        acquireNativeLock: true,
+      );
+    } catch (_) {
+      return SmsInboxScanResult(
+        trigger: trigger,
+        executed: false,
+        syncBaselineUtc: baselineUtc,
+        syncStatus: SmsSyncStatus.failed,
+        errorMessage: 'Unable to check automatic SMS sync status.',
+      );
+    }
+  }
+
   Future<SmsInboxScanResult> runForegroundCatchUpSmsScanIfNeeded() async {
     final service = _smsInboxService;
     if (service == null || _isDisposed) {
@@ -2442,6 +2663,8 @@ class FinanceController extends ChangeNotifier {
               _state.smsScanCheckpoint.lastProcessedReceivedAtUtc ||
           checkpoint.lastSuccessUtc !=
               _state.smsScanCheckpoint.lastSuccessUtc ||
+          checkpoint.syncBaselineUtc !=
+              _state.smsScanCheckpoint.syncBaselineUtc ||
           checkpoint.dailyScanEnabled !=
               _state.smsScanCheckpoint.dailyScanEnabled) {
         _state = _state.copyWith(
@@ -2462,6 +2685,7 @@ class FinanceController extends ChangeNotifier {
           trigger: SmsScanTrigger.foregroundCatchUp,
           executed: false,
           skippedBecausePermission: true,
+          syncBaselineUtc: checkpoint.syncBaselineUtc,
           checkpointBeforeUtc: checkpoint.lastProcessedReceivedAtUtc,
           checkpointAfterUtc: checkpoint.lastProcessedReceivedAtUtc,
         );
@@ -2477,6 +2701,7 @@ class FinanceController extends ChangeNotifier {
           trigger: SmsScanTrigger.foregroundCatchUp,
           executed: false,
           skippedBecauseFresh: true,
+          syncBaselineUtc: checkpoint.syncBaselineUtc,
           checkpointBeforeUtc: checkpoint.lastProcessedReceivedAtUtc,
           checkpointAfterUtc: checkpoint.lastProcessedReceivedAtUtc,
         );
@@ -2814,7 +3039,23 @@ class FinanceController extends ChangeNotifier {
     final permissionStatus = await service.getPermissionStatus();
     if (permissionStatus != DeviceSmsPermissionStatus.granted) {
       final receiveStatus = await service.getReceivePermissionStatus();
-      final checkpoint = await _repository.getSmsScanCheckpointState();
+      var checkpoint = await _repository.getSmsScanCheckpointState();
+      if (permissionStatus != DeviceSmsPermissionStatus.unavailable) {
+        final nextStatus = checkpoint.permissionPreviouslyGranted
+            ? SmsSyncStatus.permissionRevoked
+            : (checkpoint.permissionAsked
+                ? SmsSyncStatus.permissionDenied
+                : SmsSyncStatus.idle);
+        if (checkpoint.syncStatus != nextStatus) {
+          await _repository.updateSmsSyncMetadata(syncStatus: nextStatus);
+          checkpoint = await _repository.getSmsScanCheckpointState();
+        }
+        await _emitSyncHealth(
+          permissionStatus: permissionStatus,
+          checkpoint: checkpoint,
+          nowUtc: _nowUtcProvider().toUtc(),
+        );
+      }
       if (!_isDisposed) {
         _state = _state.copyWith(
           smsPermissionStatus: permissionStatus,
@@ -2831,8 +3072,10 @@ class FinanceController extends ChangeNotifier {
         trigger: trigger,
         executed: false,
         skippedBecausePermission: true,
+        syncBaselineUtc: checkpoint.syncBaselineUtc,
         checkpointBeforeUtc: checkpoint.lastProcessedReceivedAtUtc,
         checkpointAfterUtc: checkpoint.lastProcessedReceivedAtUtc,
+        syncStatus: checkpoint.syncStatus,
       );
     }
 
@@ -2847,8 +3090,10 @@ class FinanceController extends ChangeNotifier {
         trigger: trigger,
         executed: false,
         skippedBecauseFresh: true,
+        syncBaselineUtc: checkpointBefore.syncBaselineUtc,
         checkpointBeforeUtc: checkpointBefore.lastProcessedReceivedAtUtc,
         checkpointAfterUtc: checkpointBefore.lastProcessedReceivedAtUtc,
+        syncStatus: checkpointBefore.syncStatus,
       );
     }
 
@@ -2859,13 +3104,18 @@ class FinanceController extends ChangeNotifier {
           trigger: trigger,
           executed: false,
           skippedBecauseLocked: true,
+          syncBaselineUtc: checkpointBefore.syncBaselineUtc,
           checkpointBeforeUtc: checkpointBefore.lastProcessedReceivedAtUtc,
           checkpointAfterUtc: checkpointBefore.lastProcessedReceivedAtUtc,
+          syncStatus: checkpointBefore.syncStatus,
         );
       }
     }
 
     DateTime? windowStartUtc;
+    DateTime? syncBaselineUtc = checkpointBefore.syncBaselineUtc;
+    final recoveredFromInterruption = checkpointBefore.scanInProgress ||
+        checkpointBefore.syncStatus == SmsSyncStatus.interrupted;
     try {
       if (!_isDisposed) {
         _state = _state.copyWith(
@@ -2878,42 +3128,132 @@ class FinanceController extends ChangeNotifier {
       }
 
       final nowUtc = _nowUtcProvider().toUtc();
+      syncBaselineUtc ??= await _repository.ensureSmsSyncBaseline(nowUtc);
       await _repository.recordSmsScanAttempt(nowUtc);
+      await _repository.updateSmsSyncMetadata(
+        syncStatus: SmsSyncStatus.syncing,
+        scanInProgress: true,
+        permissionPreviouslyGranted: true,
+      );
 
+      // Preserve legacy 7-day lookback when an existing test/install already
+      // called computeInboxReadWindowStartUtc with no persisted baseline prior
+      // to this scan. Only pass syncBaselineUtc when it was persisted before
+      // this scan started (so delayed permission grants never lose history!).
+      final effectiveBaseline = checkpointBefore.syncBaselineUtc;
       windowStartUtc = FinanceSmsInboxScanner.computeInboxReadWindowStartUtc(
         checkpointUtc: checkpointBefore.lastProcessedReceivedAtUtc,
+        syncBaselineUtc: effectiveBaseline,
         nowUtc: nowUtc,
       );
-      final rawMessages = await service.readInboxMessages(
-        sinceUtc: windowStartUtc,
-      );
-      final inboxMessages = rawMessages
-          .map(
-            (m) => SmsInboxMessage(
-              deviceMessageId: m.deviceMessageId,
-              senderAddress: m.senderAddress,
-              body: m.body,
-              receivedAtUtc: m.receivedAtUtc,
-            ),
-          )
-          .toList(growable: false);
 
-      final committed = await _repository.importInboxSmsBatchWithCheckpoint(
-        messages: inboxMessages,
-        completedAtUtc: nowUtc,
+      var pageStartUtc = windowStartUtc;
+      var totalScanned = 0;
+      var totalImported = 0;
+      var totalUnrecognized = 0;
+      var totalDuplicate = 0;
+      var totalIgnored = 0;
+      var hasMoreBacklog = false;
+      DateTime? earliestSeenUtc;
+      DateTime? latestCheckpointUtc =
+          checkpointBefore.lastProcessedReceivedAtUtc;
+      final allImportedDrafts = <FinanceSmsDraftModel>[];
+
+      for (var batchIdx = 0;
+          batchIdx < FinanceSmsInboxScanner.defaultMaxBatchesPerScan;
+          batchIdx++) {
+        final rawMessages = await service.readInboxMessages(
+          sinceUtc: pageStartUtc,
+          limit: FinanceSmsInboxScanner.defaultInboxBatchSize,
+        );
+        final inboxMessages = rawMessages
+            .map(
+              (m) => SmsInboxMessage(
+                deviceMessageId: m.deviceMessageId,
+                senderAddress: m.senderAddress,
+                body: m.body,
+                receivedAtUtc: m.receivedAtUtc,
+              ),
+            )
+            .toList(growable: false);
+
+        if (inboxMessages.isNotEmpty) {
+          final sorted =
+              FinanceSmsInboxScanner.sortMessagesChronologically(inboxMessages);
+          final firstMsgTime = sorted.first.receivedAtUtc.toUtc();
+          if (earliestSeenUtc == null ||
+              firstMsgTime.isBefore(earliestSeenUtc)) {
+            earliestSeenUtc = firstMsgTime;
+          }
+        }
+
+        final committed = await _repository.importInboxSmsBatchWithCheckpoint(
+          messages: inboxMessages,
+          completedAtUtc: nowUtc,
+          advanceCheckpoint: true,
+          recordCompletionSuccess: true,
+        );
+
+        totalScanned += inboxMessages.length;
+        totalImported += committed.batch.importedCount;
+        totalUnrecognized += committed.batch.unrecognizedCount;
+        totalDuplicate += committed.batch.duplicateCount;
+        totalIgnored += committed.batch.ignoredCount;
+        latestCheckpointUtc =
+            committed.updatedCheckpointUtc ?? latestCheckpointUtc;
+        allImportedDrafts.addAll(committed.batch.importedDrafts);
+
+        final hitBatchCap =
+            rawMessages.length >= FinanceSmsInboxScanner.defaultInboxBatchSize;
+        if (!hitBatchCap) {
+          hasMoreBacklog = false;
+          break;
+        }
+        if (batchIdx == FinanceSmsInboxScanner.defaultMaxBatchesPerScan - 1) {
+          hasMoreBacklog = true;
+          break;
+        }
+        final nextPageStart = committed.updatedCheckpointUtc;
+        if (nextPageStart == null || !nextPageStart.isAfter(pageStartUtc)) {
+          // Guard against identical-timestamp bursts causing an infinite loop.
+          hasMoreBacklog = true;
+          break;
+        }
+        pageStartUtc = nextPageStart;
+      }
+
+      final olderHistoryLimited = checkpointBefore.olderHistoryLimited ||
+          FinanceSmsInboxScanner.detectOlderHistoryPossiblyMissing(
+            syncBaselineUtc: checkpointBefore.syncBaselineUtc,
+            priorCheckpointUtc: checkpointBefore.lastProcessedReceivedAtUtc,
+            earliestReturnedMessageUtc: earliestSeenUtc,
+            nowUtc: nowUtc,
+          );
+      final finalSyncStatus =
+          hasMoreBacklog ? SmsSyncStatus.behind : SmsSyncStatus.ok;
+
+      await _repository.updateSmsSyncMetadata(
+        syncStatus: finalSyncStatus,
+        scanInProgress: false,
+        consecutiveFailureCount: 0,
+        clearLastErrorSummary: true,
+        olderHistoryLimited: olderHistoryLimited,
+        earliestScannedMessageUtc: earliestSeenUtc,
+        hasBacklogRemaining: hasMoreBacklog,
+        permissionPreviouslyGranted: true,
       );
 
-      if (committed.batch.importedDrafts.isNotEmpty) {
+      if (allImportedDrafts.isNotEmpty) {
         if (_onSmsDraftsImported != null) {
           try {
-            await _onSmsDraftsImported(committed.batch.importedDrafts);
+            await _onSmsDraftsImported(allImportedDrafts);
           } catch (_) {
             // Review-reopen errors never fail committed SMS persistence.
           }
         }
         if (_onSmsDraftsPersisted != null) {
           try {
-            await _onSmsDraftsPersisted(committed.batch.importedDrafts);
+            await _onSmsDraftsPersisted(allImportedDrafts);
           } catch (_) {
             // Notification delivery errors never fail committed SMS persistence.
           }
@@ -2931,23 +3271,35 @@ class FinanceController extends ChangeNotifier {
         await _hydrateState();
       }
 
+      final updatedCheckpoint = await _repository.getSmsScanCheckpointState();
+      await _emitSyncHealth(
+        permissionStatus: permissionStatus,
+        checkpoint: updatedCheckpoint,
+        nowUtc: nowUtc,
+      );
+
       final result = SmsInboxScanResult(
         trigger: trigger,
         executed: true,
-        scannedMessageCount: inboxMessages.length,
-        importedCount: committed.batch.importedCount,
-        unrecognizedCount: committed.batch.unrecognizedCount,
-        duplicateCount: committed.batch.duplicateCount,
-        ignoredCount: committed.batch.ignoredCount,
+        scannedMessageCount: totalScanned,
+        importedCount: totalImported,
+        unrecognizedCount: totalUnrecognized,
+        duplicateCount: totalDuplicate,
+        ignoredCount: totalIgnored,
+        syncBaselineUtc: syncBaselineUtc,
         windowStartUtc: windowStartUtc,
         checkpointBeforeUtc: checkpointBefore.lastProcessedReceivedAtUtc,
-        checkpointAfterUtc: committed.updatedCheckpointUtc ??
-            checkpointBefore.lastProcessedReceivedAtUtc,
+        checkpointAfterUtc: latestCheckpointUtc,
+        hasMoreBacklog: hasMoreBacklog,
+        olderHistoryLimited: olderHistoryLimited,
+        recoveredFromInterruption: recoveredFromInterruption,
+        syncStatus: finalSyncStatus,
       );
 
       if (!_isDisposed) {
         _state = _state.copyWith(
           isSmsScanning: false,
+          smsScanCheckpoint: updatedCheckpoint,
           lastSmsScanResult: result,
           clearError: true,
         );
@@ -2955,17 +3307,38 @@ class FinanceController extends ChangeNotifier {
       }
       return result;
     } catch (_) {
+      final nextFailureCount = checkpointBefore.consecutiveFailureCount + 1;
+      const sanitizedError =
+          'Unable to complete SMS inbox scan. Your saved data and checkpoint were preserved.';
+      try {
+        await _repository.updateSmsSyncMetadata(
+          syncStatus: SmsSyncStatus.failed,
+          scanInProgress: false,
+          consecutiveFailureCount: nextFailureCount,
+          lastErrorSummary: sanitizedError,
+        );
+      } catch (_) {}
       SmsScanCheckpointState? latestCheckpoint;
       try {
         latestCheckpoint = await _repository.getSmsScanCheckpointState();
       } catch (_) {}
+      if (latestCheckpoint != null) {
+        await _emitSyncHealth(
+          permissionStatus: permissionStatus,
+          checkpoint: latestCheckpoint,
+          nowUtc: _nowUtcProvider().toUtc(),
+        );
+      }
       final failResult = SmsInboxScanResult(
         trigger: trigger,
         executed: false,
+        syncBaselineUtc: syncBaselineUtc,
         windowStartUtc: windowStartUtc,
         checkpointBeforeUtc: checkpointBefore.lastProcessedReceivedAtUtc,
         checkpointAfterUtc: latestCheckpoint?.lastProcessedReceivedAtUtc ??
             checkpointBefore.lastProcessedReceivedAtUtc,
+        recoveredFromInterruption: recoveredFromInterruption,
+        syncStatus: SmsSyncStatus.failed,
         errorMessage: 'Unable to complete SMS inbox scan.',
       );
       if (!_isDisposed) {

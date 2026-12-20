@@ -962,6 +962,47 @@ class _FakeFinanceRepository implements IFinanceRepository {
       _smsCheckpoint;
 
   @override
+  Future<DateTime> ensureSmsSyncBaseline(DateTime initialUtc) async {
+    final existing = _smsCheckpoint.syncBaselineUtc;
+    if (existing != null) return existing.toUtc();
+    final normalized = initialUtc.toUtc();
+    _smsCheckpoint = _smsCheckpoint.copyWith(syncBaselineUtc: normalized);
+    return normalized;
+  }
+
+  @override
+  Future<void> updateSmsSyncMetadata({
+    SmsSyncStatus? syncStatus,
+    bool? scanInProgress,
+    int? consecutiveFailureCount,
+    String? lastErrorSummary,
+    bool clearLastErrorSummary = false,
+    bool? olderHistoryLimited,
+    DateTime? earliestScannedMessageUtc,
+    bool? hasBacklogRemaining,
+    bool? permissionPreviouslyGranted,
+  }) async {
+    DateTime? nextEarliest = _smsCheckpoint.earliestScannedMessageUtc;
+    if (earliestScannedMessageUtc != null) {
+      final candidate = earliestScannedMessageUtc.toUtc();
+      if (nextEarliest == null || candidate.isBefore(nextEarliest)) {
+        nextEarliest = candidate;
+      }
+    }
+    _smsCheckpoint = _smsCheckpoint.copyWith(
+      syncStatus: syncStatus,
+      scanInProgress: scanInProgress,
+      consecutiveFailureCount: consecutiveFailureCount,
+      lastErrorSummary: lastErrorSummary,
+      clearLastErrorSummary: clearLastErrorSummary,
+      olderHistoryLimited: olderHistoryLimited,
+      earliestScannedMessageUtc: nextEarliest,
+      hasBacklogRemaining: hasBacklogRemaining,
+      permissionPreviouslyGranted: permissionPreviouslyGranted,
+    );
+  }
+
+  @override
   Future<void> setSmsPermissionAsked(bool asked) async {
     _smsCheckpoint = _smsCheckpoint.copyWith(permissionAsked: asked);
   }

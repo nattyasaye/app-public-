@@ -44,6 +44,25 @@ class FinanceSmsDraftAlertSpec {
   });
 }
 
+/// Immutable, low-noise, privacy-safe notification spec for SMS sync health
+/// problems (revoked permission, repeated read failures, interrupted sync, or
+/// falling behind).
+class SmsSyncHealthAlertSpec {
+  final String notificationKey;
+  final String reasonKey;
+  final String title;
+  final String body;
+  final String payload;
+
+  const SmsSyncHealthAlertSpec({
+    required this.notificationKey,
+    required this.reasonKey,
+    required this.title,
+    required this.body,
+    required this.payload,
+  });
+}
+
 /// Pure-domain notification planner for Stage N3:
 /// 1. Configurable daily Finance close reminder (`20:00` `Africa/Addis_Ababa`
 ///    default, bounded 7-day rolling window, completion suppression for
@@ -82,6 +101,14 @@ class FinanceNotificationEngine {
   /// Bounded ring buffer size for persisted SMS notification deduplication
   /// markers so device-local settings stay compact.
   static const int maxPersistedNotifiedMarkers = 500;
+
+  /// Single stable key for low-noise SMS sync health alerts, reusing the
+  /// existing quiet `smsDrafts` notification channel.
+  static const String smsSyncHealthAlertKey = 'sms-sync-health-alert';
+  static const String smsSyncHealthAlertPayload = 'sms_drafts';
+  static const String lastSyncHealthAlertSettingsKey =
+      'device_sms_last_sync_health_alert_v1';
+  static const Duration syncHealthAlertCooldown = Duration(hours: 24);
 
   static String dailyReminderKeyForDate(CalendarDate date) =>
       '$dailyReminderKeyPrefix${date.toIsoString()}';
@@ -321,6 +348,92 @@ class FinanceNotificationEngine {
       body: body,
       payload: smsDraftAlertPayload,
       dedupeMarkers: List<String>.unmodifiable(markers),
+    );
+  }
+
+  /// Decodes the device-local cooldown marker (`{"reason":"...","sentAtUtc":"..."}`).
+  static ({String reason, DateTime sentAtUtc})? decodeLastSyncHealthAlert(
+    String? rawJson,
+  ) {
+    if (rawJson == null || rawJson.trim().isEmpty) return null;
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is! Map) return null;
+      final reason = decoded['reason']?.toString().trim() ?? '';
+      final sentRaw = decoded['sentAtUtc']?.toString().trim() ?? '';
+      final sentAt = DateTime.tryParse(sentRaw)?.toUtc();
+      if (reason.isEmpty || sentAt == null) return null;
+      return (reason: reason, sentAtUtc: sentAt);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String encodeLastSyncHealthAlert({
+    required String reason,
+    required DateTime sentAtUtc,
+  }) {
+    return jsonEncode(<String, String>{
+      'reason': reason.trim(),
+      'sentAtUtc': sentAtUtc.toUtc().toIso8601String(),
+    });
+  }
+
+  /// Builds a restrained, lock-screen-safe alert for unhealthy SMS sync states
+  /// respecting [syncHealthAlertCooldown] per reason key so users are never
+  /// spammed on repeated resumes.
+  static SmsSyncHealthAlertSpec? buildSyncHealthAlertSpec({
+    required SmsSyncHealthEvaluation health,
+    required DateTime nowUtc,
+    String? lastAlertJson,
+    Duration cooldown = syncHealthAlertCooldown,
+  }) {
+    final reason = health.notificationReason?.trim();
+    if (!health.shouldNotify || reason == null || reason.isEmpty) {
+      return null;
+    }
+
+    final last = decodeLastSyncHealthAlert(lastAlertJson);
+    if (last != null && last.reason == reason) {
+      final elapsed = nowUtc.toUtc().difference(last.sentAtUtc);
+      if (!elapsed.isNegative && elapsed < cooldown) {
+        return null;
+      }
+    }
+
+    final (String title, String body) = switch (reason) {
+      'permission_revoked' => (
+          'SMS sync paused',
+          'SMS inbox permission was turned off. Open Finance to restore automatic sync or paste SMS manually.',
+        ),
+      'interrupted' => (
+          'SMS sync interrupted',
+          'A previous SMS sync stopped early. Open Finance to resume safely from the last saved checkpoint.',
+        ),
+      'repeated_failure' => (
+          'SMS sync needs attention',
+          'Automatic SMS sync failed repeatedly. Open Finance to check sync status.',
+        ),
+      'backlog_remaining' => (
+          'SMS sync catching up',
+          'Additional financial SMS messages are waiting to sync. Open Finance to continue safely.',
+        ),
+      'stale_checkpoint' => (
+          'SMS sync is behind',
+          'Daywell has not completed an SMS sync recently. Open Finance to catch up.',
+        ),
+      _ => (
+          'SMS sync needs attention',
+          'Open Finance to review your automatic SMS sync status.',
+        ),
+    };
+
+    return SmsSyncHealthAlertSpec(
+      notificationKey: smsSyncHealthAlertKey,
+      reasonKey: reason,
+      title: title,
+      body: body,
+      payload: smsSyncHealthAlertPayload,
     );
   }
 }

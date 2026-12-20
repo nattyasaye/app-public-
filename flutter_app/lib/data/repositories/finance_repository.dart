@@ -6842,6 +6842,22 @@ class DriftFinanceRepository implements IFinanceRepository {
       'device_sms_estimated_date_draft_ids_json';
   static const String deviceSmsDraftReviewEditsKey =
       'device_sms_draft_review_edits_json';
+  static const String deviceSmsSyncBaselineKey = 'device_sms_sync_baseline_utc';
+  static const String deviceSmsSyncStatusKey = 'device_sms_sync_status';
+  static const String deviceSmsScanInProgressKey =
+      'device_sms_scan_in_progress';
+  static const String deviceSmsConsecutiveFailuresKey =
+      'device_sms_consecutive_failures';
+  static const String deviceSmsLastErrorSummaryKey =
+      'device_sms_last_error_summary';
+  static const String deviceSmsOlderHistoryLimitedKey =
+      'device_sms_older_history_limited';
+  static const String deviceSmsEarliestScannedKey =
+      'device_sms_earliest_scanned_utc';
+  static const String deviceSmsHasBacklogRemainingKey =
+      'device_sms_has_backlog_remaining';
+  static const String deviceSmsPermissionPreviouslyGrantedKey =
+      'device_sms_permission_previously_granted';
 
   Future<String?> _readDeviceSmsSetting(String key) async {
     final row = await (_db.select(_db.appSettings)
@@ -6981,24 +6997,154 @@ class DriftFinanceRepository implements IFinanceRepository {
 
   @override
   Future<SmsScanCheckpointState> getSmsScanCheckpointState() async {
+    final baselineRaw = await _readDeviceSmsSetting(deviceSmsSyncBaselineKey);
     final checkpointRaw =
         await _readDeviceSmsSetting(deviceSmsLastCheckpointKey);
     final attemptRaw = await _readDeviceSmsSetting(deviceSmsLastAttemptKey);
     final successRaw = await _readDeviceSmsSetting(deviceSmsLastSuccessKey);
     final askedRaw = await _readDeviceSmsSetting(deviceSmsPermissionAskedKey);
+    final previouslyGrantedRaw =
+        await _readDeviceSmsSetting(deviceSmsPermissionPreviouslyGrantedKey);
     final enabledRaw =
         await _readDeviceSmsSetting(deviceSmsDailyScanEnabledKey);
     final aliasesRaw = await _readDeviceSmsSetting(deviceSmsSenderAliasesKey);
+    final statusRaw = await _readDeviceSmsSetting(deviceSmsSyncStatusKey);
+    final inProgressRaw =
+        await _readDeviceSmsSetting(deviceSmsScanInProgressKey);
+    final failuresRaw =
+        await _readDeviceSmsSetting(deviceSmsConsecutiveFailuresKey);
+    final lastErrorRaw =
+        await _readDeviceSmsSetting(deviceSmsLastErrorSummaryKey);
+    final olderLimitedRaw =
+        await _readDeviceSmsSetting(deviceSmsOlderHistoryLimitedKey);
+    final earliestRaw = await _readDeviceSmsSetting(deviceSmsEarliestScannedKey);
+    final backlogRaw =
+        await _readDeviceSmsSetting(deviceSmsHasBacklogRemainingKey);
 
     return SmsScanCheckpointState(
+      syncBaselineUtc: EthiopiaClock.tryParseInstantUtc(baselineRaw),
       lastProcessedReceivedAtUtc:
           EthiopiaClock.tryParseInstantUtc(checkpointRaw),
       lastScanAttemptUtc: EthiopiaClock.tryParseInstantUtc(attemptRaw),
       lastSuccessUtc: EthiopiaClock.tryParseInstantUtc(successRaw),
       permissionAsked: askedRaw == 'true',
+      permissionPreviouslyGranted: previouslyGrantedRaw == 'true',
       dailyScanEnabled: enabledRaw == null ? true : enabledRaw == 'true',
       senderAliases: FinanceSmsInboxScanner.parseSenderAliasesJson(aliasesRaw),
+      syncStatus: SmsSyncStatus.fromDbValue(statusRaw),
+      scanInProgress: inProgressRaw == 'true',
+      consecutiveFailureCount: int.tryParse(failuresRaw ?? '') ?? 0,
+      lastErrorSummary:
+          (lastErrorRaw != null && lastErrorRaw.trim().isNotEmpty)
+              ? lastErrorRaw.trim()
+              : null,
+      olderHistoryLimited: olderLimitedRaw == 'true',
+      earliestScannedMessageUtc: EthiopiaClock.tryParseInstantUtc(earliestRaw),
+      hasBacklogRemaining: backlogRaw == 'true',
     );
+  }
+
+  @override
+  Future<DateTime> ensureSmsSyncBaseline(DateTime initialUtc) async {
+    final normalized = initialUtc.toUtc();
+    return _db.transaction(() async {
+      final existingRaw = await _readDeviceSmsSetting(deviceSmsSyncBaselineKey);
+      final existing = EthiopiaClock.tryParseInstantUtc(existingRaw);
+      if (existing != null) {
+        return existing.toUtc();
+      }
+      await _writeDeviceSmsSetting(
+        deviceSmsSyncBaselineKey,
+        EthiopiaClock.toUtcIsoString(normalized),
+        now: normalized,
+      );
+      return normalized;
+    });
+  }
+
+  @override
+  Future<void> updateSmsSyncMetadata({
+    SmsSyncStatus? syncStatus,
+    bool? scanInProgress,
+    int? consecutiveFailureCount,
+    String? lastErrorSummary,
+    bool clearLastErrorSummary = false,
+    bool? olderHistoryLimited,
+    DateTime? earliestScannedMessageUtc,
+    bool? hasBacklogRemaining,
+    bool? permissionPreviouslyGranted,
+  }) async {
+    final now = EthiopiaClock.nowUtc();
+    await _db.transaction(() async {
+      if (syncStatus != null) {
+        await _writeDeviceSmsSetting(
+          deviceSmsSyncStatusKey,
+          syncStatus.dbValue,
+          now: now,
+        );
+      }
+      if (scanInProgress != null) {
+        await _writeDeviceSmsSetting(
+          deviceSmsScanInProgressKey,
+          scanInProgress ? 'true' : 'false',
+          now: now,
+        );
+      }
+      if (consecutiveFailureCount != null) {
+        await _writeDeviceSmsSetting(
+          deviceSmsConsecutiveFailuresKey,
+          consecutiveFailureCount.clamp(0, 10000).toString(),
+          now: now,
+        );
+      }
+      if (clearLastErrorSummary) {
+        await _writeDeviceSmsSetting(
+          deviceSmsLastErrorSummaryKey,
+          '',
+          now: now,
+        );
+      } else if (lastErrorSummary != null) {
+        await _writeDeviceSmsSetting(
+          deviceSmsLastErrorSummaryKey,
+          lastErrorSummary.trim(),
+          now: now,
+        );
+      }
+      if (olderHistoryLimited != null) {
+        await _writeDeviceSmsSetting(
+          deviceSmsOlderHistoryLimitedKey,
+          olderHistoryLimited ? 'true' : 'false',
+          now: now,
+        );
+      }
+      if (earliestScannedMessageUtc != null) {
+        final existingRaw =
+            await _readDeviceSmsSetting(deviceSmsEarliestScannedKey);
+        final existing = EthiopiaClock.tryParseInstantUtc(existingRaw);
+        final candidate = earliestScannedMessageUtc.toUtc();
+        if (existing == null || candidate.isBefore(existing)) {
+          await _writeDeviceSmsSetting(
+            deviceSmsEarliestScannedKey,
+            EthiopiaClock.toUtcIsoString(candidate),
+            now: now,
+          );
+        }
+      }
+      if (hasBacklogRemaining != null) {
+        await _writeDeviceSmsSetting(
+          deviceSmsHasBacklogRemainingKey,
+          hasBacklogRemaining ? 'true' : 'false',
+          now: now,
+        );
+      }
+      if (permissionPreviouslyGranted != null) {
+        await _writeDeviceSmsSetting(
+          deviceSmsPermissionPreviouslyGrantedKey,
+          permissionPreviouslyGranted ? 'true' : 'false',
+          now: now,
+        );
+      }
+    });
   }
 
   @override
@@ -7204,6 +7350,26 @@ class DriftFinanceRepository implements IFinanceRepository {
       await _writeDeviceSmsSetting(
         deviceSmsLastSuccessKey,
         EthiopiaClock.toUtcIsoString(effectiveCompletedAt),
+        now: effectiveCompletedAt,
+      );
+      await _writeDeviceSmsSetting(
+        deviceSmsScanInProgressKey,
+        'false',
+        now: effectiveCompletedAt,
+      );
+      await _writeDeviceSmsSetting(
+        deviceSmsConsecutiveFailuresKey,
+        '0',
+        now: effectiveCompletedAt,
+      );
+      await _writeDeviceSmsSetting(
+        deviceSmsLastErrorSummaryKey,
+        '',
+        now: effectiveCompletedAt,
+      );
+      await _writeDeviceSmsSetting(
+        deviceSmsSyncStatusKey,
+        SmsSyncStatus.ok.dbValue,
         now: effectiveCompletedAt,
       );
     }

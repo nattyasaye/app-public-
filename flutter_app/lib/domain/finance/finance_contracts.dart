@@ -7,6 +7,7 @@ import 'finance_sms_models.dart';
 export 'double_entry_engine.dart';
 export 'financial_engine.dart';
 export 'finance_models.dart';
+export 'finance_sms_balance_suggester.dart';
 export 'finance_sms_inbox_scanner.dart';
 export 'finance_sms_models.dart';
 export 'finance_sms_parsers.dart';
@@ -432,6 +433,24 @@ abstract class ISmsDraftRepositoryContract {
   // --- Stage 6: Device-Local Inbox Checkpoint & Reliable Batch Import ---
 
   Future<SmsScanCheckpointState> getSmsScanCheckpointState();
+
+  /// Persists the initial SMS sync baseline timestamp once (idempotent).
+  /// Never overwrites or moves an existing baseline forward.
+  Future<DateTime> ensureSmsSyncBaseline(DateTime initialUtc);
+
+  /// Updates device-local SMS sync status and health metadata without altering
+  /// the ledger or moving the sync baseline forward.
+  Future<void> updateSmsSyncMetadata({
+    SmsSyncStatus? syncStatus,
+    bool? scanInProgress,
+    int? consecutiveFailureCount,
+    String? lastErrorSummary,
+    bool clearLastErrorSummary = false,
+    bool? olderHistoryLimited,
+    DateTime? earliestScannedMessageUtc,
+    bool? hasBacklogRemaining,
+    bool? permissionPreviouslyGranted,
+  });
 
   Future<void> setSmsPermissionAsked(bool asked);
 

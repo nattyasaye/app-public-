@@ -775,6 +775,8 @@ class SmsImportBatchResult {
 
 enum SmsScanTrigger {
   manual('manual'),
+  appInit('app_init'),
+  appResume('app_resume'),
   foregroundCatchUp('foreground_catch_up'),
   backgroundWorker('background_worker'),
   permissionGrant('permission_grant'),
@@ -782,6 +784,62 @@ enum SmsScanTrigger {
 
   final String dbValue;
   const SmsScanTrigger(this.dbValue);
+}
+
+enum SmsSyncStatus {
+  idle('idle'),
+  syncing('syncing'),
+  ok('ok'),
+  permissionDenied('permission_denied'),
+  permissionRevoked('permission_revoked'),
+  failed('failed'),
+  interrupted('interrupted'),
+  behind('behind');
+
+  final String dbValue;
+  const SmsSyncStatus(this.dbValue);
+
+  static SmsSyncStatus fromDbValue(String? raw) {
+    switch (raw?.trim().toLowerCase()) {
+      case 'syncing':
+        return SmsSyncStatus.syncing;
+      case 'ok':
+        return SmsSyncStatus.ok;
+      case 'permission_denied':
+        return SmsSyncStatus.permissionDenied;
+      case 'permission_revoked':
+        return SmsSyncStatus.permissionRevoked;
+      case 'failed':
+        return SmsSyncStatus.failed;
+      case 'interrupted':
+        return SmsSyncStatus.interrupted;
+      case 'behind':
+        return SmsSyncStatus.behind;
+      case 'idle':
+      default:
+        return SmsSyncStatus.idle;
+    }
+  }
+}
+
+class SmsSyncHealthEvaluation {
+  final SmsSyncStatus status;
+  final bool shouldNotify;
+  final String? notificationReason;
+  final String? userMessage;
+  final bool isPermissionRevoked;
+  final bool isBehind;
+  final bool isOlderHistoryPossiblyMissing;
+
+  const SmsSyncHealthEvaluation({
+    required this.status,
+    this.shouldNotify = false,
+    this.notificationReason,
+    this.userMessage,
+    this.isPermissionRevoked = false,
+    this.isBehind = false,
+    this.isOlderHistoryPossiblyMissing = false,
+  });
 }
 
 class SmsInboxMessage {
@@ -818,23 +876,43 @@ class SmsSenderIdentification {
 }
 
 class SmsScanCheckpointState {
+  final DateTime? syncBaselineUtc;
   final DateTime? lastProcessedReceivedAtUtc;
   final DateTime? lastScanAttemptUtc;
   final DateTime? lastSuccessUtc;
   final bool permissionAsked;
+  final bool permissionPreviouslyGranted;
   final bool dailyScanEnabled;
   final Map<String, SmsProvider> senderAliases;
+  final SmsSyncStatus syncStatus;
+  final bool scanInProgress;
+  final int consecutiveFailureCount;
+  final String? lastErrorSummary;
+  final bool olderHistoryLimited;
+  final DateTime? earliestScannedMessageUtc;
+  final bool hasBacklogRemaining;
 
   const SmsScanCheckpointState({
+    this.syncBaselineUtc,
     this.lastProcessedReceivedAtUtc,
     this.lastScanAttemptUtc,
     this.lastSuccessUtc,
     this.permissionAsked = false,
+    this.permissionPreviouslyGranted = false,
     this.dailyScanEnabled = true,
     this.senderAliases = const <String, SmsProvider>{},
+    this.syncStatus = SmsSyncStatus.idle,
+    this.scanInProgress = false,
+    this.consecutiveFailureCount = 0,
+    this.lastErrorSummary,
+    this.olderHistoryLimited = false,
+    this.earliestScannedMessageUtc,
+    this.hasBacklogRemaining = false,
   });
 
   SmsScanCheckpointState copyWith({
+    DateTime? syncBaselineUtc,
+    bool clearSyncBaselineUtc = false,
     DateTime? lastProcessedReceivedAtUtc,
     bool clearLastProcessedReceivedAtUtc = false,
     DateTime? lastScanAttemptUtc,
@@ -842,10 +920,23 @@ class SmsScanCheckpointState {
     DateTime? lastSuccessUtc,
     bool clearLastSuccessUtc = false,
     bool? permissionAsked,
+    bool? permissionPreviouslyGranted,
     bool? dailyScanEnabled,
     Map<String, SmsProvider>? senderAliases,
+    SmsSyncStatus? syncStatus,
+    bool? scanInProgress,
+    int? consecutiveFailureCount,
+    String? lastErrorSummary,
+    bool clearLastErrorSummary = false,
+    bool? olderHistoryLimited,
+    DateTime? earliestScannedMessageUtc,
+    bool clearEarliestScannedMessageUtc = false,
+    bool? hasBacklogRemaining,
   }) {
     return SmsScanCheckpointState(
+      syncBaselineUtc: clearSyncBaselineUtc
+          ? null
+          : (syncBaselineUtc ?? this.syncBaselineUtc),
       lastProcessedReceivedAtUtc: clearLastProcessedReceivedAtUtc
           ? null
           : (lastProcessedReceivedAtUtc ?? this.lastProcessedReceivedAtUtc),
@@ -855,8 +946,22 @@ class SmsScanCheckpointState {
       lastSuccessUtc:
           clearLastSuccessUtc ? null : (lastSuccessUtc ?? this.lastSuccessUtc),
       permissionAsked: permissionAsked ?? this.permissionAsked,
+      permissionPreviouslyGranted:
+          permissionPreviouslyGranted ?? this.permissionPreviouslyGranted,
       dailyScanEnabled: dailyScanEnabled ?? this.dailyScanEnabled,
       senderAliases: senderAliases ?? this.senderAliases,
+      syncStatus: syncStatus ?? this.syncStatus,
+      scanInProgress: scanInProgress ?? this.scanInProgress,
+      consecutiveFailureCount:
+          consecutiveFailureCount ?? this.consecutiveFailureCount,
+      lastErrorSummary: clearLastErrorSummary
+          ? null
+          : (lastErrorSummary ?? this.lastErrorSummary),
+      olderHistoryLimited: olderHistoryLimited ?? this.olderHistoryLimited,
+      earliestScannedMessageUtc: clearEarliestScannedMessageUtc
+          ? null
+          : (earliestScannedMessageUtc ?? this.earliestScannedMessageUtc),
+      hasBacklogRemaining: hasBacklogRemaining ?? this.hasBacklogRemaining,
     );
   }
 }
@@ -872,9 +977,14 @@ class SmsInboxScanResult {
   final int unrecognizedCount;
   final int duplicateCount;
   final int ignoredCount;
+  final DateTime? syncBaselineUtc;
   final DateTime? windowStartUtc;
   final DateTime? checkpointBeforeUtc;
   final DateTime? checkpointAfterUtc;
+  final bool hasMoreBacklog;
+  final bool olderHistoryLimited;
+  final bool recoveredFromInterruption;
+  final SmsSyncStatus syncStatus;
   final String? errorMessage;
 
   const SmsInboxScanResult({
@@ -888,9 +998,14 @@ class SmsInboxScanResult {
     this.unrecognizedCount = 0,
     this.duplicateCount = 0,
     this.ignoredCount = 0,
+    this.syncBaselineUtc,
     this.windowStartUtc,
     this.checkpointBeforeUtc,
     this.checkpointAfterUtc,
+    this.hasMoreBacklog = false,
+    this.olderHistoryLimited = false,
+    this.recoveredFromInterruption = false,
+    this.syncStatus = SmsSyncStatus.idle,
     this.errorMessage,
   });
 }

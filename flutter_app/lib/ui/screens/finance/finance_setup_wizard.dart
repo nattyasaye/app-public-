@@ -6,6 +6,9 @@ import '../../../core/date/shared_date.dart';
 import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
+import '../../../domain/finance/finance_sms_balance_suggester.dart';
+import '../../../domain/finance/finance_sms_models.dart';
+import '../../widgets/finance/finance_account_sheets.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'finance_formatters.dart';
@@ -111,6 +114,26 @@ class FinanceSetupWizardState extends State<FinanceSetupWizard> {
 
   bool _isSaving = false;
   String? _errorText;
+  List<SmsInboxMessage> _rawInboxMessages = const <SmsInboxMessage>[];
+  bool _suggestionDismissed = false;
+  String _suggestionAppliedKey = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl.addListener(_onNameChangedForSuggestion);
+    widget.controller.readRawInboxMessagesForBalanceSuggestion().then((loaded) {
+      if (!mounted || loaded.isEmpty) return;
+      setState(() => _rawInboxMessages = loaded);
+    });
+  }
+
+  void _onNameChangedForSuggestion() {
+    if (!mounted || _editingIndex != null) return;
+    setState(() {
+      _suggestionDismissed = false;
+    });
+  }
 
   bool get canStepBack =>
       _step != _SetupWizardStep.addAccountPrompt && !_isSaving;
@@ -137,6 +160,7 @@ class FinanceSetupWizardState extends State<FinanceSetupWizard> {
 
   @override
   void dispose() {
+    _nameCtrl.removeListener(_onNameChangedForSuggestion);
     _nameCtrl.dispose();
     _balanceCtrl.dispose();
     super.dispose();
@@ -190,6 +214,8 @@ class FinanceSetupWizardState extends State<FinanceSetupWizard> {
       _balanceCtrl.text = '';
       _subType = preset?.subType ?? AccountSubType.bank;
       _openingDate = CalendarDate.today();
+      _suggestionDismissed = false;
+      _suggestionAppliedKey = '';
       _step = _SetupWizardStep.enterDetails;
     });
   }
@@ -570,7 +596,12 @@ class FinanceSetupWizardState extends State<FinanceSetupWizard> {
                 ),
               ],
               onChanged: (val) {
-                if (val != null) setState(() => _subType = val);
+                if (val != null) {
+                  setState(() {
+                    _subType = val;
+                    _suggestionDismissed = false;
+                  });
+                }
               },
             ),
             DaywellTextField.finance(
@@ -599,6 +630,66 @@ class FinanceSetupWizardState extends State<FinanceSetupWizard> {
             ),
           ],
         ),
+        if (_editingIndex == null && !_suggestionDismissed)
+          Builder(
+            builder: (_) {
+              final stagedAccounts = <AccountModel>[
+                ...widget.controller.state.accounts,
+                for (final d in _drafts)
+                  AccountModel(
+                    id: d.id,
+                    name: d.name,
+                    type: d.accountType,
+                    subType: d.subType,
+                    currencyCode: 'ETB',
+                    openingBalanceCents: d.openingBalanceCents,
+                    openingBalanceDate: d.openingDate.toIsoString(),
+                  ),
+              ];
+              final suggestionResult =
+                  FinanceSmsBalanceSuggester.suggestForNewAccount(
+                accountName: _nameCtrl.text,
+                accountSubType: _subType,
+                existingAccounts: stagedAccounts,
+                smsDrafts: widget.controller.state.smsDrafts,
+                rawInboxMessages: _rawInboxMessages,
+                senderAliases:
+                    widget.controller.state.smsScanCheckpoint.senderAliases,
+                nowUtc: EthiopiaClock.nowUtc(),
+              );
+              final suggestion = suggestionResult.suggestion;
+              final appliedKey = suggestion == null
+                  ? ''
+                  : '${suggestion.provider.dbValue}:'
+                      '${suggestion.suggestedBalanceCents}:'
+                      '${suggestion.balanceTimestampUtc.toIso8601String()}';
+              return FinanceSmsBalanceSuggestionCard(
+                result: suggestionResult,
+                isApplied: suggestion != null &&
+                    _suggestionAppliedKey == appliedKey &&
+                    _balanceCtrl.text.trim() ==
+                        FinanceUiFormatters.formatCentsAsInput(
+                          suggestion.suggestedBalanceCents,
+                        ),
+                onUseSuggestion: (picked) {
+                  setState(() {
+                    _balanceCtrl.text = FinanceUiFormatters.formatCentsAsInput(
+                      picked.suggestedBalanceCents,
+                    );
+                    _openingDate = picked.suggestedOpeningDate;
+                    _suggestionAppliedKey =
+                        '${picked.provider.dbValue}:'
+                        '${picked.suggestedBalanceCents}:'
+                        '${picked.balanceTimestampUtc.toIso8601String()}';
+                    _errorText = null;
+                  });
+                },
+                onDismiss: () {
+                  setState(() => _suggestionDismissed = true);
+                },
+              );
+            },
+          ),
         SizedBox(height: metrics.spacingMd),
         _buildActionRow(
           context,

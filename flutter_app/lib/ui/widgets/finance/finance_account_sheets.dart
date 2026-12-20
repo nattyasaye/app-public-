@@ -7,6 +7,8 @@ import '../../../core/date/shared_date.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/finance_reconciliation.dart';
+import '../../../domain/finance/finance_sms_balance_suggester.dart';
+import '../../../domain/finance/finance_sms_models.dart';
 import '../../screens/finance/finance_composer_sheet.dart';
 import '../../screens/finance/finance_formatters.dart';
 import '../../screens/finance/finance_sms_drafts_sheet.dart';
@@ -953,12 +955,41 @@ class FinanceAccountSheets {
         ? 'ETB'
         : FinanceUiFormatters.currencyDisplayLabel(existing.currencyCode);
     final currencySuffix = isLegacyLockedCurrency ? currencyBadgeLabel : 'ETB';
+    var rawInboxMessages = const <SmsInboxMessage>[];
+    var didKickOffInboxLoad = false;
+    var suggestionDismissed = false;
+    var suggestionAppliedKey = '';
 
     Widget buildSheet(BuildContext sheetCtx) {
       return StatefulBuilder(
         builder: (ctx, setModalState) {
           final semantic = ctx.daywellColors;
           final metrics = ctx.daywellMetrics;
+
+          if (existing == null && !didKickOffInboxLoad) {
+            didKickOffInboxLoad = true;
+            unawaited(
+              controller.readRawInboxMessagesForBalanceSuggestion().then(
+                (loaded) {
+                  if (!ctx.mounted || loaded.isEmpty) return;
+                  setModalState(() => rawInboxMessages = loaded);
+                },
+              ),
+            );
+          }
+
+          final balanceSuggestionResult = existing == null
+              ? FinanceSmsBalanceSuggester.suggestForNewAccount(
+                  accountName: nameCtrl.text,
+                  accountSubType: subType,
+                  existingAccounts: controller.state.accounts,
+                  smsDrafts: controller.state.smsDrafts,
+                  rawInboxMessages: rawInboxMessages,
+                  senderAliases:
+                      controller.state.smsScanCheckpoint.senderAliases,
+                  nowUtc: EthiopiaClock.nowUtc(),
+                )
+              : null;
 
           Future<void> submitAccount() async {
             final name = nameCtrl.text.trim();
@@ -1104,6 +1135,11 @@ class FinanceAccountSheets {
                       controller: nameCtrl,
                       label: 'Account Name',
                       isRequired: true,
+                      onChanged: existing == null
+                          ? (_) => setModalState(() {
+                                suggestionDismissed = false;
+                              })
+                          : null,
                     ),
                     DaywellDropdownField<AccountSubType>.finance(
                       style: DaywellFinanceDropdownStyle.borderless,
@@ -1132,7 +1168,12 @@ class FinanceAccountSheets {
                         ),
                       ],
                       onChanged: (val) {
-                        if (val != null) setModalState(() => subType = val);
+                        if (val != null) {
+                          setModalState(() {
+                            subType = val;
+                            suggestionDismissed = false;
+                          });
+                        }
                       },
                     ),
                     DaywellTextField.finance(
@@ -1169,6 +1210,39 @@ class FinanceAccountSheets {
                     ),
                   ],
                 ),
+                if (existing == null &&
+                    balanceSuggestionResult != null &&
+                    !suggestionDismissed) ...[
+                  FinanceSmsBalanceSuggestionCard(
+                    result: balanceSuggestionResult,
+                    isApplied: balanceSuggestionResult.suggestion != null &&
+                        suggestionAppliedKey ==
+                            '${balanceSuggestionResult.suggestion!.provider.dbValue}:'
+                                '${balanceSuggestionResult.suggestion!.suggestedBalanceCents}:'
+                                '${balanceSuggestionResult.suggestion!.balanceTimestampUtc.toIso8601String()}' &&
+                        balCtrl.text.trim() ==
+                            FinanceUiFormatters.formatCentsAsInput(
+                              balanceSuggestionResult
+                                  .suggestion!.suggestedBalanceCents,
+                            ),
+                    onUseSuggestion: (suggestion) {
+                      setModalState(() {
+                        balCtrl.text = FinanceUiFormatters.formatCentsAsInput(
+                          suggestion.suggestedBalanceCents,
+                        );
+                        openingDate = suggestion.suggestedOpeningDate;
+                        suggestionAppliedKey =
+                            '${suggestion.provider.dbValue}:'
+                            '${suggestion.suggestedBalanceCents}:'
+                            '${suggestion.balanceTimestampUtc.toIso8601String()}';
+                        error = null;
+                      });
+                    },
+                    onDismiss: () {
+                      setModalState(() => suggestionDismissed = true);
+                    },
+                  ),
+                ],
                 SizedBox(height: metrics.spacingMd),
                 DaywellButton.finance(
                   label: existing == null ? 'Create Account' : 'Save Account',
@@ -1278,6 +1352,195 @@ class FinanceAccountSheets {
             tone: FinanceAmountTone.muted,
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Compact, token-compliant suggestion card shown when creating a new
+/// supported bank or mobile-money account.
+///
+/// Strictly hidden for cash accounts, never auto-confirms an opening balance,
+/// and displays source timestamp, association confidence, staleness, and
+/// double-counting cut-off warnings transparently.
+class FinanceSmsBalanceSuggestionCard extends StatelessWidget {
+  final SmsOpeningBalanceSuggestionResult result;
+  final ValueChanged<SmsOpeningBalanceSuggestion> onUseSuggestion;
+  final VoidCallback onDismiss;
+  final bool isApplied;
+
+  const FinanceSmsBalanceSuggestionCard({
+    super.key,
+    required this.result,
+    required this.onUseSuggestion,
+    required this.onDismiss,
+    this.isApplied = false,
+  });
+
+  static String _formatEatTimestamp(DateTime utc) {
+    final ldt = LocalDateTime.fromUtcInstant(utc);
+    final hh = ldt.hour.toString().padLeft(2, '0');
+    final mm = ldt.minute.toString().padLeft(2, '0');
+    return '${ldt.date.toIsoString()} $hh:$mm EAT';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (result.status == SmsOpeningBalanceSuggestionStatus.unavailable) {
+      final reason = result.reason;
+      if (reason == SmsBalanceSuggestionUnavailableReason.cashAccountManualOnly ||
+          reason ==
+              SmsBalanceSuggestionUnavailableReason.unsupportedAccountType ||
+          reason == SmsBalanceSuggestionUnavailableReason.unsupportedProvider ||
+          reason == SmsBalanceSuggestionUnavailableReason.noMatchingSmsFound ||
+          result.explanation == null) {
+        return const SizedBox.shrink();
+      }
+      final metrics = context.daywellMetrics;
+      return Padding(
+        padding: EdgeInsets.only(top: metrics.spacingSm),
+        child: DaywellStatusBanner.finance(
+          tone: DaywellStatusTone.info,
+          title: 'Enter Balance Manually',
+          message: result.explanation!,
+        ),
+      );
+    }
+
+    if (result.status == SmsOpeningBalanceSuggestionStatus.ambiguous) {
+      final metrics = context.daywellMetrics;
+      final hints = result.detectedAccountHints.isEmpty
+          ? ''
+          : ' Detected: ${result.detectedAccountHints.join(', ')}.';
+      return Padding(
+        padding: EdgeInsets.only(top: metrics.spacingSm),
+        child: DaywellStatusBanner.finance(
+          tone: DaywellStatusTone.warning,
+          title: 'Multiple SMS Accounts Found',
+          message: '${result.explanation ?? ''}$hints',
+        ),
+      );
+    }
+
+    final suggestion = result.suggestion;
+    if (suggestion == null) return const SizedBox.shrink();
+
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final hairline = context.daywellHairline;
+    final formattedAmount = FinanceUiFormatters.formatEtbCents(
+      suggestion.suggestedBalanceCents,
+    );
+    final hintLabel = suggestion.maskedAccountHint != null &&
+            suggestion.maskedAccountHint!.trim().isNotEmpty
+        ? ' · ${suggestion.maskedAccountHint}'
+        : '';
+
+    return Padding(
+      padding: EdgeInsets.only(top: metrics.spacingSm),
+      child: DaywellCard(
+        key: const Key('finance_sms_balance_suggestion_card'),
+        color: semantic.groupedSecondaryBackground,
+        borderColor: suggestion.isStale ||
+                suggestion.doubleCountingRisk ==
+                    SmsOpeningBalanceDoubleCountingRisk.earlierSmsDraftsExist
+            ? semantic.warning
+            : semantic.tint.withValues(alpha: 0.45),
+        borderWidth: hairline,
+        borderRadius: metrics.groupedSectionRadius,
+        elevation: metrics.elevationNone,
+        padding: EdgeInsets.all(metrics.spacingCompact),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Suggested from ${suggestion.provider.displayName} SMS',
+                    style: DaywellTypography.subhead(
+                      color: semantic.labelPrimary,
+                    ).copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                DaywellStatusBadge.finance(
+                  label: suggestion.isStale
+                      ? 'Older SMS'
+                      : (suggestion.associationConfirmed
+                          ? 'Matched'
+                          : 'Check match'),
+                  tone: suggestion.isStale
+                      ? DaywellStatusTone.warning
+                      : (suggestion.associationConfirmed
+                          ? DaywellStatusTone.success
+                          : DaywellStatusTone.warning),
+                  showIcon: false,
+                  compact: true,
+                ),
+              ],
+            ),
+            SizedBox(height: metrics.spacingXxs),
+            FinanceAmountText(
+              text: formattedAmount,
+              tone: FinanceAmountTone.neutral,
+              isProminent: true,
+            ),
+            SizedBox(height: metrics.spacingXxs),
+            Text(
+              'From SMS balance message$hintLabel · '
+              '${_formatEatTimestamp(suggestion.balanceTimestampUtc)}',
+              style: DaywellTypography.footnote(
+                color: semantic.labelSecondary,
+              ),
+            ),
+            if (suggestion.isStale) ...[
+              SizedBox(height: metrics.spacingXs),
+              Text(
+                'This SMS balance is older. Verify it matches your current '
+                'balance before saving.',
+                style: DaywellTypography.footnote(
+                  color: semantic.warning,
+                ),
+              ),
+            ],
+            if (suggestion.doubleCountingExplanation != null) ...[
+              SizedBox(height: metrics.spacingXs),
+              Text(
+                suggestion.doubleCountingExplanation!,
+                style: DaywellTypography.footnote(
+                  color: suggestion.doubleCountingRisk ==
+                          SmsOpeningBalanceDoubleCountingRisk
+                              .earlierSmsDraftsExist
+                      ? semantic.warning
+                      : semantic.labelSecondary,
+                ),
+              ),
+            ],
+            SizedBox(height: metrics.spacingSm),
+            Wrap(
+              spacing: metrics.spacingXs,
+              runSpacing: metrics.spacingXs,
+              children: [
+                DaywellButton.finance(
+                  key: const Key('finance_use_sms_balance_btn'),
+                  label: isApplied ? 'SMS Balance Applied' : 'Use SMS Balance',
+                  variant: isApplied
+                      ? DaywellFinanceButtonVariant.tinted
+                      : DaywellFinanceButtonVariant.filled,
+                  size: DaywellFinanceButtonSize.small,
+                  onPressed: () => onUseSuggestion(suggestion),
+                ),
+                DaywellButton.finance(
+                  key: const Key('finance_dismiss_sms_balance_btn'),
+                  label: 'Enter Manually',
+                  variant: DaywellFinanceButtonVariant.plain,
+                  size: DaywellFinanceButtonSize.small,
+                  onPressed: onDismiss,
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

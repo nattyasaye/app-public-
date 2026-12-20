@@ -6808,10 +6808,11 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                       },
               ),
             ] else if (isReadDenied) ...[
-              const DaywellStatusBanner(
+              DaywellStatusBanner(
                 tone: DaywellStatusTone.warning,
-                message:
-                    'Inbox reading is not granted. Immediate broadcast detection (if enabled) and manual SMS paste continue working normally.',
+                message: checkpoint.permissionPreviouslyGranted
+                    ? 'SMS inbox access was turned off. Automatic sync is paused until you re-enable READ_SMS in App Settings. Manual SMS paste and transaction entry continue working normally.'
+                    : 'Inbox reading is not granted. Immediate broadcast detection (if enabled) and manual SMS paste continue working normally.',
               ),
               const SizedBox(height: SharedDesignTokens.spacingXs),
               DaywellButton(
@@ -6851,6 +6852,11 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                     widget.controller.setSmsDailyScanEnabled(enabled),
               ),
               Text(
+                'Sync baseline: ${_formatUtcAddisLabel(checkpoint.syncBaselineUtc)}',
+                style: textTheme.bodySmall
+                    ?.copyWith(color: semantic.textSecondary),
+              ),
+              Text(
                 'Last completed scan: ${_formatUtcAddisLabel(checkpoint.lastSuccessUtc)}',
                 style: textTheme.bodySmall
                     ?.copyWith(color: semantic.textSecondary),
@@ -6860,6 +6866,38 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 style: textTheme.bodySmall
                     ?.copyWith(color: semantic.textSecondary),
               ),
+              if (checkpoint.scanInProgress ||
+                  checkpoint.syncStatus == SmsSyncStatus.interrupted) ...[
+                const SizedBox(height: SharedDesignTokens.spacingXs),
+                const DaywellStatusBanner(
+                  tone: DaywellStatusTone.warning,
+                  message:
+                      'Previous SMS sync was interrupted. Tap Scan Inbox Now or resume Daywell to continue safely from the saved checkpoint.',
+                ),
+              ] else if (checkpoint.syncStatus == SmsSyncStatus.failed &&
+                  checkpoint.lastErrorSummary != null) ...[
+                const SizedBox(height: SharedDesignTokens.spacingXs),
+                DaywellStatusBanner(
+                  tone: DaywellStatusTone.warning,
+                  message: checkpoint.lastErrorSummary!,
+                ),
+              ] else if (checkpoint.hasBacklogRemaining ||
+                  checkpoint.syncStatus == SmsSyncStatus.behind) ...[
+                const SizedBox(height: SharedDesignTokens.spacingXs),
+                const DaywellStatusBanner(
+                  tone: DaywellStatusTone.info,
+                  message:
+                      'Additional SMS messages remain to be synced. Daywell will catch up safely without skipping older messages.',
+                ),
+              ],
+              if (checkpoint.olderHistoryLimited) ...[
+                const SizedBox(height: SharedDesignTokens.spacingXs),
+                Text(
+                  'Some SMS messages from before the earliest message on this device may no longer be available.',
+                  style: textTheme.bodySmall
+                      ?.copyWith(color: semantic.textSecondary),
+                ),
+              ],
             ] else ...[
               Text(
                 'Inbox reading is unavailable on this device.',
