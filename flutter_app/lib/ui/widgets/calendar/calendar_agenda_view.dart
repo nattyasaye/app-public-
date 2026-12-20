@@ -121,7 +121,8 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
     super.didUpdateWidget(oldWidget);
 
     final anchorChanged = widget.agendaAnchorDate != oldWidget.agendaAnchorDate;
-    final nonceChanged = widget.scrollToDateNonce != oldWidget.scrollToDateNonce;
+    final nonceChanged =
+        widget.scrollToDateNonce != oldWidget.scrollToDateNonce;
     final selectedChanged = widget.selectedDate != oldWidget.selectedDate;
     final cameFromAgendaScroll =
         selectedChanged && widget.selectedDate == _lastScrollEmittedDate;
@@ -133,7 +134,8 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
         widget.selectedDate,
         animate: !anchorChanged,
       );
-    } else if (anchorChanged && !_loadedRange.contains(widget.agendaAnchorDate)) {
+    } else if (anchorChanged &&
+        !_loadedRange.contains(widget.agendaAnchorDate)) {
       setState(() {
         _loadedRange = CalendarAgendaRangeHelper.buildInitialLoadedRange(
           widget.agendaAnchorDate,
@@ -226,10 +228,10 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
     unawaited(
       _scrollController
           .animateTo(
-            targetOffset,
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeOutCubic,
-          )
+        targetOffset,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      )
           .whenComplete(() {
         if (mounted && token == _scrollCommandToken) {
           _isProgrammaticScroll = false;
@@ -361,7 +363,8 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
     CalendarDate? firstVisible;
 
     for (final section in sections) {
-      final box = _sectionKeys[section.dateIso]?.currentContext
+      final box = _sectionKeys[section.dateIso]
+          ?.currentContext
           ?.findRenderObject() as RenderBox?;
       if (box == null || !box.hasSize) continue;
       final topY = box.localToGlobal(Offset.zero).dy;
@@ -442,8 +445,8 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
     final sections = buildResult.sections;
     _pruneUnusedSectionKeys(sections);
 
-    final hasOutsideMatches = buildResult.earlierEventCount > 0 ||
-        buildResult.laterEventCount > 0;
+    final hasOutsideMatches =
+        buildResult.earlierEventCount > 0 || buildResult.laterEventCount > 0;
     final rangeSummary = CalendarAgendaRangeHelper.formatTickerRangeLabel(
       <CalendarDate>[_loadedRange.start, _loadedRange.end],
       widget.primarySystem,
@@ -684,9 +687,8 @@ class _AgendaDaySectionWidget extends StatelessWidget {
     final showRhythmMarker =
         rhythm != null && DailyRhythmCalendarCellMarker.shouldDisplay(rhythm);
 
-    final headingColor = (isToday || isSelected)
-        ? colorScheme.primary
-        : semantic.textPrimary;
+    final headingColor =
+        (isToday || isSelected) ? colorScheme.primary : semantic.textPrimary;
 
     return Container(
       key: CalendarAgendaView.daySectionKey(section.date),
@@ -732,7 +734,8 @@ class _AgendaDaySectionWidget extends StatelessWidget {
               if (showRhythmMarker)
                 Semantics(
                   button: true,
-                  label: '${rhythm.accessibleLabel}. Tap for Daily Rhythm details.',
+                  label:
+                      '${rhythm.accessibleLabel}. Tap for Daily Rhythm details.',
                   excludeSemantics: true,
                   child: InkWell(
                     borderRadius: BorderRadius.circular(
