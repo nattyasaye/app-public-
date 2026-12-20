@@ -141,7 +141,10 @@ void main() {
         );
 
         // Enter corrected principal amount and save edits without posting.
-        await tester.enterText(amountField, '300.50');
+        await tester.enterText(
+          find.widgetWithText(TextFormField, '0.00'),
+          '300.50',
+        );
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
           find.text('Save'),

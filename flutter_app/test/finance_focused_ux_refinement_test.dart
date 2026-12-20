@@ -31,6 +31,20 @@ Future<void> _settle(WidgetTester tester) {
   );
 }
 
+Future<void> _waitForCondition(
+  WidgetTester tester,
+  bool Function() predicate,
+) async {
+  for (var i = 0; i < 40; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+    if (predicate()) break;
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+  }
+  await _settle(tester);
+}
+
 Widget _wrapHost(
   Widget child, {
   ThemeMode themeMode = ThemeMode.light,
@@ -506,18 +520,33 @@ void main() {
 
         // Confirm today's review -> hides card immediately & shows Undo.
         await tester.tap(find.text('Confirm'));
-        await _settle(tester);
+        await _waitForCondition(
+          tester,
+          () => fixture.dailyRhythm.state
+              .dayFor('2026-12-19')
+              .isFinanceComplete,
+        );
         expect(find.byType(DailyFinanceCloseCard), findsNothing);
         expect(find.text('Undo'), findsOneWidget);
 
         // Undo restores the unconfirmed card.
         await tester.tap(find.text('Undo'));
-        await _settle(tester);
+        await _waitForCondition(
+          tester,
+          () => !fixture.dailyRhythm.state
+              .dayFor('2026-12-19')
+              .isFinanceComplete,
+        );
         expect(find.byType(DailyFinanceCloseCard), findsOneWidget);
 
         // Confirm again and verify persistence across reload.
         await tester.tap(find.text('Confirm'));
-        await _settle(tester);
+        await _waitForCondition(
+          tester,
+          () => fixture.dailyRhythm.state
+              .dayFor('2026-12-19')
+              .isFinanceComplete,
+        );
         expect(find.byType(DailyFinanceCloseCard), findsNothing);
         await tester.runAsync(
           () => fixture.dailyRhythm.loadAll(todayInstant: fakeNow),
@@ -553,7 +582,12 @@ void main() {
         // Re-confirm the refreshed review -> hidden again.
         fakeNow = DateTime.utc(2026, 12, 19, 17, 20);
         await tester.tap(find.text('Reconfirm'));
-        await _settle(tester);
+        await _waitForCondition(
+          tester,
+          () => fixture.dailyRhythm.state
+              .dayFor('2026-12-19')
+              .isFinanceComplete,
+        );
         expect(find.byType(DailyFinanceCloseCard), findsNothing);
 
         // Importing the same duplicate SMS messages does NOT reopen review.
@@ -616,6 +650,7 @@ void main() {
             matching: find.byType(Scrollable),
           ),
         );
+        await tester.ensureVisible(resetRow);
         await _settle(tester);
         await tester.tap(resetRow);
         await _settle(tester);
@@ -626,7 +661,12 @@ void main() {
         );
 
         await tester.tap(find.text('Reset Review'));
-        await _settle(tester);
+        await _waitForCondition(
+          tester,
+          () =>
+              fixture.dailyRhythm.state.dayFor(todayIso).financeCloseStatus ==
+              DailyRhythmFinanceCloseStatuses.open,
+        );
         expect(
           fixture.dailyRhythm.state.dayFor(todayIso).financeCloseStatus,
           equals(DailyRhythmFinanceCloseStatuses.open),

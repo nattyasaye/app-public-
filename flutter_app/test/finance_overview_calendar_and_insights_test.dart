@@ -335,16 +335,23 @@ void main() {
         // Zero account tabs inside explorer.
         expect(find.byType(TabBar), findsNothing);
         // Only active accounts shown (Unused Reserve is empty -> hidden).
+        final calendarScrollable = find.descendant(
+          of: find.byKey(FinanceOverviewCalendarSheet.sheetKey),
+          matching: find.byType(Scrollable),
+        );
         expect(
           find.byKey(FinanceOverviewCalendarSheet.accountGroupKey('acc-cbe')),
           findsOneWidget,
         );
-        expect(
-          find.byKey(
-            FinanceOverviewCalendarSheet.accountGroupKey('acc-telebirr'),
-          ),
-          findsOneWidget,
+        final telebirrGroup = find.byKey(
+          FinanceOverviewCalendarSheet.accountGroupKey('acc-telebirr'),
         );
+        await tester.scrollUntilVisible(
+          telebirrGroup,
+          200,
+          scrollable: calendarScrollable,
+        );
+        expect(telebirrGroup, findsOneWidget);
         expect(
           find.byKey(FinanceOverviewCalendarSheet.accountGroupKey('acc-empty')),
           findsNothing,
@@ -357,11 +364,17 @@ void main() {
           month: fixture.today.month,
           day: candidateDay,
         );
-        await tester.tap(
-          find.byKey(
-            FinanceOverviewCalendarSheet.dayCellKey(emptyDate.toIsoString()),
-          ),
+        final emptyDayCell = find.byKey(
+          FinanceOverviewCalendarSheet.dayCellKey(emptyDate.toIsoString()),
         );
+        await tester.scrollUntilVisible(
+          emptyDayCell,
+          -200,
+          scrollable: calendarScrollable,
+        );
+        await tester.ensureVisible(emptyDayCell);
+        await _settle(tester);
+        await tester.tap(emptyDayCell);
         await _settle(tester);
         expect(find.text('No activity on this date'), findsOneWidget);
 
@@ -389,6 +402,11 @@ void main() {
 
         // Tapping a transaction opens FinanceTransactionDetailSheet and returns to selected date.
         final groceriesRow = find.text('Groceries Market').first;
+        await tester.scrollUntilVisible(
+          groceriesRow,
+          200,
+          scrollable: calendarScrollable,
+        );
         await tester.ensureVisible(groceriesRow);
         await _settle(tester);
         await tester.tap(groceriesRow);
@@ -478,19 +496,37 @@ void main() {
         );
         await _settle(tester);
 
-        // 1. Cash Flow card -> Cash Flow sheet -> switch period -> Open Full Reports.
-        await tester.ensureVisible(
-          find.byKey(FinanceOverviewTab.cashFlowCardKey),
+        final overviewScrollable = find.descendant(
+          of: find.byType(FinanceOverviewTab),
+          matching: find.byType(Scrollable),
         );
+
+        // 1. Cash Flow card -> Cash Flow sheet -> switch period -> Open Full Reports.
+        final cashFlowCard = find.byKey(FinanceOverviewTab.cashFlowCardKey);
+        await tester.scrollUntilVisible(
+          cashFlowCard,
+          200,
+          scrollable: overviewScrollable,
+        );
+        await tester.ensureVisible(cashFlowCard);
         await _settle(tester);
-        await tester.tap(find.byKey(FinanceOverviewTab.cashFlowCardKey));
+        await tester.tap(cashFlowCard);
         await _settle(tester);
         expect(find.byKey(FinanceCashFlowSheet.sheetKey), findsOneWidget);
         expect(find.text('Net Cash Flow'), findsOneWidget);
         await tester.tap(find.text('Year'));
         await _settle(tester);
+        final cfScrollable = find.descendant(
+          of: find.byKey(FinanceCashFlowSheet.sheetKey),
+          matching: find.byType(Scrollable),
+        );
         final cfReportsBtn =
             find.byKey(FinanceCashFlowSheet.openReportsButtonKey);
+        await tester.scrollUntilVisible(
+          cfReportsBtn,
+          200,
+          scrollable: cfScrollable,
+        );
         await tester.ensureVisible(cfReportsBtn);
         await _settle(tester);
         await tester.tap(cfReportsBtn);
@@ -498,21 +534,33 @@ void main() {
         expect(openedReports, 1);
 
         // 2. Spending Breakdown card shows "Other" -> sheet -> filter category -> Reports.
-        await tester.ensureVisible(
-          find.byKey(FinanceOverviewTab.spendingBreakdownCardKey),
+        final spendingCard =
+            find.byKey(FinanceOverviewTab.spendingBreakdownCardKey);
+        await tester.scrollUntilVisible(
+          spendingCard,
+          200,
+          scrollable: overviewScrollable,
         );
+        await tester.ensureVisible(spendingCard);
         await _settle(tester);
         expect(find.text('Other'), findsWidgets);
-        await tester.tap(
-          find.byKey(FinanceOverviewTab.spendingBreakdownCardKey),
-        );
+        await tester.tap(spendingCard);
         await _settle(tester);
         expect(
           find.byKey(FinanceSpendingBreakdownSheet.sheetKey),
           findsOneWidget,
         );
+        final spScrollable = find.descendant(
+          of: find.byKey(FinanceSpendingBreakdownSheet.sheetKey),
+          matching: find.byType(Scrollable),
+        );
         final firstCatKey = FinanceSpendingBreakdownSheet.categoryRowKey(
           catReport.rows.first.categoryId,
+        );
+        await tester.scrollUntilVisible(
+          find.byKey(firstCatKey),
+          200,
+          scrollable: spScrollable,
         );
         await tester.ensureVisible(find.byKey(firstCatKey));
         await _settle(tester);
@@ -525,6 +573,11 @@ void main() {
         expect(find.text('Tap to filter'), findsOneWidget);
         final spReportsBtn =
             find.byKey(FinanceSpendingBreakdownSheet.openReportsButtonKey);
+        await tester.scrollUntilVisible(
+          spReportsBtn,
+          200,
+          scrollable: spScrollable,
+        );
         await tester.ensureVisible(spReportsBtn);
         await _settle(tester);
         await tester.tap(spReportsBtn);
@@ -532,20 +585,38 @@ void main() {
         expect(openedReports, 2);
 
         // 3. Trend card -> Trend sheet -> tap bar -> Reports.
-        await tester.ensureVisible(
-          find.byKey(FinanceOverviewTab.trendChartCardKey),
+        final trendCard = find.byKey(FinanceOverviewTab.trendChartCardKey);
+        await tester.scrollUntilVisible(
+          trendCard,
+          200,
+          scrollable: overviewScrollable,
         );
+        await tester.ensureVisible(trendCard);
         await _settle(tester);
-        await tester.tap(find.byKey(FinanceOverviewTab.trendChartCardKey));
+        await tester.tap(trendCard);
         await _settle(tester);
         expect(find.byKey(FinanceTrendSheet.sheetKey), findsOneWidget);
+        final trScrollable = find.descendant(
+          of: find.byKey(FinanceTrendSheet.sheetKey),
+          matching: find.byType(Scrollable),
+        );
         final firstBar = find.byKey(FinanceTrendSheet.barKey(0));
+        await tester.scrollUntilVisible(
+          firstBar,
+          200,
+          scrollable: trScrollable,
+        );
         await tester.ensureVisible(firstBar);
         await _settle(tester);
         await tester.tap(firstBar);
         await _settle(tester);
         expect(find.textContaining('Tap again for all.'), findsOneWidget);
         final trReportsBtn = find.byKey(FinanceTrendSheet.openReportsButtonKey);
+        await tester.scrollUntilVisible(
+          trReportsBtn,
+          200,
+          scrollable: trScrollable,
+        );
         await tester.ensureVisible(trReportsBtn);
         await _settle(tester);
         await tester.tap(trReportsBtn);
@@ -580,14 +651,22 @@ void main() {
             );
             await _settle(tester);
 
+            final overviewScrollable = find.descendant(
+              of: find.byType(FinanceOverviewTab),
+              matching: find.byType(Scrollable),
+            );
+
             // Open & scroll Calendar Activity Explorer
-            await tester.ensureVisible(
-              find.byKey(FinanceOverviewTab.calendarExplorerButtonKey),
+            final calBtn =
+                find.byKey(FinanceOverviewTab.calendarExplorerButtonKey);
+            await tester.scrollUntilVisible(
+              calBtn,
+              200,
+              scrollable: overviewScrollable,
             );
+            await tester.ensureVisible(calBtn);
             await _settle(tester);
-            await tester.tap(
-              find.byKey(FinanceOverviewTab.calendarExplorerButtonKey),
-            );
+            await tester.tap(calBtn);
             await _settle(tester);
             await tester.drag(
               find.byKey(FinanceOverviewCalendarSheet.sheetKey),
@@ -598,33 +677,44 @@ void main() {
             await _settle(tester);
 
             // Open & dismiss Cash Flow sheet
-            await tester.ensureVisible(
-              find.byKey(FinanceOverviewTab.cashFlowCardKey),
+            final cfCard = find.byKey(FinanceOverviewTab.cashFlowCardKey);
+            await tester.scrollUntilVisible(
+              cfCard,
+              200,
+              scrollable: overviewScrollable,
             );
+            await tester.ensureVisible(cfCard);
             await _settle(tester);
-            await tester.tap(find.byKey(FinanceOverviewTab.cashFlowCardKey));
+            await tester.tap(cfCard);
             await _settle(tester);
             await tester.binding.handlePopRoute();
             await _settle(tester);
 
             // Open & dismiss Spending Breakdown sheet
-            await tester.ensureVisible(
-              find.byKey(FinanceOverviewTab.spendingBreakdownCardKey),
+            final spCard =
+                find.byKey(FinanceOverviewTab.spendingBreakdownCardKey);
+            await tester.scrollUntilVisible(
+              spCard,
+              200,
+              scrollable: overviewScrollable,
             );
+            await tester.ensureVisible(spCard);
             await _settle(tester);
-            await tester.tap(
-              find.byKey(FinanceOverviewTab.spendingBreakdownCardKey),
-            );
+            await tester.tap(spCard);
             await _settle(tester);
             await tester.binding.handlePopRoute();
             await _settle(tester);
 
             // Open & dismiss Trend sheet
-            await tester.ensureVisible(
-              find.byKey(FinanceOverviewTab.trendChartCardKey),
+            final trCard = find.byKey(FinanceOverviewTab.trendChartCardKey);
+            await tester.scrollUntilVisible(
+              trCard,
+              200,
+              scrollable: overviewScrollable,
             );
+            await tester.ensureVisible(trCard);
             await _settle(tester);
-            await tester.tap(find.byKey(FinanceOverviewTab.trendChartCardKey));
+            await tester.tap(trCard);
             await _settle(tester);
             await tester.binding.handlePopRoute();
             await _settle(tester);
