@@ -594,6 +594,7 @@ void main() {
         addTearDown(() => tester.binding.setSurfaceSize(null));
 
         final selected = CalendarDate(year: 2026, month: 5, day: 12);
+        final rhythmDate = CalendarDate(year: 2026, month: 5, day: 14);
         final ctrl = CalendarController(
           repository: _InMemoryCalendarRepository([
             _event(
@@ -617,7 +618,7 @@ void main() {
             _task(
               id: 't-week',
               title: 'Finalize Spec',
-              dueDate: CalendarDate(year: 2026, month: 5, day: 14),
+              dueDate: rhythmDate,
             ),
           ]),
         );
@@ -625,8 +626,7 @@ void main() {
           repository: _InMemoryDailyRhythmRepository(
             seed: [
               DailyRhythmDayEntity(
-                dateIso:
-                    CalendarDate(year: 2026, month: 5, day: 14).toIsoString(),
+                dateIso: rhythmDate.toIsoString(),
                 bibleStudyDone: true,
                 prayerDone: true,
                 taskReviewConfirmed: true,
@@ -640,7 +640,7 @@ void main() {
         await Future.wait([
           ctrl.loadAll(),
           tasksCtrl.loadAll(),
-          rhythmCtrl.loadAll(today: selected),
+          rhythmCtrl.loadAll(today: rhythmDate),
         ]);
         addTearDown(ctrl.dispose);
         addTearDown(tasksCtrl.dispose);
@@ -669,7 +669,13 @@ void main() {
         expect(rhythmButton, findsOneWidget);
         await tester.tap(rhythmButton);
         await tester.pumpAndSettle();
-        expect(find.byType(DailyRhythmCalendarDetailCard), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.byType(DailyRhythmCalendarDetailCard),
+          ),
+          findsOneWidget,
+        );
         await tester.tap(find.byTooltip('Close Daily Rhythm'));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);

@@ -271,7 +271,11 @@ void main() {
         await tester.pumpAndSettle();
 
         // Edit modal with existing notes auto-expands optional details
-        await tester.ensureVisible(find.text('Architecture Workshop'));
+        await tester.scrollUntilVisible(
+          find.text('Architecture Workshop'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.pumpAndSettle();
         await tester.tap(find.text('Architecture Workshop'));
         await tester.pumpAndSettle();
