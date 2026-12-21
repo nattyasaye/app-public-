@@ -242,8 +242,7 @@ class CalendarStackedMonthCell extends StatelessWidget {
         6.0;
     final effectiveWidth = availableWidth ??
         (isWideLayout ? 80.0 : MediaQuery.sizeOf(context).width / 7 - 12.0);
-    final useStackedHeader =
-        effectiveWidth < minRowWidth || textScale >= 1.35;
+    final useStackedHeader = effectiveWidth < minRowWidth || textScale >= 1.35;
 
     return Semantics(
       button: true,
