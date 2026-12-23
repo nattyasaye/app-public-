@@ -17,7 +17,6 @@ import 'package:personal_management_app/ui/widgets/finance/finance_account_carou
 import 'package:personal_management_app/ui/widgets/finance/finance_account_transaction_history.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_phone_navigation.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_shared_widgets.dart';
-import 'package:personal_management_app/ui/widgets/finance/finance_transaction_detail_sheet.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_workspace_nav_panel.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
@@ -1179,9 +1178,18 @@ void main() {
         await _settle(tester);
         await tester.tap(busyLunch);
         await _settle(tester);
-        expect(find.byType(FinanceTransactionDetailSheet), findsOneWidget);
+        final detailSheet = find.byKey(DaywellSheetKeys.surfaceKey);
+        expect(detailSheet, findsOneWidget);
+        expect(
+          find.descendant(
+            of: detailSheet,
+            matching: find.text('Busy Lunch'),
+          ),
+          findsOneWidget,
+        );
         await tester.tap(find.byTooltip('Close').last);
         await _settle(tester);
+        expect(detailSheet, findsNothing);
 
         // Switch to Empty Wallet -> no zero-count footer.
         tester.widget<CustomScrollView>(scrollView).controller!.jumpTo(0.0);

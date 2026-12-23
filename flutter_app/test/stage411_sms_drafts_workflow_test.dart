@@ -146,7 +146,7 @@ void main() {
         await tester.tap(find.text('Edit'));
         await tester.pumpAndSettle();
 
-        final field = find.widgetWithText(DaywellTextField, 'Amount (ETB)');
+        final field = find.widgetWithText(DaywellTextField, 'Principal (ETB)');
         expect(field, findsOneWidget);
         final amountField = find.descendant(
           of: field,
