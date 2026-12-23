@@ -100,7 +100,7 @@ void main() {
         var selectedIdx = 0;
         int? inspectedIdx;
         int? feeAssignedIdx;
-        final splits = const [
+        const splits = [
           SmsSplitAllocationModel(
             id: 's1',
             type: SmsSplitAllocationType.personalExpense,

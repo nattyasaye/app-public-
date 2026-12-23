@@ -282,7 +282,6 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
   _DraftEditState? _workingEdit;
   int _editSessionNonce = 0;
   int _principalSyncNonce = 0;
-  int _finalPortionSyncNonce = 0;
   int _selectedSplitIndex = 0;
   String? _confirmDuplicateDraftId;
   bool _isBusy = false;
@@ -656,7 +655,6 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 ? synced[i].copyWith(amountCents: clampedRem)
                 : synced[i],
         ];
-        _finalPortionSyncNonce++;
       }
     }
     return nextState.copyWith(splitAllocations: synced);
@@ -780,7 +778,6 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       _editingDraftId = draft.id;
       _editSessionNonce++;
       _principalSyncNonce = 0;
-      _finalPortionSyncNonce = 0;
       _selectedSplitIndex = 0;
       _workingEdit = _buildEffectiveDraftValues(
         draft,
@@ -4119,7 +4116,6 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                   );
                                 }
                                 _editSessionNonce++;
-                                _finalPortionSyncNonce = 0;
                                 _selectedSplitIndex = 0;
                                 _draftErrors.remove(draft.id);
                               });

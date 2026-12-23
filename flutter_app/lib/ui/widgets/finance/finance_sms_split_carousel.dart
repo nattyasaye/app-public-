@@ -273,8 +273,7 @@ class _FinanceSmsSplitCarouselState extends State<FinanceSmsSplitCarousel> {
             Wrap(
               spacing: SharedDesignTokens.spacingSm,
               runSpacing: SharedDesignTokens.spacingXxs,
-              crossAxisAlignment: WrapCrossAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
                   displayPrincipal,
