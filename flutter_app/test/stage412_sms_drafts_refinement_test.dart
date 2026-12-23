@@ -139,7 +139,8 @@ void main() {
           findsOneWidget,
         );
         expect(find.textContaining('Fee 5.00 ETB'), findsOneWidget);
-        expect(find.textContaining('Total deducted 255.00 ETB'), findsOneWidget);
+        expect(
+            find.textContaining('Total deducted 255.00 ETB'), findsOneWidget);
 
         // Open Amount & Fee sheet at 320dp + 2.0x and confirm fee helper message.
         final amountTrigger =

@@ -728,13 +728,13 @@ void main() {
             tester,
             () =>
                 f.controller.state.smsDrafts
-                    .firstWhere((d) => d.id == outDraftId)
-                    .status ==
-                SmsDraftStatus.dismissed &&
+                        .firstWhere((d) => d.id == outDraftId)
+                        .status ==
+                    SmsDraftStatus.dismissed &&
                 f.controller.state.smsDrafts
-                    .firstWhere((d) => d.id == inDraftId)
-                    .status ==
-                SmsDraftStatus.dismissed,
+                        .firstWhere((d) => d.id == inDraftId)
+                        .status ==
+                    SmsDraftStatus.dismissed,
           );
 
           expect(f.controller.state.journalEntries.length, entriesBefore);

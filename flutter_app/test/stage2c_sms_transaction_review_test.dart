@@ -711,8 +711,8 @@ void main() {
                 const ValueKey<String>('sms_review_more_details_toggle')),
             findsOneWidget);
 
-        final moreDetailsToggle =
-            find.byKey(const ValueKey<String>('sms_review_more_details_toggle'));
+        final moreDetailsToggle = find
+            .byKey(const ValueKey<String>('sms_review_more_details_toggle'));
         await tester.ensureVisible(moreDetailsToggle);
         await tester.pumpAndSettle();
         await tester.tap(moreDetailsToggle);

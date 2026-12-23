@@ -913,8 +913,7 @@ void main() {
         await tester.pumpAndSettle();
 
         final draftId = fixture.controller.state.smsDrafts.single.id;
-        final draftRow =
-            find.byKey(ValueKey<String>('sms_inbox_row_$draftId'));
+        final draftRow = find.byKey(ValueKey<String>('sms_inbox_row_$draftId'));
         await tester.ensureVisible(draftRow);
         await tester.pumpAndSettle();
         await tester.tap(draftRow);

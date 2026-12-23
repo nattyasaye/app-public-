@@ -890,7 +890,8 @@ void main() {
         await tester.tap(payableRow);
         await tester.pumpAndSettle();
         await tester.tap(
-          find.byKey(ValueKey<String>('sms_debt_option_${fixture.abebePayable.id}')),
+          find.byKey(
+              ValueKey<String>('sms_debt_option_${fixture.abebePayable.id}')),
         );
         await tester.pumpAndSettle();
 

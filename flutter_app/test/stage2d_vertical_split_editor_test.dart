@@ -349,8 +349,8 @@ void main() {
         expect(find.textContaining('personal expense'), findsWidgets);
         // Compact reconciliation summary starts collapsed and expands on tap.
         expect(find.text('Original SMS amount'), findsNothing);
-        final reconToggle =
-            find.byKey(const ValueKey<String>('sms_split_reconciliation_toggle'));
+        final reconToggle = find
+            .byKey(const ValueKey<String>('sms_split_reconciliation_toggle'));
         await tester.ensureVisible(reconToggle);
         await tester.pumpAndSettle();
         await tester.tap(reconToggle);
