@@ -562,7 +562,23 @@ void main() {
                 .label,
             contains('Account 3 of 3'),
           );
-          expect(find.text('Activity for Telebirr Wallet'), findsOneWidget);
+          expect(find.text('Activity for Telebirr Wallet'), findsNothing);
+          expect(
+            find.descendant(
+              of: find.byKey(FinanceAccountTransactionHistory.sectionKey),
+              matching: find.text('Transactions'),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            tester
+                .widget<FinanceAccountTransactionHistory>(
+                  find.byType(FinanceAccountTransactionHistory),
+                )
+                .account
+                .name,
+            'Telebirr Wallet',
+          );
           await tester.dragUntilVisible(
             legacyHeader,
             find.byKey(FinanceAccountsTab.scrollViewKey),

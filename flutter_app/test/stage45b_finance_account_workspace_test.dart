@@ -16,6 +16,8 @@ import 'package:personal_management_app/ui/screens/finance_view.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_account_carousel.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_account_transaction_history.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_phone_navigation.dart';
+import 'package:personal_management_app/ui/widgets/finance/finance_shared_widgets.dart';
+import 'package:personal_management_app/ui/widgets/finance/finance_transaction_detail_sheet.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_workspace_nav_panel.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
@@ -27,6 +29,21 @@ Future<void> _settle(WidgetTester tester) {
     EnginePhase.sendSemanticsUpdate,
     const Duration(seconds: 5),
   );
+}
+
+void _expectSelectedHistoryAccount(WidgetTester tester, String accountName) {
+  expect(find.text('Activity for $accountName'), findsNothing);
+  expect(
+    find.descendant(
+      of: find.byKey(FinanceAccountTransactionHistory.sectionKey),
+      matching: find.text('Transactions'),
+    ),
+    findsOneWidget,
+  );
+  final history = tester.widget<FinanceAccountTransactionHistory>(
+    find.byType(FinanceAccountTransactionHistory),
+  );
+  expect(history.account.name, accountName);
 }
 
 void _expectAccountSelectorPosition(
@@ -403,11 +420,11 @@ void main() {
         _expectAccountSelectorPosition(tester, 1, 5);
         final scrollView = find.byKey(FinanceAccountsTab.scrollViewKey);
         await tester.dragUntilVisible(
-          find.text('Activity for CBE Checking'),
+          find.byKey(FinanceAccountTransactionHistory.sectionKey),
           scrollView,
           const Offset(0, -200),
         );
-        expect(find.text('Activity for CBE Checking'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'CBE Checking');
         expect(find.text('CBE Monthly Bonus'), findsOneWidget);
         expect(find.text('+12,000.00 ETB'), findsOneWidget);
 
@@ -500,11 +517,11 @@ void main() {
         await _settle(tester);
         _expectAccountSelectorPosition(tester, 2, 5);
         await tester.dragUntilVisible(
-          find.text('Activity for Dashen Credit Card'),
+          find.byKey(FinanceAccountTransactionHistory.sectionKey),
           scrollView,
           const Offset(0, -200),
         );
-        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Dashen Credit Card');
         expect(find.text('Card Supermarket'), findsOneWidget);
         expect(find.text('-500.00 ETB'), findsOneWidget);
         expect(find.text('Pay Credit Card'), findsOneWidget);
@@ -523,11 +540,11 @@ void main() {
         await _settle(tester);
         _expectAccountSelectorPosition(tester, 5, 5);
         await tester.dragUntilVisible(
-          find.text('Activity for Telebirr Wallet'),
+          find.byKey(FinanceAccountTransactionHistory.sectionKey),
           scrollView,
           const Offset(0, -200),
         );
-        expect(find.text('Activity for Telebirr Wallet'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Telebirr Wallet');
 
         // CBE-only items disappear; Telebirr expense/refund/borrow/splits &
         // incoming transfer (+2,000.00 ETB From CBE Checking) appear.
@@ -556,6 +573,12 @@ void main() {
           find.text('No transactions for Quiet Cash Pocket yet'),
           findsOneWidget,
         );
+        expect(
+          find.byKey(
+            FinanceAccountTransactionHistory.transactionCountFooterKey,
+          ),
+          findsNothing,
+        );
         // Record shortcut is intentionally removed from Accounts.
         expect(find.text('+ Record'), findsNothing);
         expect(find.text('Record Transaction'), findsNothing);
@@ -574,7 +597,7 @@ void main() {
         );
         await _settle(tester);
         _expectAccountSelectorPosition(tester, 1, 5);
-        expect(find.text('Activity for CBE Checking'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'CBE Checking');
 
         // Circular backward swipe from first account (1 of 5) wraps to 5 of 5.
         await tester.drag(
@@ -583,7 +606,7 @@ void main() {
         );
         await _settle(tester);
         _expectAccountSelectorPosition(tester, 5, 5);
-        expect(find.text('Activity for Telebirr Wallet'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Telebirr Wallet');
       },
     );
 
@@ -640,7 +663,7 @@ void main() {
           findsOneWidget,
         );
         _expectAccountSelectorPosition(tester, 1, 5);
-        expect(find.text('Activity for CBE Checking'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'CBE Checking');
       },
     );
 
@@ -676,11 +699,11 @@ void main() {
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
         await tester.dragUntilVisible(
-          find.text('Activity for Dashen Credit Card'),
+          find.byKey(FinanceAccountTransactionHistory.sectionKey),
           phoneScrollView,
           const Offset(0, -200),
         );
-        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Dashen Credit Card');
 
         // Switch away to Transactions and back to Accounts -> preserves
         // Dashen Credit Card + its transactions.
@@ -702,11 +725,11 @@ void main() {
         await _settle(tester);
         _expectAccountSelectorPosition(tester, 2, 5);
         await tester.dragUntilVisible(
-          find.text('Activity for Dashen Credit Card'),
+          find.byKey(FinanceAccountTransactionHistory.sectionKey),
           find.byKey(FinanceAccountsTab.scrollViewKey),
           const Offset(0, -200),
         );
-        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Dashen Credit Card');
 
         // Wide layout preservation check.
         await tester.binding.setSurfaceSize(const Size(1024, 820));
@@ -726,11 +749,11 @@ void main() {
         );
         await _settle(tester);
         await tester.dragUntilVisible(
-          find.text('Activity for Dashen Credit Card'),
+          find.byKey(FinanceAccountTransactionHistory.sectionKey),
           find.byKey(FinanceAccountsTab.scrollViewKey),
           const Offset(0, -200),
         );
-        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Dashen Credit Card');
 
         // Standalone PageStorage preservation.
         final bucket = PageStorageBucket();
@@ -747,11 +770,11 @@ void main() {
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
         await tester.dragUntilVisible(
-          find.text('Activity for Dashen Credit Card'),
+          find.byKey(FinanceAccountTransactionHistory.sectionKey),
           find.byKey(FinanceAccountsTab.scrollViewKey),
           const Offset(0, -200),
         );
-        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Dashen Credit Card');
 
         await tester.pumpWidget(
           _wrapHost(
@@ -773,11 +796,11 @@ void main() {
         await _settle(tester);
         _expectAccountSelectorPosition(tester, 2, 5);
         await tester.dragUntilVisible(
-          find.text('Activity for Dashen Credit Card'),
+          find.byKey(FinanceAccountTransactionHistory.sectionKey),
           find.byKey(FinanceAccountsTab.scrollViewKey),
           const Offset(0, -200),
         );
-        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Dashen Credit Card');
       },
     );
 
@@ -834,11 +857,28 @@ void main() {
           alignment: 0.5,
         );
         await _settle(tester);
+        final footerFinder = find.byKey(
+          FinanceAccountTransactionHistory.transactionCountFooterKey,
+        );
+        expect(footerFinder, findsOneWidget);
+        expect(
+          tester.widget<Text>(footerFinder).data,
+          startsWith('Showing 30 of '),
+        );
         await tester.tap(loadMoreBtn);
         await _settle(tester);
         expect(
           find.byKey(FinanceAccountTransactionHistory.loadMoreButtonKey),
           findsNothing,
+        );
+        expect(footerFinder, findsOneWidget);
+        expect(
+          tester.widget<Text>(footerFinder).data,
+          isNot(startsWith('Showing ')),
+        );
+        expect(
+          tester.widget<Text>(footerFinder).data,
+          contains('active transactions (2 hidden)'),
         );
 
         // Non-Finance sibling DaywellTheme isolation check.
@@ -978,5 +1018,253 @@ void main() {
       expect(soloHistory.etbEntries.single.accountNetCents, -15000);
       expect(soloHistory.etbEntries.single.signedAmountText, '-150.00 ETB');
     });
+
+    testWidgets(
+      '6. Accounts transaction section uses plain Transactions heading, '
+      'subtle bottom count footer, singular/plural/filtered counts, '
+      'empty-account omission, and detail navigation',
+      (WidgetTester tester) async {
+        final db = AppDatabase(NativeDatabase.memory());
+        final controller = FinanceController(
+          repository: DriftFinanceRepository(db),
+        );
+        addTearDown(() async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+          controller.dispose();
+          await tester.runAsync(
+            () => db.close().timeout(const Duration(seconds: 10)),
+          );
+        });
+        final today = CalendarDate.today();
+
+        await tester.runAsync(() async {
+          await db.ensureInitialized();
+          // Alphabetical order: Busy Wallet -> Empty Wallet -> Solo Wallet.
+          await controller.completeSetup([
+            AccountModel(
+              id: 'acc-busy',
+              name: 'Busy Wallet',
+              type: AccountType.asset,
+              subType: AccountSubType.cash,
+              openingBalanceCents: 0,
+              openingBalanceDate: today.toIsoString(),
+            ),
+            AccountModel(
+              id: 'acc-empty-clean',
+              name: 'Empty Wallet',
+              type: AccountType.asset,
+              subType: AccountSubType.cash,
+              openingBalanceCents: 0,
+              openingBalanceDate: today.toIsoString(),
+            ),
+            AccountModel(
+              id: 'acc-solo-clean',
+              name: 'Solo Wallet',
+              type: AccountType.asset,
+              subType: AccountSubType.cash,
+              openingBalanceCents: 0,
+              openingBalanceDate: today.toIsoString(),
+            ),
+          ]);
+
+          await controller.recordDirectExpense(
+            accountId: 'acc-busy',
+            categoryId: 'cat-food',
+            amountCents: 12000,
+            date: today,
+            description: 'Busy Lunch',
+          );
+          await controller.recordDirectIncome(
+            accountId: 'acc-busy',
+            categoryId: 'cat-salary',
+            amountCents: 50000,
+            date: today,
+            description: 'Busy Stipend',
+          );
+          final voidedEntry = await controller.recordDirectExpense(
+            accountId: 'acc-busy',
+            categoryId: 'cat-food',
+            amountCents: 4000,
+            date: today,
+            description: 'Busy Voided Item',
+          );
+          await controller.voidJournalEntry(voidedEntry!.id, 'Duplicate entry');
+          await controller.recordDirectExpense(
+            accountId: 'acc-solo-clean',
+            categoryId: 'cat-food',
+            amountCents: 8000,
+            date: today,
+            description: 'Solo Coffee',
+          );
+        });
+
+        await tester.binding.setSurfaceSize(const Size(420, 860));
+        addTearDown(() => unawaited(tester.binding.setSurfaceSize(null)));
+
+        await tester.pumpWidget(
+          _wrapHost(FinanceAccountsTab(controller: controller)),
+        );
+        await _settle(tester);
+
+        // Account name remains visible on the account card above.
+        expect(
+          find.descendant(
+            of: find.byKey(FinanceAccountCarousel.cardKey('acc-busy')),
+            matching: find.text('Busy Wallet'),
+          ),
+          findsOneWidget,
+        );
+
+        // Heading is plain "Transactions" without account subtitle or count.
+        final scrollView = find.byKey(FinanceAccountsTab.scrollViewKey);
+        final sectionFinder = find.byKey(
+          FinanceAccountTransactionHistory.sectionKey,
+        );
+        await tester.dragUntilVisible(
+          sectionFinder,
+          scrollView,
+          const Offset(0, -200),
+        );
+        await _settle(tester);
+        final sectionBar = tester.widget<FinanceSectionBar>(
+          find.descendant(
+            of: sectionFinder,
+            matching: find.byType(FinanceSectionBar),
+          ),
+        );
+        expect(sectionBar.title, 'Transactions');
+        expect(sectionBar.subtitle, isNull);
+        expect(sectionBar.count, isNull);
+        expect(find.text('Activity for Busy Wallet'), findsNothing);
+        expect(find.text('Account Transactions'), findsNothing);
+
+        // Footer shows filtered count subtly below the populated list.
+        final footerFinder = find.byKey(
+          FinanceAccountTransactionHistory.transactionCountFooterKey,
+        );
+        expect(footerFinder, findsOneWidget);
+        expect(
+          tester.widget<Text>(footerFinder).data,
+          '2 active transactions (1 hidden)',
+        );
+        final headingBottom = tester.getBottomLeft(
+          find.descendant(
+            of: sectionFinder,
+            matching: find.text('Transactions'),
+          ),
+        );
+        final footerTop = tester.getTopLeft(footerFinder);
+        expect(footerTop.dy, greaterThan(headingBottom.dy));
+
+        // Toggling Show Voided & Superseded reveals all 3 transactions.
+        final showVoidedSwitch = find.byKey(
+          FinanceAccountTransactionHistory.showVoidedSwitchKey,
+        );
+        await Scrollable.ensureVisible(
+          tester.element(showVoidedSwitch),
+          alignment: 0.5,
+        );
+        await _settle(tester);
+        await tester.tap(showVoidedSwitch);
+        await _settle(tester);
+        expect(tester.widget<Text>(footerFinder).data, '3 transactions');
+
+        // Tapping a row still opens transaction detail sheet.
+        final busyLunch = find.text('Busy Lunch');
+        await Scrollable.ensureVisible(
+          tester.element(busyLunch),
+          alignment: 0.5,
+        );
+        await _settle(tester);
+        await tester.tap(busyLunch);
+        await _settle(tester);
+        expect(find.byType(FinanceTransactionDetailSheet), findsOneWidget);
+        await tester.tap(find.byTooltip('Close').last);
+        await _settle(tester);
+
+        // Switch to Empty Wallet -> no zero-count footer.
+        tester.widget<CustomScrollView>(scrollView).controller!.jumpTo(0.0);
+        await _settle(tester);
+        await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
+        await _settle(tester);
+        _expectSelectedHistoryAccount(tester, 'Empty Wallet');
+        expect(
+          find.text('No transactions for Empty Wallet yet'),
+          findsOneWidget,
+        );
+        expect(footerFinder, findsNothing);
+
+        // Switch to Solo Wallet -> singular count wording.
+        await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
+        await _settle(tester);
+        _expectSelectedHistoryAccount(tester, 'Solo Wallet');
+        expect(find.text('Solo Coffee'), findsOneWidget);
+        expect(footerFinder, findsOneWidget);
+        expect(tester.widget<Text>(footerFinder).data, '1 transaction');
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    test(
+      '7. formatCountFooter handles singular, plural, pagination, and '
+      'hidden-voided filter wording accurately',
+      () {
+        expect(
+          FinanceAccountTransactionHistory.formatCountFooter(
+            visibleCount: 1,
+            totalCount: 1,
+            hiddenVoidedCount: 0,
+            showVoided: false,
+          ),
+          '1 transaction',
+        );
+        expect(
+          FinanceAccountTransactionHistory.formatCountFooter(
+            visibleCount: 24,
+            totalCount: 24,
+            hiddenVoidedCount: 0,
+            showVoided: false,
+          ),
+          '24 transactions',
+        );
+        expect(
+          FinanceAccountTransactionHistory.formatCountFooter(
+            visibleCount: 30,
+            totalCount: 35,
+            hiddenVoidedCount: 0,
+            showVoided: false,
+          ),
+          'Showing 30 of 35 transactions',
+        );
+        expect(
+          FinanceAccountTransactionHistory.formatCountFooter(
+            visibleCount: 1,
+            totalCount: 1,
+            hiddenVoidedCount: 1,
+            showVoided: false,
+          ),
+          '1 active transaction (1 hidden)',
+        );
+        expect(
+          FinanceAccountTransactionHistory.formatCountFooter(
+            visibleCount: 30,
+            totalCount: 35,
+            hiddenVoidedCount: 2,
+            showVoided: false,
+          ),
+          'Showing 30 of 35 active transactions (2 hidden)',
+        );
+        expect(
+          FinanceAccountTransactionHistory.formatCountFooter(
+            visibleCount: 6,
+            totalCount: 6,
+            hiddenVoidedCount: 2,
+            showVoided: true,
+          ),
+          '6 transactions',
+        );
+      },
+    );
   });
 }

@@ -14,6 +14,7 @@ import 'package:personal_management_app/ui/screens/finance/finance_accounts_tab.
 import 'package:personal_management_app/ui/screens/finance/finance_navigation.dart';
 import 'package:personal_management_app/ui/screens/finance_view.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_account_carousel.dart';
+import 'package:personal_management_app/ui/widgets/finance/finance_account_transaction_history.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_phone_navigation.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_workspace_nav_panel.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
@@ -26,6 +27,21 @@ Future<void> _settle(WidgetTester tester) {
     EnginePhase.sendSemanticsUpdate,
     const Duration(seconds: 5),
   );
+}
+
+void _expectSelectedHistoryAccount(WidgetTester tester, String accountName) {
+  expect(find.text('Activity for $accountName'), findsNothing);
+  expect(
+    find.descendant(
+      of: find.byKey(FinanceAccountTransactionHistory.sectionKey),
+      matching: find.text('Transactions'),
+    ),
+    findsOneWidget,
+  );
+  final history = tester.widget<FinanceAccountTransactionHistory>(
+    find.byType(FinanceAccountTransactionHistory),
+  );
+  expect(history.account.name, accountName);
 }
 
 void _expectAccountSelectorPosition(
@@ -284,13 +300,13 @@ void main() {
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
         _expectAccountSelectorPosition(tester, 4, 4);
-        expect(find.text('Activity for Telebirr Wallet'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Telebirr Wallet');
 
         // Pressing Next on 4 of 4 wraps circularly back to 1 of 4.
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
         _expectAccountSelectorPosition(tester, 1, 4);
-        expect(find.text('Activity for CBE Checking'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'CBE Checking');
       },
     );
 
@@ -348,7 +364,7 @@ void main() {
         );
         await _settle(tester);
         _expectAccountSelectorPosition(tester, 2, 4);
-        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Dashen Credit Card');
 
         // Accessible account selector opens DaywellOptionPicker and selects
         // Telebirr Wallet (4 of 4, which has the seeded SMS discrepancy).
@@ -362,7 +378,7 @@ void main() {
         await tester.tap(find.text('Telebirr Wallet').last);
         await _settle(tester);
         _expectAccountSelectorPosition(tester, 4, 4);
-        expect(find.text('Activity for Telebirr Wallet'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Telebirr Wallet');
         expect(find.text('SMS differs'), findsOneWidget);
         expect(find.textContaining('1 SMS pending'), findsOneWidget);
 
@@ -377,7 +393,7 @@ void main() {
         await tester.tap(find.text('Emergency Vault').last);
         await _settle(tester);
         _expectAccountSelectorPosition(tester, 3, 4);
-        expect(find.text('Activity for Emergency Vault'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Emergency Vault');
 
         // Tapping active selected card opens Account Detail sheet.
         scrollView.controller!.jumpTo(0.0);
@@ -470,7 +486,7 @@ void main() {
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
         expect(find.text('Prepaid Card Credit'), findsWidgets);
-        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Dashen Credit Card');
 
         // Switch away to Transactions, then return to Accounts.
         await tester.tap(
@@ -493,7 +509,7 @@ void main() {
         await _settle(tester);
         expect(find.byType(FinanceAccountsTab), findsOneWidget);
         _expectAccountSelectorPosition(tester, 2, 4);
-        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Dashen Credit Card');
 
         // Wide (>=840dp) FinanceView preserves selection too.
         await tester.binding.setSurfaceSize(const Size(1024, 820));
@@ -513,7 +529,7 @@ void main() {
         );
         await _settle(tester);
         _expectAccountSelectorPosition(tester, 2, 4);
-        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Dashen Credit Card');
 
         // Archived & Legacy Non-ETB Archive sections preserve functionality.
         final accountsScrollView = find.byKey(
@@ -812,7 +828,7 @@ void main() {
         expect(tester.takeException(), isNull);
         _expectAccountSelectorPosition(tester, 1, 2);
         // Alphabetical DB order places Second Wallet ahead of Solo Checking.
-        expect(find.text('Activity for Second Wallet'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Second Wallet');
 
         // 2 -> 3 accounts and move selection to Third Vault (3 of 3).
         await tester.runAsync(() async {
@@ -839,7 +855,7 @@ void main() {
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
         _expectAccountSelectorPosition(tester, 3, 3);
-        expect(find.text('Activity for Third Vault'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Third Vault');
 
         // 3 -> 2 accounts while 3rd account selected: keeps Third Vault.
         final secondWallet = fixture.controller.state.accounts
@@ -852,7 +868,7 @@ void main() {
         await _settle(tester);
         expect(tester.takeException(), isNull);
         _expectAccountSelectorPosition(tester, 2, 2);
-        expect(find.text('Activity for Third Vault'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Third Vault');
 
         // 2 -> 1 by archiving currently selected non-first account via
         // Settings Account Management.
@@ -900,7 +916,7 @@ void main() {
         );
         await _settle(tester);
         expect(tester.takeException(), isNull);
-        expect(find.text('Activity for Solo Checking'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Solo Checking');
         expect(find.text('Activity for Third Vault'), findsNothing);
         expect(
           find.byKey(FinanceAccountCarousel.nextButtonKey),
@@ -944,7 +960,7 @@ void main() {
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
         _expectAccountSelectorPosition(tester, 2, 2);
-        expect(find.text('Activity for Temp Wallet'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Temp Wallet');
 
         final tempWallet = fixture.controller.state.accounts
             .firstWhere((a) => a.name == 'Temp Wallet');
@@ -986,11 +1002,7 @@ void main() {
         );
         await _settle(tester);
         expect(tester.takeException(), isNull);
-        expect(
-          find.text('Activity for Solo Checking'),
-          findsOneWidget,
-          reason: 'error=${fixture.controller.state.errorMessage}',
-        );
+        _expectSelectedHistoryAccount(tester, 'Solo Checking');
         expect(find.text('Temp Wallet'), findsNothing);
         expect(
           find.byKey(FinanceAccountCarousel.nextButtonKey),
@@ -1027,14 +1039,14 @@ void main() {
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
         _expectAccountSelectorPosition(tester, 3, 4);
-        expect(find.text('Activity for Emergency Vault'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Emergency Vault');
 
         // Cross above 680dp and verify selection & navigation controls hold.
         await tester.binding.setSurfaceSize(const Size(760, 820));
         await _settle(tester);
         expect(tester.takeException(), isNull);
         _expectAccountSelectorPosition(tester, 3, 4);
-        expect(find.text('Activity for Emergency Vault'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Emergency Vault');
 
         tester
             .widget<CustomScrollView>(
@@ -1046,12 +1058,12 @@ void main() {
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
         _expectAccountSelectorPosition(tester, 4, 4);
-        expect(find.text('Activity for Telebirr Wallet'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Telebirr Wallet');
 
         await tester.tap(find.byKey(FinanceAccountCarousel.previousButtonKey));
         await _settle(tester);
         _expectAccountSelectorPosition(tester, 3, 4);
-        expect(find.text('Activity for Emergency Vault'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Emergency Vault');
 
         // Cross cleanly across 670 -> 690 -> 400 near the 680dp threshold.
         await tester.binding.setSurfaceSize(const Size(670, 820));
@@ -1068,7 +1080,7 @@ void main() {
         await _settle(tester);
         expect(tester.takeException(), isNull);
         _expectAccountSelectorPosition(tester, 3, 4);
-        expect(find.text('Activity for Emergency Vault'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Emergency Vault');
 
         tester
             .widget<CustomScrollView>(
@@ -1080,7 +1092,7 @@ void main() {
         await tester.tap(find.byKey(FinanceAccountCarousel.previousButtonKey));
         await _settle(tester);
         _expectAccountSelectorPosition(tester, 2, 4);
-        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Dashen Credit Card');
       },
     );
 
@@ -1363,7 +1375,7 @@ void main() {
         await tester.tap(find.byKey(FinanceAccountCarousel.nextButtonKey));
         await _settle(tester);
         _expectAccountSelectorPosition(tester, 2, 4);
-        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Dashen Credit Card');
 
         // Unmount FinanceAccountsTab while keeping the PageStorageBucket alive.
         await tester.pumpWidget(
@@ -1389,7 +1401,7 @@ void main() {
         await _settle(tester);
         expect(tester.takeException(), isNull);
         _expectAccountSelectorPosition(tester, 2, 4);
-        expect(find.text('Activity for Dashen Credit Card'), findsOneWidget);
+        _expectSelectedHistoryAccount(tester, 'Dashen Credit Card');
       },
     );
   });

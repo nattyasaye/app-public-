@@ -158,14 +158,14 @@ void main() {
         await tester.tap(editBtn);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        final recordedTotal = find.textContaining('Recorded total');
+        final totalDeducted = find.text('Total deducted');
         await tester.scrollUntilVisible(
-          recordedTotal,
+          totalDeducted,
           200,
           scrollable: reviewScrollable,
         );
         await tester.pumpAndSettle();
-        expect(recordedTotal, findsOneWidget);
+        expect(totalDeducted, findsOneWidget);
 
         final amountField = find.widgetWithText(TextFormField, '250.00');
         await tester.scrollUntilVisible(

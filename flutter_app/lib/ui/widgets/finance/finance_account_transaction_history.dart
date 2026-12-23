@@ -409,6 +409,28 @@ class FinanceAccountTransactionHistory extends StatefulWidget {
   static const Key loadMoreButtonKey = ValueKey<String>(
     'finance_account_history_load_more_btn',
   );
+  static const Key transactionCountFooterKey = ValueKey<String>(
+    'finance_account_history_count_footer',
+  );
+
+  static String formatCountFooter({
+    required int visibleCount,
+    required int totalCount,
+    required int hiddenVoidedCount,
+    required bool showVoided,
+  }) {
+    final bool isFiltered = hiddenVoidedCount > 0 && !showVoided;
+    final bool isPaginated = visibleCount < totalCount;
+    final String noun = totalCount == 1 ? 'transaction' : 'transactions';
+    final String label = isFiltered ? 'active $noun' : noun;
+    final String base = isPaginated
+        ? 'Showing $visibleCount of $totalCount $label'
+        : '$totalCount $label';
+    if (isFiltered) {
+      return '$base ($hiddenVoidedCount hidden)';
+    }
+    return base;
+  }
 
   static Key entryRowKey(String rowKey) =>
       ValueKey<String>('finance_account_history_row_$rowKey');
@@ -481,6 +503,7 @@ class _FinanceAccountTransactionHistoryState
 
   @override
   Widget build(BuildContext context) {
+    final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
     final state = widget.controller.state;
 
@@ -539,10 +562,8 @@ class _FinanceAccountTransactionHistoryState
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        FinanceSectionBar(
-          title: 'Account Transactions',
-          subtitle: 'Activity for ${widget.account.name}',
-          count: historyData.etbEntries.length,
+        const FinanceSectionBar(
+          title: 'Transactions',
         ),
         if (showVoidedToggle) ...[
           SizedBox(height: metrics.spacingSm),
@@ -605,6 +626,26 @@ class _FinanceAccountTransactionHistoryState
                 ),
               ),
             ),
+          Padding(
+            padding: EdgeInsets.only(
+              top: hasMore ? metrics.spacingSm : metrics.spacingXs,
+            ),
+            child: Center(
+              child: Text(
+                FinanceAccountTransactionHistory.formatCountFooter(
+                  visibleCount: visibleEntries.length,
+                  totalCount: historyData.etbEntries.length,
+                  hiddenVoidedCount: historyData.hiddenVoidedEtbCount,
+                  showVoided: widget.showVoided,
+                ),
+                key: FinanceAccountTransactionHistory.transactionCountFooterKey,
+                textAlign: TextAlign.center,
+                style: DaywellTypography.withTabularFigures(
+                  DaywellTypography.footnote(color: semantic.labelTertiary),
+                ),
+              ),
+            ),
+          ),
         ],
         if (historyData.legacyEntries.isNotEmpty) ...[
           SizedBox(height: metrics.spacingCompact),

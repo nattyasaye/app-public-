@@ -1141,49 +1141,92 @@ void main() {
           await tester.pumpAndSettle();
         }
 
-        Finder portionCard(int portionNumber) => find
-            .ancestor(
-              of: find.textContaining(
-                RegExp('^Portion $portionNumber(?:\\s|·|\$)'),
-              ),
-              matching: find.byType(DaywellCard),
-            )
-            .first;
+        final nextSplitBtn = find.byTooltip('Next split');
+        final prevSplitBtn = find.byTooltip('Previous split');
 
-        Future<void> enterPortionField(
-          int portionNumber,
-          String label,
-          String value,
-        ) async {
-          final field = find.descendant(
-            of: portionCard(portionNumber),
-            matching: find.widgetWithText(DaywellTextField, label),
+        Future<void> goToSplit(int splitNumber) async {
+          final targetLabel = RegExp('^Split $splitNumber of \\d+\$');
+          for (var guard = 0; guard < 10; guard++) {
+            if (find.textContaining(targetLabel).evaluate().isNotEmpty) {
+              return;
+            }
+            final nextVisible = nextSplitBtn.evaluate().isNotEmpty;
+            if (nextVisible) {
+              final nextWidget = tester.widget<IconButton>(nextSplitBtn);
+              if (nextWidget.onPressed != null) {
+                await tester.ensureVisible(nextSplitBtn);
+                await tester.tap(nextSplitBtn);
+                await tester.pumpAndSettle();
+                continue;
+              }
+            }
+            if (prevSplitBtn.evaluate().isNotEmpty) {
+              final prevWidget = tester.widget<IconButton>(prevSplitBtn);
+              if (prevWidget.onPressed != null) {
+                await tester.ensureVisible(prevSplitBtn);
+                await tester.tap(prevSplitBtn);
+                await tester.pumpAndSettle();
+                continue;
+              }
+            }
+            break;
+          }
+          fail('Could not navigate carousel to split $splitNumber.');
+        }
+
+        Finder activeSplitCard() => find.byWidgetPredicate(
+              (w) =>
+                  w is DaywellCard &&
+                  w.key is ValueKey<String> &&
+                  (w.key as ValueKey<String>)
+                      .value
+                      .startsWith('sms-split-card-'),
+            );
+
+        Future<void> openSplitEditor(int splitNumber) async {
+          await scrollToAndTap(find.text('Edit split').first, delta: 200);
+          if (find.textContaining(RegExp('^Edit split $splitNumber of '))
+              .evaluate()
+              .isEmpty) {
+            await tester.tap(find.byTooltip('Close').last);
+            await tester.pumpAndSettle();
+            await goToSplit(splitNumber);
+            await scrollToAndTap(find.text('Edit split').first, delta: 200);
+          }
+          expect(
+            find.textContaining(RegExp('^Edit split $splitNumber of ')),
+            findsOneWidget,
           );
-          await tester.scrollUntilVisible(
-            field,
-            200,
-            scrollable: find.byType(Scrollable).first,
-          );
+        }
+
+        Future<void> closeSplitEditor() async {
+          final doneBtn = find.text('Done').last;
+          await tester.ensureVisible(doneBtn);
+          await tester.tap(doneBtn);
+          await tester.pumpAndSettle();
+        }
+
+        Future<void> enterSheetField(String label, String value) async {
+          final field = find.widgetWithText(DaywellTextField, label).last;
           await tester.ensureVisible(field);
           await tester.pumpAndSettle();
-          final input = find.descendant(
-            of: field,
-            matching: find.byType(TextFormField),
-          );
+          final input = find
+              .descendant(of: field, matching: find.byType(TextFormField))
+              .first;
           await tester.enterText(input, value);
           await tester.pumpAndSettle();
         }
 
-        Future<void> selectPortionDropdown<T>(
-          int portionNumber,
+        Future<void> selectSheetDropdown<T>(
           String label,
           String optionText,
         ) async {
-          final dropdown = find.descendant(
-            of: portionCard(portionNumber),
-            matching: find.widgetWithText(DaywellDropdownField<T>, label),
-          );
-          await scrollToAndTap(dropdown);
+          final dropdown =
+              find.widgetWithText(DaywellDropdownField<T>, label).last;
+          await tester.ensureVisible(dropdown);
+          await tester.pumpAndSettle();
+          await tester.tap(dropdown);
+          await tester.pumpAndSettle();
           await tester.tap(find.text(optionText).last);
           await tester.pumpAndSettle();
         }
@@ -1204,21 +1247,16 @@ void main() {
         await scrollToAndTap(find.text('Edit'));
         await scrollToAndTap(find.text('Split transaction'));
 
-        expect(find.text('Split portions (2)'), findsOneWidget);
-        expect(find.text('Portion 2 · Auto remainder'), findsOneWidget);
+        expect(find.text('Split transactions (2)'), findsOneWidget);
+        expect(find.text('Split 1 of 2'), findsWidgets);
         expect(find.text('Total: 3,005.75 ETB'), findsOneWidget);
         expect(find.text('Allocated: 3,005.75 ETB'), findsOneWidget);
         expect(find.text('Remaining: 0.00 ETB'), findsOneWidget);
         expect(
           find.textContaining(
-            'Transfer fee: 5.75 ETB (personal bank fee) — Select which single portion covers this fee before approving.',
+            'Transaction fee: 5.75 ETB (your personal fee) — Select which single split carries this fee before approving.',
           ),
           findsOneWidget,
-        );
-        expect(
-          find.text(
-              'Assign transfer fee (5.75 ETB personal fee) to this portion'),
-          findsNWidgets(2),
         );
         final initialUnselectedApproveBtn = tester.widget<FilledButton>(
           find.ancestor(
@@ -1228,71 +1266,75 @@ void main() {
         );
         expect(initialUnselectedApproveBtn.onPressed, isNull);
 
-        // Editing Portion 1 automatically recalculates Portion 2 remainder.
-        await enterPortionField(1, 'Amount (ETB)', '705.75');
+        // Editing Split 1 automatically recalculates Split 2 remainder.
+        await openSplitEditor(1);
+        await enterSheetField('Split amount (ETB)', '705.75');
+        await closeSplitEditor();
         expect(find.text('Allocated: 3,005.75 ETB'), findsOneWidget);
         expect(find.text('Remaining: 0.00 ETB'), findsOneWidget);
+        await goToSplit(2);
+        expect(find.text('Auto remainder'), findsOneWidget);
+        await openSplitEditor(2);
         final autoRemainderField = tester.widget<TextFormField>(
           find
               .descendant(
-                of: portionCard(2),
+                of: find.widgetWithText(
+                  DaywellTextField,
+                  'Split amount (ETB)',
+                ),
                 matching: find.byType(TextFormField),
               )
-              .first,
+              .last,
         );
         expect(
-            autoRemainderField.controller?.text ??
-                autoRemainderField.initialValue,
-            '2300.00');
-
-        // Add portions and verify Remove control works cleanly.
-        await scrollToAndTap(find.text('+ Add portion'));
-        expect(find.text('Split portions (3)'), findsOneWidget);
-        final removePortion3 = find.descendant(
-          of: portionCard(3),
-          matching: find.text('Remove'),
+          autoRemainderField.controller?.text ??
+              autoRemainderField.initialValue,
+          '2300.00',
         );
-        await scrollToAndTap(removePortion3);
-        expect(find.text('Split portions (2)'), findsOneWidget);
-        expect(find.textContaining(RegExp('^Portion 3(?:\\s|·|\$)')),
-            findsNothing);
+        await closeSplitEditor();
 
-        // Add portions 3..5 to cover multiple personal categories + assigned/new/unassigned receivables.
-        await scrollToAndTap(find.text('+ Add portion'));
-        await scrollToAndTap(find.text('+ Add portion'));
-        await scrollToAndTap(find.text('+ Add portion'));
-        expect(find.text('Split portions (5)'), findsOneWidget);
+        // Add split and verify Remove control inside focused sheet.
+        await scrollToAndTap(find.text('+ Add split'));
+        expect(find.text('Split transactions (3)'), findsOneWidget);
+        await openSplitEditor(3);
+        await tester.ensureVisible(find.text('Remove split'));
+        await tester.tap(find.text('Remove split'));
+        await tester.pumpAndSettle();
+        expect(find.text('Split transactions (2)'), findsOneWidget);
 
-        // Scroll back to top of edit panel before filling Portion 1..5 in order.
-        await tester.scrollUntilVisible(
-          find.text('Portion 1'),
-          -200,
-          scrollable: find.byType(Scrollable).first,
-        );
+        // Add splits 3..5 to cover personal categories + receivables.
+        await scrollToAndTap(find.text('+ Add split'));
+        await scrollToAndTap(find.text('+ Add split'));
+        await scrollToAndTap(find.text('+ Add split'));
+        expect(find.text('Split transactions (5)'), findsOneWidget);
 
-        // Portion 1: Personal expense -> Food (705.75 ETB including 5.75 fee = 700.00 net expense)
-        await selectPortionDropdown<String>(1, 'Category', 'Food');
-        await enterPortionField(1, 'Description (optional)', 'Groceries');
+        // Split 1: Personal expense -> Food (705.75 ETB incl. 5.75 fee).
+        await goToSplit(1);
+        await openSplitEditor(1);
+        await selectSheetDropdown<String>('Category', 'Food');
+        await enterSheetField('Description (optional)', 'Groceries');
+        await closeSplitEditor();
 
-        // Portion 2: Personal expense -> Transport (300.00 ETB)
-        await enterPortionField(2, 'Amount (ETB)', '300.00');
-        await selectPortionDropdown<String>(2, 'Category', 'Transport');
-        await enterPortionField(2, 'Description (optional)', 'Taxi');
+        // Split 2: Personal expense -> Transport (300.00 ETB).
+        await goToSplit(2);
+        await openSplitEditor(2);
+        await enterSheetField('Split amount (ETB)', '300.00');
+        await selectSheetDropdown<String>('Category', 'Transport');
+        await enterSheetField('Description (optional)', 'Taxi');
+        await closeSplitEditor();
 
-        // Portion 3: Receivable -> Existing person Sara + Due date 2026-04-18 (800.00 ETB)
-        await selectPortionDropdown<SmsSplitAllocationType>(
-          3,
+        // Split 3: Receivable -> Sara + Due date 2026-04-18 (800.00 ETB).
+        await goToSplit(3);
+        await openSplitEditor(3);
+        await selectSheetDropdown<SmsSplitAllocationType>(
           'Type',
           'Money to collect',
         );
-        await enterPortionField(3, 'Amount (ETB)', '800.00');
-        await selectPortionDropdown<String>(3, 'Person (optional)', 'Sara');
-        await scrollToAndTap(
-          find.descendant(
-            of: portionCard(3),
-            matching: find.text('Set due date'),
-          ),
-        );
+        await enterSheetField('Split amount (ETB)', '800.00');
+        await selectSheetDropdown<String>('Person (optional)', 'Sara');
+        await tester.ensureVisible(find.text('Set due date'));
+        await tester.tap(find.text('Set due date'));
+        await tester.pumpAndSettle();
         await tester.tap(
           find.descendant(
             of: find.byType(DatePickerDialog),
@@ -1307,28 +1349,21 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(
-          find.descendant(
-            of: portionCard(3),
-            matching: find.text('Due: 2026-04-18'),
-          ),
-          findsOneWidget,
-        );
-        await enterPortionField(3, 'Description (optional)', 'Sara lunch');
+        expect(find.text('Due: 2026-04-18'), findsOneWidget);
+        await enterSheetField('Description (optional)', 'Sara lunch');
+        await closeSplitEditor();
 
-        // Portion 4: Receivable -> Inline "+ New person" flow creating Mekdes (700.00 ETB)
-        await selectPortionDropdown<SmsSplitAllocationType>(
-          4,
+        // Split 4: Receivable -> Inline "+ New person" creating Mekdes.
+        await goToSplit(4);
+        await openSplitEditor(4);
+        await selectSheetDropdown<SmsSplitAllocationType>(
           'Type',
           'Money to collect',
         );
-        await enterPortionField(4, 'Amount (ETB)', '700.00');
-        await scrollToAndTap(
-          find.descendant(
-            of: portionCard(4),
-            matching: find.text('+ New person'),
-          ),
-        );
+        await enterSheetField('Split amount (ETB)', '700.00');
+        await tester.ensureVisible(find.text('+ New person'));
+        await tester.tap(find.text('+ New person'));
+        await tester.pumpAndSettle();
         expect(find.text('New person'), findsOneWidget);
         await tester.enterText(
           find.descendant(
@@ -1348,36 +1383,29 @@ void main() {
           () => controller.state.parties.any((p) => p.name == 'Mekdes'),
           reason: 'Inline + New person dialog did not create Mekdes.',
         );
-        expect(
-          find.descendant(
-            of: portionCard(4),
-            matching: find.text('Mekdes'),
-          ),
-          findsWidgets,
-        );
-        await enterPortionField(4, 'Description (optional)', 'Mekdes coffee');
+        expect(find.text('Mekdes'), findsWidgets);
+        await enterSheetField('Description (optional)', 'Mekdes coffee');
+        await closeSplitEditor();
 
-        // Portion 5: Unassigned receivable with intentionally short amount first -> 400.00 ETB
-        await selectPortionDropdown<SmsSplitAllocationType>(
-          5,
+        // Split 5: Unassigned receivable with short amount (400.00 ETB).
+        await goToSplit(5);
+        await openSplitEditor(5);
+        await selectSheetDropdown<SmsSplitAllocationType>(
           'Type',
           'Money to collect',
         );
-        await enterPortionField(5, 'Amount (ETB)', '400.00');
-        await enterPortionField(
-          5,
+        await enterSheetField('Split amount (ETB)', '400.00');
+        await enterSheetField(
           'Description (optional)',
           'Office supplies (TBD)',
         );
         expect(
-          find.descendant(
-            of: portionCard(5),
-            matching: find.text('Leave unassigned (identify later)'),
-          ),
+          find.text('Leave unassigned (identify later)'),
           findsOneWidget,
         );
+        await closeSplitEditor();
 
-        // Verify live Total/Allocated/Remaining badges and disabled Save & Approve on invalid sum.
+        // Verify Total/Allocated/Remaining badges and disabled Save & Approve.
         await tester.scrollUntilVisible(
           find.text('Allocated: 2,905.75 ETB'),
           -200,
@@ -1404,8 +1432,10 @@ void main() {
         );
         expect(disabledApproveBtn.onPressed, isNull);
 
-        // Amounts sum to 3,005.75 ETB, yet Save & Approve remains blocked until a fee portion is explicitly selected.
-        await enterPortionField(5, 'Amount (ETB)', '500.00');
+        // Fix sum to 3,005.75; approval stays blocked without fee selection.
+        await openSplitEditor(5);
+        await enterSheetField('Split amount (ETB)', '500.00');
+        await closeSplitEditor();
         await tester.scrollUntilVisible(
           find.text('Allocated: 3,005.75 ETB'),
           -200,
@@ -1425,39 +1455,41 @@ void main() {
         );
         expect(feeMissingApproveBtn.onPressed, isNull);
 
-        // Selecting Portion 2 updates Portion 2 net principal (294.25 + 5.75 = 300.00) and shows Portion 2 banner.
+        // Quick-assign fee on Split 2 and verify net principal card update.
+        await goToSplit(2);
         await scrollToAndTap(
           find.descendant(
-            of: portionCard(2),
-            matching: find.text(
-                'Assign transfer fee (5.75 ETB personal fee) to this portion'),
+            of: activeSplitCard().first,
+            matching: find.text('Assign 5.75 ETB fee here'),
           ),
         );
         expect(
           find.text(
-              'Transfer fee: 5.75 ETB (personal bank fee) assigned to Portion 2.'),
+            'Transaction fee: 5.75 ETB (your personal fee) reconciled on Split 2.',
+          ),
           findsOneWidget,
         );
-        expect(
-          find.text('Purchase 294.25 ETB + fee 5.75 ETB = 300.00 ETB'),
-          findsOneWidget,
-        );
+        expect(find.text('294.25 ETB'), findsWidgets);
 
-        // Switching explicit selection to Portion 1 recalculates Portion 1 principal (700.00 + 5.75 = 705.75) and enables Save & Approve.
-        await scrollToAndTap(
-          find.descendant(
-            of: portionCard(1),
-            matching: find.text(
-                'Assign transfer fee (5.75 ETB personal fee) to this portion'),
-          ),
+        // Switch fee to Split 1 inside focused editor and verify principal.
+        await goToSplit(1);
+        await openSplitEditor(1);
+        await tester.ensureVisible(
+          find.text('Assign transaction fee (5.75 ETB) to this split'),
         );
+        await tester.tap(
+          find.text('Assign transaction fee (5.75 ETB) to this split'),
+        );
+        await tester.pumpAndSettle();
         expect(
-          find.text(
-              'Transfer fee: 5.75 ETB (personal bank fee) assigned to Portion 1.'),
+          find.text('Principal 700.00 ETB + fee 5.75 ETB = 705.75 ETB'),
           findsOneWidget,
         );
+        await closeSplitEditor();
         expect(
-          find.text('Purchase 700.00 ETB + fee 5.75 ETB = 705.75 ETB'),
+          find.text(
+            'Transaction fee: 5.75 ETB (your personal fee) reconciled on Split 1.',
+          ),
           findsOneWidget,
         );
 
@@ -1495,9 +1527,9 @@ void main() {
         expect(savedSplit[4].partyId, isNull);
         expect(savedSplit[4].description, 'Office supplies (TBD)');
 
-        // Reopen Edit and Save & Approve to post 5 independent transactions exactly once.
+        // Reopen Edit and Save & Approve to post 5 transactions once.
         await scrollToAndTap(find.text('Edit'));
-        expect(find.text('Split portions (5)'), findsOneWidget);
+        expect(find.text('Split transactions (5)'), findsOneWidget);
         await scrollToAndTap(find.text('Save & Approve'));
         await pumpUntil(
           () =>

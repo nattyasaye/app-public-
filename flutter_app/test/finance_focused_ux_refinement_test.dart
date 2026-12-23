@@ -19,6 +19,7 @@ import 'package:personal_management_app/ui/screens/finance/finance_transactions_
 import 'package:personal_management_app/ui/screens/finance_view.dart';
 import 'package:personal_management_app/ui/widgets/daily_rhythm_workflow_widgets.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_account_carousel.dart';
+import 'package:personal_management_app/ui/widgets/finance/finance_account_transaction_history.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_phone_navigation.dart';
 
 import 'support/sqlite_test_helper.dart';
@@ -257,7 +258,23 @@ void main() {
             const Offset(-320, 0),
           );
           await _settle(tester);
-          expect(find.text('Activity for Telebirr Wallet'), findsOneWidget);
+          expect(find.text('Activity for Telebirr Wallet'), findsNothing);
+          expect(
+            find.descendant(
+              of: find.byKey(FinanceAccountTransactionHistory.sectionKey),
+              matching: find.text('Transactions'),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            tester
+                .widget<FinanceAccountTransactionHistory>(
+                  find.byType(FinanceAccountTransactionHistory),
+                )
+                .account
+                .name,
+            'Telebirr Wallet',
+          );
 
           // Swipe back to CBE Checking and scroll deeply down: full card
           // disappears completely with no compact sticky bar.

@@ -836,232 +836,32 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
     BuildContext context, {
     TransactionCategoryModel? existing,
   }) async {
-    final initialName = existing?.name ?? '';
-    final initialCatType = existing?.type ?? _categoryTabType;
-    final initialParentId = existing?.parentId;
-    final initialColorHex = existing?.colorHex ?? '#1B4D3E';
-
-    final nameCtrl = TextEditingController(text: initialName);
-    var catType = initialCatType;
-    var parentId = initialParentId;
-    var colorHex = initialColorHex;
-    String? error;
-    var didSave = false;
-    var lastDirty = false;
-    void Function(VoidCallback)? updateModal;
-
-    bool hasUnsaved() {
-      if (didSave) return false;
-      return nameCtrl.text.trim() != initialName.trim() ||
-          catType != initialCatType ||
-          parentId != initialParentId ||
-          colorHex != initialColorHex;
-    }
-
-    nameCtrl.addListener(() {
-      final dirty = hasUnsaved();
-      if (dirty != lastDirty) {
-        lastDirty = dirty;
-        updateModal?.call(() {});
-      }
-    });
-
-    Future<void> submitCategory(BuildContext sheetCtx) async {
-      final name = nameCtrl.text.trim();
-      if (name.isEmpty) {
-        updateModal?.call(() => error = 'Enter a category name.');
-        return;
-      }
-      if (existing == null) {
-        await widget.controller.addCategory(
-          TransactionCategoryModel(
-            id: 'cat-${_uuid.v4()}',
-            name: name,
-            type: catType,
-            colorHex: colorHex,
-            parentId: parentId,
-          ),
-        );
-      } else {
-        await widget.controller.updateCategoryDetails(
-          existing.id,
-          name: name,
-          colorHex: colorHex,
-          parentId: parentId,
-          clearParentId: parentId == null,
-        );
-      }
-      final err = widget.controller.state.errorMessage;
-      if (err != null) {
-        updateModal?.call(() => error = err);
-        return;
-      }
-      didSave = true;
-      if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
-    }
-
-    Widget buildSheet(BuildContext sheetCtx) {
-      return StatefulBuilder(
-        builder: (ctx, setModalState) {
-          updateModal = setModalState;
-          final semantic = ctx.daywellColors;
-          final metrics = ctx.daywellMetrics;
-          final parentCandidates = widget.controller.state.categories
-              .where(
-                (c) =>
-                    c.type == catType &&
-                    c.parentId == null &&
-                    c.id != existing?.id &&
-                    !c.isArchived,
-              )
-              .toList();
-
-          return SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              metrics.screenMarginHorizontal,
-              metrics.spacingXs,
-              metrics.screenMarginHorizontal,
-              metrics.spacingMd,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Semantics(
-                        header: true,
-                        child: Text(
-                          existing == null ? 'New Category' : 'Edit Category',
-                          style: DaywellTypography.title3(
-                            color: semantic.labelPrimary,
-                          ).copyWith(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                    ),
-                    DaywellIconButton(
-                      icon: DaywellIcons.close,
-                      tooltip: 'Close',
-                      onPressed: () => Navigator.of(sheetCtx).maybePop(),
-                    ),
-                  ],
-                ),
-                if (error != null) ...[
-                  SizedBox(height: metrics.spacingSm),
-                  DaywellStatusBanner.finance(
-                    message: error!,
-                    tone: DaywellStatusTone.error,
-                    onDismiss: () => setModalState(() => error = null),
-                  ),
-                ],
-                SizedBox(height: metrics.spacingCompact),
-                if (existing == null) ...[
-                  DaywellSegmentedControl<String>.finance(
-                    selectedValue: catType,
-                    semanticLabel: 'Category type',
-                    options: const [
-                      DaywellSegmentOption<String>(
-                        value: 'expense',
-                        label: 'Expense',
-                      ),
-                      DaywellSegmentOption<String>(
-                        value: 'income',
-                        label: 'Income',
-                      ),
-                    ],
-                    onChanged: (value) => setModalState(() {
-                      catType = value;
-                      parentId = null;
-                    }),
-                  ),
-                  SizedBox(height: metrics.spacingCompact),
-                ],
-                DaywellGroupedSection(
-                  backgroundColor: semantic.groupedSecondaryBackground,
-                  children: [
-                    DaywellTextField.finance(
-                      controller: nameCtrl,
-                      label: 'Category Name',
-                      isRequired: true,
-                      style: DaywellFinanceTextFieldStyle.borderless,
-                    ),
-                    DaywellDropdownField<String?>.finance(
-                      label: 'Parent Group (Optional)',
-                      style: DaywellFinanceDropdownStyle.borderless,
-                      value: parentCandidates.any((c) => c.id == parentId)
-                          ? parentId
-                          : null,
-                      items: [
-                        const DropdownMenuItem<String?>(
-                          value: null,
-                          child: Text('Top-Level Category'),
-                        ),
-                        for (final p in parentCandidates)
-                          DropdownMenuItem<String?>(
-                            value: p.id,
-                            child: Text(p.name),
-                          ),
-                      ],
-                      onChanged: (val) => setModalState(() => parentId = val),
-                    ),
-                  ],
-                ),
-                SizedBox(height: metrics.spacingCompact),
-                Text(
-                  'Color',
-                  style: DaywellTypography.footnote(
-                    color: semantic.labelSecondary,
-                  ).copyWith(fontWeight: FontWeight.w600),
-                ),
-                SizedBox(height: metrics.spacingXs),
-                Wrap(
-                  spacing: metrics.spacingXs,
-                  runSpacing: metrics.spacingXs,
-                  children: [
-                    for (final entry in _categoryPalette)
-                      _buildColorSwatch(
-                        ctx,
-                        hex: entry.hex,
-                        label: entry.label,
-                        isSelected: colorHex == entry.hex,
-                        onTap: () => setModalState(() => colorHex = entry.hex),
-                      ),
-                  ],
-                ),
-                SizedBox(height: metrics.spacingMd),
-                DaywellButton.finance(
-                  label: existing == null ? 'Create Category' : 'Save Changes',
-                  variant: DaywellFinanceButtonVariant.filled,
-                  fullWidth: true,
-                  onPressed: () => submitCategory(sheetCtx),
-                ),
-              ],
-            ),
-          );
-        },
-      );
-    }
+    final session = _CategoryEditorSession();
 
     await showDaywellSheet<void>(
       context: context,
       useFinanceTheme: true,
       detent: DaywellSheetDetent.fit,
       handleKeyboardInsets: true,
-      hasUnsavedChanges: hasUnsaved,
+      hasUnsavedChanges: () => session.hasUnsavedChanges,
       unsavedChangesTitle:
           existing == null ? 'Discard Category?' : 'Discard Category Changes?',
       unsavedChangesMessage: 'Save this category or discard your changes?',
       unsavedChangesSaveLabel:
           existing == null ? 'Create Category' : 'Save Changes',
       unsavedChangesDiscardLabel: 'Discard',
-      onSaveUnsavedChanges: submitCategory,
-      builder: (sheetCtx) => FinanceModalDisposeScope(
-        disposables: [nameCtrl],
-        child: buildSheet(sheetCtx),
+      onSaveUnsavedChanges: (sheetCtx) =>
+          session.onSave?.call(sheetCtx) ?? Future<void>.value(),
+      builder: (_) => _FinanceCategoryEditorSheet(
+        controller: widget.controller,
+        existing: existing,
+        initialType: existing?.type ?? _categoryTabType,
+        palette: _categoryPalette,
+        generateId: () => 'cat-${_uuid.v4()}',
+        session: session,
+        buildColorSwatch: _buildColorSwatch,
       ),
     );
-    updateModal = null;
   }
 
   Widget _buildColorSwatch(
@@ -1124,6 +924,289 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _CategoryEditorSession {
+  bool hasUnsavedChanges = false;
+  Future<void> Function(BuildContext sheetContext)? onSave;
+}
+
+class _FinanceCategoryEditorSheet extends StatefulWidget {
+  final FinanceController controller;
+  final TransactionCategoryModel? existing;
+  final String initialType;
+  final List<({String hex, String label})> palette;
+  final String Function() generateId;
+  final _CategoryEditorSession session;
+  final Widget Function(
+    BuildContext context, {
+    required String hex,
+    required String label,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) buildColorSwatch;
+
+  const _FinanceCategoryEditorSheet({
+    required this.controller,
+    required this.existing,
+    required this.initialType,
+    required this.palette,
+    required this.generateId,
+    required this.session,
+    required this.buildColorSwatch,
+  });
+
+  @override
+  State<_FinanceCategoryEditorSheet> createState() =>
+      _FinanceCategoryEditorSheetState();
+}
+
+class _FinanceCategoryEditorSheetState
+    extends State<_FinanceCategoryEditorSheet> {
+  static const ValueKey<String> _nameFieldKey = ValueKey<String>(
+    'finance_category_name_field',
+  );
+
+  late final TextEditingController _nameCtrl;
+  late final FocusNode _nameFocusNode;
+  late final String _initialName;
+  late final String _initialCatType;
+  late final String? _initialParentId;
+  late final String _initialColorHex;
+
+  late String _catType;
+  String? _parentId;
+  late String _colorHex;
+  String? _error;
+  bool _didSave = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _initialName = widget.existing?.name ?? '';
+    _initialCatType = widget.initialType;
+    _initialParentId = widget.existing?.parentId;
+    _initialColorHex = widget.existing?.colorHex ?? '#1B4D3E';
+
+    _catType = _initialCatType;
+    _parentId = _initialParentId;
+    _colorHex = _initialColorHex;
+
+    _nameCtrl = TextEditingController(text: _initialName);
+    _nameFocusNode = FocusNode(debugLabel: 'FinanceCategoryName');
+    _nameCtrl.addListener(_syncDirtyState);
+    widget.session.onSave = _submitCategory;
+    _syncDirtyState();
+  }
+
+  @override
+  void dispose() {
+    widget.session.onSave = null;
+    widget.session.hasUnsavedChanges = false;
+    _nameCtrl.removeListener(_syncDirtyState);
+    _nameCtrl.dispose();
+    _nameFocusNode.dispose();
+    super.dispose();
+  }
+
+  void _syncDirtyState() {
+    widget.session.hasUnsavedChanges = !_didSave &&
+        (_nameCtrl.text.trim() != _initialName.trim() ||
+            _catType != _initialCatType ||
+            _parentId != _initialParentId ||
+            _colorHex != _initialColorHex);
+  }
+
+  Future<void> _submitCategory(BuildContext sheetCtx) async {
+    final name = _nameCtrl.text.trim();
+    if (name.isEmpty) {
+      if (mounted) {
+        setState(() => _error = 'Enter a category name.');
+      }
+      return;
+    }
+    final existing = widget.existing;
+    if (existing == null) {
+      await widget.controller.addCategory(
+        TransactionCategoryModel(
+          id: widget.generateId(),
+          name: name,
+          type: _catType,
+          colorHex: _colorHex,
+          parentId: _parentId,
+        ),
+      );
+    } else {
+      await widget.controller.updateCategoryDetails(
+        existing.id,
+        name: name,
+        colorHex: _colorHex,
+        parentId: _parentId,
+        clearParentId: _parentId == null,
+      );
+    }
+    final err = widget.controller.state.errorMessage;
+    if (err != null) {
+      if (mounted) {
+        setState(() => _error = err);
+      }
+      return;
+    }
+    _didSave = true;
+    widget.session.hasUnsavedChanges = false;
+    if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final existing = widget.existing;
+    final parentCandidates = widget.controller.state.categories
+        .where(
+          (c) =>
+              c.type == _catType &&
+              c.parentId == null &&
+              c.id != existing?.id &&
+              !c.isArchived,
+        )
+        .toList();
+
+    return SingleChildScrollView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
+      padding: EdgeInsets.fromLTRB(
+        metrics.screenMarginHorizontal,
+        metrics.spacingXs,
+        metrics.screenMarginHorizontal,
+        metrics.spacingMd,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    existing == null ? 'New Category' : 'Edit Category',
+                    style: DaywellTypography.title3(
+                      color: semantic.labelPrimary,
+                    ).copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+              DaywellIconButton(
+                icon: DaywellIcons.close,
+                tooltip: 'Close',
+                onPressed: () => Navigator.of(context).maybePop(),
+              ),
+            ],
+          ),
+          if (_error != null) ...[
+            SizedBox(height: metrics.spacingSm),
+            DaywellStatusBanner.finance(
+              message: _error!,
+              tone: DaywellStatusTone.error,
+              onDismiss: () => setState(() => _error = null),
+            ),
+          ],
+          SizedBox(height: metrics.spacingCompact),
+          if (existing == null) ...[
+            DaywellSegmentedControl<String>.finance(
+              selectedValue: _catType,
+              semanticLabel: 'Category type',
+              options: const [
+                DaywellSegmentOption<String>(
+                  value: 'expense',
+                  label: 'Expense',
+                ),
+                DaywellSegmentOption<String>(
+                  value: 'income',
+                  label: 'Income',
+                ),
+              ],
+              onChanged: (value) => setState(() {
+                _catType = value;
+                _parentId = null;
+                _syncDirtyState();
+              }),
+            ),
+            SizedBox(height: metrics.spacingCompact),
+          ],
+          DaywellGroupedSection(
+            backgroundColor: semantic.groupedSecondaryBackground,
+            children: [
+              DaywellTextField.finance(
+                key: _nameFieldKey,
+                controller: _nameCtrl,
+                focusNode: _nameFocusNode,
+                label: 'Category Name',
+                isRequired: true,
+                textInputAction: TextInputAction.done,
+                style: DaywellFinanceTextFieldStyle.borderless,
+              ),
+              DaywellDropdownField<String?>.finance(
+                label: 'Parent Group (Optional)',
+                style: DaywellFinanceDropdownStyle.borderless,
+                value: parentCandidates.any((c) => c.id == _parentId)
+                    ? _parentId
+                    : null,
+                items: [
+                  const DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text('Top-Level Category'),
+                  ),
+                  for (final p in parentCandidates)
+                    DropdownMenuItem<String?>(
+                      value: p.id,
+                      child: Text(p.name),
+                    ),
+                ],
+                onChanged: (val) => setState(() {
+                  _parentId = val;
+                  _syncDirtyState();
+                }),
+              ),
+            ],
+          ),
+          SizedBox(height: metrics.spacingCompact),
+          Text(
+            'Color',
+            style: DaywellTypography.footnote(
+              color: semantic.labelSecondary,
+            ).copyWith(fontWeight: FontWeight.w600),
+          ),
+          SizedBox(height: metrics.spacingXs),
+          Wrap(
+            spacing: metrics.spacingXs,
+            runSpacing: metrics.spacingXs,
+            children: [
+              for (final entry in widget.palette)
+                widget.buildColorSwatch(
+                  context,
+                  hex: entry.hex,
+                  label: entry.label,
+                  isSelected: _colorHex == entry.hex,
+                  onTap: () => setState(() {
+                    _colorHex = entry.hex;
+                    _syncDirtyState();
+                  }),
+                ),
+            ],
+          ),
+          SizedBox(height: metrics.spacingMd),
+          DaywellButton.finance(
+            label: existing == null ? 'Create Category' : 'Save Changes',
+            variant: DaywellFinanceButtonVariant.filled,
+            fullWidth: true,
+            onPressed: () => _submitCategory(context),
+          ),
+        ],
       ),
     );
   }

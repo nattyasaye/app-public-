@@ -571,12 +571,10 @@ class _DaywellSheetHostState<T> extends State<_DaywellSheetHost<T>> {
       );
     }
 
-    if (viewInsetsBottom > 0) {
-      wrapped = Padding(
-        padding: EdgeInsets.only(bottom: viewInsetsBottom),
-        child: wrapped,
-      );
-    }
+    wrapped = Padding(
+      padding: EdgeInsets.only(bottom: viewInsetsBottom),
+      child: wrapped,
+    );
 
     return PopScope<T?>(
       canPop: !_hasDismissGuard || _allowImmediatePop,
