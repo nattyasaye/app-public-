@@ -115,6 +115,27 @@ Widget _wrap(
   );
 }
 
+Future<void> _waitForDbAction(
+  WidgetTester tester,
+  bool Function() predicate,
+) async {
+  for (var i = 0; i < 80; i++) {
+    await tester.pump(const Duration(milliseconds: 25));
+    if (predicate() &&
+        find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+      break;
+    }
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+  }
+  await tester.pumpAndSettle(
+    const Duration(milliseconds: 100),
+    EnginePhase.sendSemanticsUpdate,
+    const Duration(seconds: 5),
+  );
+}
+
 void main() {
   setUpAll(configureSqliteForHostTests);
 
@@ -418,7 +439,12 @@ void main() {
         final entriesBefore = fixture.controller.state.journalEntries.length;
         await tester
             .tap(find.byKey(const ValueKey<String>('sms_review_approve_btn')));
-        await tester.pumpAndSettle();
+        await _waitForDbAction(
+          tester,
+          () =>
+              fixture.controller.state.journalEntries.length ==
+              entriesBefore + 1,
+        );
         expect(
             fixture.controller.state.journalEntries.length, entriesBefore + 1);
       },
@@ -560,7 +586,14 @@ void main() {
         // Tap Save -> persists edit WITHOUT approving.
         await tester
             .tap(find.byKey(const ValueKey<String>('sms_review_save_btn')));
-        await tester.pumpAndSettle();
+        await _waitForDbAction(
+          tester,
+          () =>
+              fixture.controller.state.smsDrafts
+                  .firstWhere((d) => d.id == draft.id)
+                  .reviewedDescription ==
+              'Saved Draft Title',
+        );
         final reloaded = fixture.controller.state.smsDrafts
             .firstWhere((d) => d.id == draft.id);
         expect(reloaded.status, SmsDraftStatus.needsReview);
@@ -678,8 +711,11 @@ void main() {
                 const ValueKey<String>('sms_review_more_details_toggle')),
             findsOneWidget);
 
-        await tester.tap(find
-            .byKey(const ValueKey<String>('sms_review_more_details_toggle')));
+        final moreDetailsToggle =
+            find.byKey(const ValueKey<String>('sms_review_more_details_toggle'));
+        await tester.ensureVisible(moreDetailsToggle);
+        await tester.pumpAndSettle();
+        await tester.tap(moreDetailsToggle);
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey<String>('sms_review_fee_row')),
             findsOneWidget);
@@ -687,8 +723,11 @@ void main() {
             findsOneWidget);
 
         // Open Amount & Fee sheet under keyboard insets -> Cancel/Done stay visible.
-        await tester.tap(
-            find.byKey(const ValueKey<String>('sms_review_amount_trigger')));
+        final amountTrigger =
+            find.byKey(const ValueKey<String>('sms_review_amount_trigger'));
+        await tester.ensureVisible(amountTrigger);
+        await tester.pumpAndSettle();
+        await tester.tap(amountTrigger);
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey<String>('sms_fee_sheet_cancel_btn')),
             findsOneWidget);
@@ -736,7 +775,10 @@ void main() {
 
         await tester
             .tap(find.byKey(const ValueKey<String>('sms_review_approve_btn')));
-        await tester.pumpAndSettle();
+        await _waitForDbAction(
+          tester,
+          () => fixture.controller.state.debts.isNotEmpty,
+        );
 
         final createdDebt = fixture.controller.state.debts.single;
         expect(createdDebt.partyId, fixture.sara.id);

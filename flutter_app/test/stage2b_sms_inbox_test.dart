@@ -14,7 +14,6 @@ import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sh
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_account_sheets.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_phone_navigation.dart';
-import 'package:personal_management_app/ui/widgets/finance/finance_transaction_detail_sheet.dart';
 import 'package:personal_management_app/ui/widgets/finance/sms_inbox_row.dart';
 
 import 'support/sqlite_test_helper.dart';
@@ -306,7 +305,7 @@ void main() {
         // Tap the linked counterpart row -> opens FinanceTransactionDetailSheet.
         await tester.tap(find.textContaining('Already recorded').first);
         await tester.pumpAndSettle();
-        expect(find.byType(FinanceTransactionDetailSheet), findsOneWidget);
+        expect(find.text('Transaction information'), findsOneWidget);
 
         // Original counterpart draft status remains needsReview (never mutated).
         final counterpart = fixture.controller.state.smsDrafts.firstWhere(
@@ -442,6 +441,17 @@ void main() {
         await tester.tap(find.text('SMS Settings'));
         await tester.pumpAndSettle();
         expect(find.text('Daily background scan (~24h)'), findsOneWidget);
+        final settingsScrollable = find
+            .ancestor(
+              of: find.text('Daily background scan (~24h)'),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        await tester.scrollUntilVisible(
+          find.textContaining('Sender Aliases'),
+          200,
+          scrollable: settingsScrollable,
+        );
         expect(find.textContaining('Sender Aliases'), findsOneWidget);
       },
     );
@@ -505,6 +515,8 @@ void main() {
         expect(previewRows, findsNWidgets(3));
         expect(find.text('See All (4)'), findsOneWidget);
         expect(find.text('SMS Import'), findsNothing);
+        await tester.ensureVisible(find.text('See All (4)'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('See All (4)'));
         await tester.pump();
         expect(txOpened, 1);
@@ -519,6 +531,13 @@ void main() {
             ),
           ),
         );
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('SMS Inbox'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(find.text('SMS Inbox'));
         await tester.pumpAndSettle();
         expect(find.text('SMS Inbox'), findsOneWidget);
         await tester.tap(find.text('SMS Inbox'));
@@ -537,6 +556,13 @@ void main() {
             ),
           ),
         );
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('SMS Inbox'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(find.text('SMS Inbox'));
         await tester.pumpAndSettle();
         expect(find.text('SMS Inbox'), findsOneWidget);
         expect(find.text('4'), findsOneWidget);
@@ -565,6 +591,18 @@ void main() {
         );
         await tester.pumpAndSettle();
         await tester.tap(find.text('Open Recon'));
+        await tester.pumpAndSettle();
+        final reconScrollable = find
+            .byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            )
+            .last;
+        await tester.scrollUntilVisible(
+          find.text('Open SMS Inbox'),
+          200,
+          scrollable: reconScrollable,
+        );
+        await tester.ensureVisible(find.text('Open SMS Inbox'));
         await tester.pumpAndSettle();
         expect(find.text('Open SMS Inbox'), findsOneWidget);
         await tester.tap(find.text('Open SMS Inbox'));

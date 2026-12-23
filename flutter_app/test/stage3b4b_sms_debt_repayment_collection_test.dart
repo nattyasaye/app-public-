@@ -10,7 +10,6 @@ import 'package:personal_management_app/domain/finance/finance_reconciliation.da
 import 'package:personal_management_app/domain/finance/unified_transaction_presenter.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
-import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -538,6 +537,7 @@ void main() {
           selectedClassification: SmsApprovalClassification.repayDebt,
           selectedAccountId: 'acc-telebirr',
           selectedDebtId: fixture.abebePayable.id,
+          selectedPrincipalCentsOverride: 201000,
           accounts: fixture.controller.state.accounts,
           parties: fixture.controller.state.parties,
           debts: fixture.controller.state.debts,
@@ -854,18 +854,24 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Open outgoing draft editor by tapping Edit on Abebe Kebede's card.
-        final abebeCard = find.ancestor(
-          of: find.textContaining('Abebe Kebede').first,
-          matching: find.byType(DaywellCard),
-        );
-        final abebeEdit = find.descendant(
-          of: abebeCard,
-          matching: find.text('Edit'),
-        );
-        await tester.ensureVisible(abebeEdit);
+        final abebeDraftId = fixture.controller.state.smsDrafts
+            .firstWhere((d) => d.transactionReference == 'TB3B4BUI01')
+            .id;
+        final saraDraftId = fixture.controller.state.smsDrafts
+            .firstWhere((d) => d.transactionReference == 'FT3B4BUI02')
+            .id;
+
+        // Open outgoing draft in canonical Stage 2C review screen.
+        final abebeRow =
+            find.byKey(ValueKey<String>('sms_inbox_row_$abebeDraftId'));
+        await tester.ensureVisible(abebeRow);
         await tester.pumpAndSettle();
-        await tester.tap(abebeEdit);
+        await tester.tap(abebeRow);
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_type_trigger')),
+        );
         await tester.pumpAndSettle();
 
         expect(find.text('Pay back debt'), findsOneWidget);
@@ -876,47 +882,37 @@ void main() {
         await tester.tap(find.text('Pay back debt'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Payable debt to repay'), findsOneWidget);
-        // Select Abebe's payable from the dropdown
-        final payableDropdown = find.ancestor(
-          of: find.text('Select payable debt...'),
-          matching: find.byType(DropdownButtonFormField<String>),
-        );
-        await tester.scrollUntilVisible(
-          payableDropdown,
-          150,
-          scrollable: find.byType(Scrollable).last,
-        );
-        await tester.ensureVisible(payableDropdown);
+        expect(find.text('Payable debt'), findsOneWidget);
+        final payableRow =
+            find.byKey(const ValueKey<String>('sms_review_debt_row'));
+        await tester.ensureVisible(payableRow);
         await tester.pumpAndSettle();
-        await tester.tap(payableDropdown);
+        await tester.tap(payableRow);
         await tester.pumpAndSettle();
-        await tester.tap(find.textContaining('Abebe Kebede').last);
+        await tester.tap(
+          find.byKey(ValueKey<String>('sms_debt_option_${fixture.abebePayable.id}')),
+        );
         await tester.pumpAndSettle();
 
         expect(find.text('Exceeds remaining by'), findsOneWidget);
-        await tester.ensureVisible(find.text('Cancel'));
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_back_btn')),
+        );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Cancel'));
+        await tester.tap(find.text('Discard'));
         await tester.pumpAndSettle();
 
-        // Now open the incoming draft editor and collect 500 ETB toward Sara's receivable.
-        await tester.scrollUntilVisible(
-          find.textContaining('Sara Tadesse').first,
-          150,
-          scrollable: find.byType(Scrollable).first,
-        );
-        final saraCard = find.ancestor(
-          of: find.textContaining('Sara Tadesse').first,
-          matching: find.byType(DaywellCard),
-        );
-        final saraEdit = find.descendant(
-          of: saraCard,
-          matching: find.text('Edit'),
-        );
-        await tester.ensureVisible(saraEdit);
+        // Now open the incoming draft and collect 500 ETB toward Sara's receivable.
+        final saraRow =
+            find.byKey(ValueKey<String>('sms_inbox_row_$saraDraftId'));
+        await tester.ensureVisible(saraRow);
         await tester.pumpAndSettle();
-        await tester.tap(saraEdit);
+        await tester.tap(saraRow);
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_type_trigger')),
+        );
         await tester.pumpAndSettle();
 
         expect(find.text('Collect repayment'), findsOneWidget);
@@ -927,33 +923,25 @@ void main() {
         await tester.tap(find.text('Collect repayment'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Receivable debt to collect'), findsOneWidget);
-        final receivableDropdown = find.ancestor(
-          of: find.text('Select receivable debt...'),
-          matching: find.byType(DropdownButtonFormField<String>),
-        );
-        await tester.scrollUntilVisible(
-          receivableDropdown,
-          150,
-          scrollable: find.byType(Scrollable).last,
-        );
-        await tester.ensureVisible(receivableDropdown);
+        expect(find.text('Receivable debt'), findsOneWidget);
+        final receivableRow =
+            find.byKey(const ValueKey<String>('sms_review_debt_row'));
+        await tester.ensureVisible(receivableRow);
         await tester.pumpAndSettle();
-        await tester.tap(receivableDropdown);
+        await tester.tap(receivableRow);
         await tester.pumpAndSettle();
-        await tester.tap(find.textContaining('Sara Tadesse').last);
+        await tester.tap(
+          find.byKey(
+            ValueKey<String>('sms_debt_option_${fixture.saraReceivable.id}'),
+          ),
+        );
         await tester.pumpAndSettle();
 
         expect(find.text('Remaining after'), findsOneWidget);
 
-        await tester.scrollUntilVisible(
-          find.text('Save & Approve'),
-          150,
-          scrollable: find.byType(Scrollable).last,
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_approve_btn')),
         );
-        await tester.ensureVisible(find.text('Save & Approve'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Save & Approve'));
         await _pumpUntilAsyncDone(
           tester,
           isDone: () =>

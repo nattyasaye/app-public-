@@ -614,7 +614,7 @@ void main() {
         await _settle(tester);
         expect(find.byType(FinanceTransactionsTab), findsOneWidget);
         expect(find.text('Needs Review (1)'), findsOneWidget);
-        await tester.tap(find.byTooltip('Needs Review (1)'));
+        await tester.tap(find.byTooltip('SMS Inbox (1)'));
         await _settle(tester);
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
 

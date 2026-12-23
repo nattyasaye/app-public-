@@ -132,6 +132,27 @@ UnifiedTransactionViewModel _present(
   )!;
 }
 
+Future<void> _waitForDbAction(
+  WidgetTester tester,
+  bool Function() predicate,
+) async {
+  for (var i = 0; i < 80; i++) {
+    await tester.pump(const Duration(milliseconds: 25));
+    if (predicate() &&
+        find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+      break;
+    }
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+  }
+  await tester.pumpAndSettle(
+    const Duration(milliseconds: 100),
+    EnginePhase.sendSemanticsUpdate,
+    const Duration(seconds: 5),
+  );
+}
+
 void main() {
   setUpAll(configureSqliteForHostTests);
 
@@ -389,7 +410,12 @@ void main() {
         );
 
         await tester.tap(find.text('Void'));
-        await tester.pumpAndSettle();
+        await _waitForDbAction(
+          tester,
+          () => f.controller.state.journalEntries
+              .firstWhere((e) => e.id == entry.id)
+              .isVoided,
+        );
 
         // Entry stays in ledger history as voided (never physically deleted).
         expect(f.controller.state.journalEntries.length, initialCount);
@@ -551,7 +577,14 @@ void main() {
         expect(find.text('Duplicate as draft'), findsNothing);
         expect(find.text('Void transaction'), findsNothing);
         await tester.tap(find.text('Ignore alert'));
-        await tester.pumpAndSettle();
+        await _waitForDbAction(
+          tester,
+          () =>
+              f.controller.state.smsDrafts
+                  .firstWhere((d) => d.id == pendingId)
+                  .status ==
+              SmsDraftStatus.dismissed,
+        );
 
         // Notice row offers View notice & Ignore notice.
         await tester
@@ -570,9 +603,11 @@ void main() {
         await tester
             .tap(find.byKey(const ValueKey<String>('sms_segment_history')));
         await tester.pumpAndSettle();
-        await tester.longPress(
-          find.byKey(ValueKey<String>('sms_inbox_row_$approvedId')),
-        );
+        final approvedFinder =
+            find.byKey(ValueKey<String>('sms_inbox_row_$approvedId'));
+        await tester.ensureVisible(approvedFinder);
+        await tester.pumpAndSettle();
+        await tester.longPress(approvedFinder);
         await tester.pumpAndSettle();
         expect(find.text('View transaction'), findsOneWidget);
         expect(find.text('View original SMS'), findsOneWidget);
@@ -583,9 +618,11 @@ void main() {
         await tester.pumpAndSettle();
 
         // Ignored row in History offers Restore to Inbox, never Ignore.
-        await tester.longPress(
-          find.byKey(ValueKey<String>('sms_inbox_row_$pendingId')),
-        );
+        final ignoredFinder =
+            find.byKey(ValueKey<String>('sms_inbox_row_$pendingId'));
+        await tester.ensureVisible(ignoredFinder);
+        await tester.pumpAndSettle();
+        await tester.longPress(ignoredFinder);
         await tester.pumpAndSettle();
         expect(find.text('View message'), findsOneWidget);
         expect(find.text('Restore to Inbox'), findsOneWidget);
@@ -687,7 +724,18 @@ void main() {
           expect(find.text('Void transaction'), findsNothing);
 
           await tester.tap(find.text('Ignore both alerts'));
-          await tester.pumpAndSettle();
+          await _waitForDbAction(
+            tester,
+            () =>
+                f.controller.state.smsDrafts
+                    .firstWhere((d) => d.id == outDraftId)
+                    .status ==
+                SmsDraftStatus.dismissed &&
+                f.controller.state.smsDrafts
+                    .firstWhere((d) => d.id == inDraftId)
+                    .status ==
+                SmsDraftStatus.dismissed,
+          );
 
           expect(f.controller.state.journalEntries.length, entriesBefore);
           expect(
@@ -741,7 +789,14 @@ void main() {
         await tester.tap(
           find.byKey(const ValueKey<String>('sms_review_approve_btn')),
         );
-        await tester.pumpAndSettle();
+        await _waitForDbAction(
+          tester,
+          () =>
+              f.controller.state.smsDrafts
+                  .firstWhere((d) => d.id == outDraftId)
+                  .status ==
+              SmsDraftStatus.approved,
+        );
 
         await tester.pumpWidget(
           _wrap(

@@ -265,7 +265,7 @@ void main() {
         final importRes = await fixture.controller.importSmsMessages(
           rawMessages: const [
             'You have transferred ETB 1,000.00 to Abebe Kebede (0911000088) on 12/11/2026 11:00:00. '
-                'Service fee ETB 10.00. Your transaction number is TB3B4LEND02.',
+                'Service fee ETB 10.00. Total paid ETB 1,010.00. Your transaction number is TB3B4LEND02.',
           ],
           providerHint: SmsProvider.telebirr,
           receivedAtUtc: DateTime.utc(2026, 11, 12, 11, 0),
@@ -912,39 +912,46 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Enter inline editor for outgoing draft
-        await tester.ensureVisible(find.text('Edit').first);
+        final draftId = fixture.controller.state.smsDrafts.single.id;
+        final draftRow =
+            find.byKey(ValueKey<String>('sms_inbox_row_$draftId'));
+        await tester.ensureVisible(draftRow);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Edit').first);
-        await tester.pumpAndSettle();
-
-        expect(find.text('Ordinary expense'), findsOneWidget);
-        expect(find.text('Transfer'), findsOneWidget);
-        expect(find.text('Lend money'), findsOneWidget);
-        expect(find.text('Ordinary income'), findsNothing);
-        expect(find.text('Borrow money'), findsNothing);
-
-        // Select Lend money -> person required banner appears and Save & Approve disables without person
-        await tester.ensureVisible(find.text('Lend money'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Lend money'));
+        await tester.tap(draftRow);
         await tester.pumpAndSettle();
 
-        expect(
-          find.textContaining(
-              'Select or create the person receiving the money'),
-          findsWidgets,
+        // Open type picker and confirm direction-scoped choices for outgoing SMS.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_type_trigger')),
         );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Expense'), findsOneWidget);
+        expect(find.text('Transfer'), findsOneWidget);
+        expect(find.text('Lend'), findsOneWidget);
+        expect(find.text('Pay back debt'), findsOneWidget);
+        expect(find.text('Income'), findsNothing);
+        expect(find.text('Borrow'), findsNothing);
+
+        // Select Lend -> missing person shows Select person and blocks approval.
+        await tester.ensureVisible(find.text('Lend'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Lend'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Select person'), findsOneWidget);
 
         // Create a person through established PeopleBalancesSheets.showPartyFormSheet
-        await tester.scrollUntilVisible(
-          find.text('+ New person'),
-          150,
-          scrollable: find.byType(Scrollable).last,
-        );
-        await tester.ensureVisible(find.text('+ New person'));
+        final personRow =
+            find.byKey(const ValueKey<String>('sms_review_person_row'));
+        await tester.ensureVisible(personRow);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('+ New person'));
+        await tester.tap(personRow);
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_person_create_new')),
+        );
         await tester.pumpAndSettle();
 
         await tester.enterText(
@@ -973,15 +980,10 @@ void main() {
           isTrue,
         );
 
-        // Scroll to Save & Approve and post the Lend Money transaction
-        await tester.scrollUntilVisible(
-          find.text('Save & Approve'),
-          150,
-          scrollable: find.byType(Scrollable).last,
+        // Approve the Lend transaction via the canonical review CTA.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_approve_btn')),
         );
-        await tester.ensureVisible(find.text('Save & Approve'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Save & Approve'));
         await _pumpUntilAsyncDone(
           tester,
           isDone: () => fixture.controller.state.debts.isNotEmpty,

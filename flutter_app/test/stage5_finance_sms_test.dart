@@ -1221,54 +1221,52 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Grouped matched transfer card & Check first unmatched account rendered cleanly
-        expect(find.text('Inbox (3)'), findsOneWidget);
-        expect(find.text('CHECK FIRST (1)'), findsOneWidget);
-        await tester.scrollUntilVisible(
-          find.text('MATCHED TRANSFERS (1)'),
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        expect(find.text('MATCHED TRANSFERS (1)'), findsOneWidget);
-        await tester.scrollUntilVisible(
-          find.text('Matched Transfer'),
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        expect(find.text('Matched Transfer'), findsOneWidget);
-        await tester.scrollUntilVisible(
-          find.text('Approve Transfer'),
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        expect(find.text('Approve Transfer'), findsOneWidget);
+        final boaDraftId = controller.state.smsDrafts
+            .firstWhere((d) => d.transactionReference == 'FT26330UNMATCHED')
+            .id;
+        final pairOutDraftId = controller.state.smsDrafts
+            .firstWhere((d) => d.transactionReference == 'FT26330PAIR1')
+            .id;
+        final pairInDraftId = controller.state.smsDrafts
+            .firstWhere((d) => d.transactionReference == 'TB26330PAIR2')
+            .id;
 
-        // Unmatched BOA draft MUST NOT silently pick acc-cbe; shows Select account & disables Approve
-        await tester.scrollUntilVisible(
-          find.text('CHECK FIRST (1)'),
-          -200,
-          scrollable: find.byType(Scrollable).first,
-        );
+        // Grouped matched transfer row & unmatched BOA account in Needs Review.
+        expect(find.text('Needs Review (2)'), findsOneWidget);
+        expect(find.text('Needs Attention'), findsOneWidget);
+        expect(find.text('Matched Transfers'), findsOneWidget);
+        final boaRow =
+            find.byKey(ValueKey<String>('sms_inbox_row_$boaDraftId'));
+        final pairRow =
+            find.byKey(ValueKey<String>('sms_inbox_pair_$pairOutDraftId'));
+        expect(boaRow, findsOneWidget);
+        expect(pairRow, findsOneWidget);
+
+        // Unmatched BOA draft MUST NOT silently pick acc-cbe; opening it shows
+        // Select account and returning without approving leaves ledger intact.
+        await tester.ensureVisible(boaRow);
+        await tester.pumpAndSettle();
+        await tester.tap(boaRow);
         await tester.pumpAndSettle();
         expect(find.textContaining('Select account'), findsWidgets);
-
-        // Reversible Ignore -> Undo -> Ignore -> Restore to Inbox
-        await tester.scrollUntilVisible(
-          find.text('Ignore').first,
-          200,
-          scrollable: find.byType(Scrollable).first,
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_back_btn')),
         );
-        await tester.ensureVisible(find.text('Ignore').first);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Ignore').first);
+        expect(
+          controller.state.journalEntries.map((e) => e.id).toSet(),
+          baselineEntryIds,
+        );
+
+        // Reversible Ignore -> Undo -> Ignore -> History -> Restore to Inbox
+        await tester.ensureVisible(boaRow);
+        await tester.pumpAndSettle();
+        await tester.longPress(boaRow);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Ignore alert'));
         await pumpUntil(
           hasDismissedDraft,
           reason: 'Draft ignore did not persist.',
-        );
-        await tester.scrollUntilVisible(
-          find.text('Undo'),
-          -200,
-          scrollable: find.byType(Scrollable).first,
         );
         await tester.ensureVisible(find.text('Undo'));
         await tester.pumpAndSettle();
@@ -1278,139 +1276,83 @@ void main() {
           allNeedReview,
           reason: 'Draft undo restore did not persist.',
         );
-        expect(find.text('Inbox (3)'), findsOneWidget);
+        expect(find.text('Needs Review (2)'), findsOneWidget);
 
-        await tester.scrollUntilVisible(
-          find.text('Ignore').first,
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await tester.ensureVisible(find.text('Ignore').first);
+        await tester.ensureVisible(boaRow);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Ignore').first);
+        await tester.longPress(boaRow);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Ignore alert'));
         await pumpUntil(
           hasDismissedDraft,
           reason: 'Second draft ignore did not persist.',
         );
-        await tester.scrollUntilVisible(
-          find.text('Ignored (1)'),
-          -200,
-          scrollable: find.byType(Scrollable).first,
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_segment_history')),
         );
-        await tester.ensureVisible(find.text('Ignored (1)'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Ignored (1)'));
+        expect(find.text('Ignored'), findsOneWidget);
+        final ignoredRow =
+            find.byKey(ValueKey<String>('sms_inbox_row_$boaDraftId'));
+        await tester.ensureVisible(ignoredRow);
         await tester.pumpAndSettle();
-        await tester.scrollUntilVisible(
-          find.text('Restore to Inbox'),
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
+        await tester.longPress(ignoredRow);
+        await tester.pumpAndSettle();
         expect(find.text('Restore to Inbox'), findsOneWidget);
-        await tester.ensureVisible(find.text('Restore to Inbox'));
-        await tester.pumpAndSettle();
         await tester.tap(find.text('Restore to Inbox'));
         await pumpUntil(
           allNeedReview,
           reason: 'Restore to Inbox did not persist.',
         );
 
-        await tester.scrollUntilVisible(
-          find.text('Inbox (3)'),
-          -200,
-          scrollable: find.byType(Scrollable).first,
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_segment_needs_review')),
         );
-        await tester.ensureVisible(find.text('Inbox (3)'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Inbox (3)'));
-        await tester.pumpAndSettle();
+        expect(find.text('Needs Review (2)'), findsOneWidget);
 
-        // Buffered editing: Cancel discards; Save persists locally without ledger posting
-        await tester.scrollUntilVisible(
-          find.text('Edit').first,
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await tester.ensureVisible(find.text('Edit').first);
+        // Approving matched transfer records 1 transfer entry while leaving
+        // counterpart in History -> Linked and excluded from Needs Review.
+        await tester.ensureVisible(pairRow);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Edit').first);
+        await tester.tap(pairRow);
         await tester.pumpAndSettle();
-        await tester.scrollUntilVisible(
-          find.text('Select account...'),
-          200,
-          scrollable: find.byType(Scrollable).first,
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_approve_btn')),
         );
-        expect(find.text('Select account...'), findsOneWidget);
-        await tester.scrollUntilVisible(
-          find.text('Cancel'),
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await tester.ensureVisible(find.text('Cancel'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Cancel'));
-        await tester.pumpAndSettle();
-        expect(controller.state.journalEntries.length, baselineEntryIds.length);
-        expect(
-          controller.state.journalEntries
-              .where((e) => !baselineEntryIds.contains(e.id)),
-          isEmpty,
-        );
-
-        // Approving matched transfer records 1 transfer entry while leaving counterpart pending in Inbox
-        await tester.scrollUntilVisible(
-          find.text('Approve Transfer'),
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await tester.ensureVisible(find.text('Approve Transfer'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Approve Transfer'));
         await pumpUntil(
           () => controller.state.journalEntries.length == expectedApprovedCount,
           reason: 'Approving matched transfer did not create ledger entry.',
         );
+        await tester.pumpAndSettle();
 
         final newEntries = controller.state.journalEntries
             .where((e) => !baselineEntryIds.contains(e.id))
             .toList(growable: false);
         expect(newEntries.length, 1);
         expect(newEntries.single.entryType, EntryType.transfer);
-        // Counterpart Telebirr alert stays in Inbox (needsReview), visibly linked & locked as Already recorded
+        // Counterpart Telebirr alert stays needsReview in persistence and shows
+        // under History -> Linked as Already recorded.
         expect(
           controller.state.smsDrafts
               .where((d) => d.status == SmsDraftStatus.needsReview)
               .length,
           2,
         );
-        await tester.scrollUntilVisible(
-          find.text('CHECK FIRST (2)'),
-          -200,
-          scrollable: find.byType(Scrollable).first,
+        expect(find.text('Needs Review (1)'), findsOneWidget);
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_segment_history')),
         );
-        await tester.ensureVisible(find.text('CHECK FIRST (2)'));
         await tester.pumpAndSettle();
-        await tester.scrollUntilVisible(
-          find.text('Already recorded'),
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await tester.ensureVisible(find.text('Already recorded'));
+        expect(find.text('Approved'), findsOneWidget);
+        expect(find.text('Linked'), findsOneWidget);
+        final linkedRow =
+            find.byKey(ValueKey<String>('sms_inbox_row_$pairInDraftId'));
+        await tester.ensureVisible(linkedRow);
+        await tester.pumpAndSettle();
+        await tester.tap(linkedRow);
         await tester.pumpAndSettle();
         expect(find.text('Already recorded'), findsOneWidget);
-        await tester.scrollUntilVisible(
-          find.text('Already recorded by an approved transfer'),
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await tester.ensureVisible(
-          find.text('Already recorded by an approved transfer'),
-        );
-        await tester.pumpAndSettle();
-        expect(
-          find.text('Already recorded by an approved transfer'),
-          findsOneWidget,
-        );
       },
     );
   });

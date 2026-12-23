@@ -10,9 +10,9 @@ import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
 import 'package:personal_management_app/domain/finance/unified_transaction_presenter.dart';
-import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
 import 'package:personal_management_app/ui/screens/finance/people_balances_sheets.dart';
+import 'package:personal_management_app/ui/screens/finance/sms_transaction_review_screen.dart';
 import 'package:personal_management_app/ui/screens/finance_view.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_transaction_detail_sheet.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
@@ -503,12 +503,12 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(openSmsBtn);
         await tester.pumpAndSettle();
-        expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
+        expect(find.byType(SmsTransactionReviewScreen), findsOneWidget);
         expect(find.text('Approved SMS'), findsOneWidget);
-        final openedSheet = tester.widget<FinanceSmsDraftsSheet>(
-          find.byType(FinanceSmsDraftsSheet),
+        final openedReview = tester.widget<SmsTransactionReviewScreen>(
+          find.byType(SmsTransactionReviewScreen),
         );
-        expect(openedSheet.initialInspectDraftId, smsDraftId);
+        expect(openedReview.draftId, smsDraftId);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();

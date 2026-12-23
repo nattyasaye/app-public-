@@ -963,6 +963,8 @@ void main() {
         await tester.pumpAndSettle();
         await _flushCrossZoneDrift(tester);
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
 
         // Inline Legacy Archive button from Overview
         final overviewNav = find.byKey(

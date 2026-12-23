@@ -128,64 +128,49 @@ void main() {
         );
 
         expect(tester.takeException(), isNull);
-        // Single calm lifecycle badge, no duplicate top status banner.
-        expect(find.text('Pending · Not in balances'), findsOneWidget);
+        // Canonical Stage 2C calm direct-editable hero summary.
+        expect(find.text('Review Transaction'), findsOneWidget);
         expect(
-          find.text('Suggested from SMS · Not in balances until approved.'),
+          find.byKey(const ValueKey<String>('sms_review_type_trigger')),
           findsOneWidget,
         );
-        await tester.scrollUntilVisible(
-          find.text('On approval'),
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        expect(find.text('On approval'), findsOneWidget);
         expect(
-          find.textContaining('Records expense from'),
+          find.byKey(const ValueKey<String>('sms_review_description_trigger')),
           findsOneWidget,
         );
+        expect(find.textContaining('Fee 5.00 ETB'), findsOneWidget);
+        expect(find.textContaining('Total deducted 255.00 ETB'), findsOneWidget);
 
-        // Open inline editor at 320dp + 2.0x and confirm fee helper message.
-        final reviewScrollable = find.byType(Scrollable).first;
-        final editBtn = find.text('Edit');
-        await tester.scrollUntilVisible(
-          editBtn,
-          200,
-          scrollable: reviewScrollable,
-        );
-        await tester.ensureVisible(editBtn);
+        // Open Amount & Fee sheet at 320dp + 2.0x and confirm fee helper message.
+        final amountTrigger =
+            find.byKey(const ValueKey<String>('sms_review_amount_trigger'));
+        await tester.ensureVisible(amountTrigger);
         await tester.pumpAndSettle();
-        await tester.tap(editBtn);
+        await tester.tap(amountTrigger);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
+
+        final sheetScrollable = find.byType(Scrollable).last;
+        final principalField =
+            find.byKey(const ValueKey<String>('sms_fee_sheet_principal_field'));
+        await tester.ensureVisible(principalField);
+        await tester.pumpAndSettle();
+        await tester.enterText(principalField, '275.00');
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
         final totalDeducted = find.text('Total deducted');
         await tester.scrollUntilVisible(
           totalDeducted,
           200,
-          scrollable: reviewScrollable,
+          scrollable: sheetScrollable,
         );
         await tester.pumpAndSettle();
         expect(totalDeducted, findsOneWidget);
-
-        final amountField = find.widgetWithText(TextFormField, '250.00');
-        await tester.scrollUntilVisible(
-          amountField,
-          200,
-          scrollable: reviewScrollable,
+        expect(
+          find.text('Fees are recorded as your personal expense.'),
+          findsOneWidget,
         );
-        await tester.ensureVisible(amountField);
-        await tester.pumpAndSettle();
-        await tester.enterText(amountField, '275.00');
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        final feeHelper = find.textContaining('Your fee stays at 5.00 ETB');
-        await tester.scrollUntilVisible(
-          feeHelper,
-          200,
-          scrollable: reviewScrollable,
-        );
-        await tester.pumpAndSettle();
-        expect(feeHelper, findsOneWidget);
       },
     );
 
@@ -240,43 +225,49 @@ void main() {
         );
 
         expect(tester.takeException(), isNull);
-        expect(find.text('Split (2)'), findsOneWidget);
         final splitScrollable = find.byType(Scrollable).first;
+        final splitHeader = find.text('Split transaction · 2 allocations');
         await tester.scrollUntilVisible(
-          find.text('Split Portions (2)'),
+          splitHeader,
           200,
           scrollable: splitScrollable,
         );
-        expect(find.text('Split Portions (2)'), findsOneWidget);
-        final createsReceivable = find.textContaining('Creates receivable');
+        expect(splitHeader, findsOneWidget);
+
+        final feeNote = find.textContaining('Includes 10.00 ETB fee (yours)');
         await tester.scrollUntilVisible(
-          createsReceivable,
+          feeNote,
           200,
           scrollable: splitScrollable,
         );
-        expect(createsReceivable, findsOneWidget);
-        final bankFeeNote = find.text('Includes your bank fee (10.00 ETB)');
+        expect(feeNote, findsWidgets);
+
+        final personalFeeFooter = find.textContaining(
+          'Transaction fees are always your personal expense',
+        );
         await tester.scrollUntilVisible(
-          bankFeeNote,
+          personalFeeFooter,
           200,
           scrollable: splitScrollable,
         );
-        expect(bankFeeNote, findsOneWidget);
-        final splitTotal = find.textContaining('Split total · 1,010.00 ETB');
+        expect(personalFeeFooter, findsOneWidget);
+
+        final reconciliationToggle = find.byKey(
+          const ValueKey<String>('sms_split_reconciliation_toggle'),
+        );
         await tester.scrollUntilVisible(
-          splitTotal,
+          reconciliationToggle,
           200,
           scrollable: splitScrollable,
         );
-        expect(splitTotal, findsOneWidget);
-        final matchesSms =
-            find.textContaining('Matches SMS total (1,010.00 ETB)');
-        await tester.scrollUntilVisible(
-          matchesSms,
-          200,
-          scrollable: splitScrollable,
-        );
-        expect(matchesSms, findsOneWidget);
+        await tester.ensureVisible(reconciliationToggle);
+        await tester.pumpAndSettle();
+        await tester.tap(reconciliationToggle);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Original SMS amount'), findsOneWidget);
+        expect(find.text('Total deducted'), findsOneWidget);
+        expect(find.text('Balanced'), findsOneWidget);
       },
     );
 
@@ -355,13 +346,8 @@ void main() {
           draftId: tbCounterpartId,
           textScale: 1.0,
         );
-        expect(find.text('Open Approved Transfer'), findsOneWidget);
-        expect(find.text('Approve & Record Transaction'), findsNothing);
-        await tester.scrollUntilVisible(
-          find.text('Ignore'),
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
+        expect(find.text('Already recorded'), findsOneWidget);
+        expect(find.text('Open Transfer'), findsOneWidget);
         expect(find.text('Ignore'), findsOneWidget);
         expect(find.text('Approve & Record Transaction'), findsNothing);
 

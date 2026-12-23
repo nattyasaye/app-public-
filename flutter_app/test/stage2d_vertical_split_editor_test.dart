@@ -194,6 +194,8 @@ void main() {
       '3–4, 6–7. Adding, editing, and removing allocations do not silently redistribute, show unallocated remaining, offer Undo, and block approval until balanced',
       (WidgetTester tester) async {
         final fixture = await _createFixture(tester);
+        final baselineEntryIds =
+            fixture.controller.state.journalEntries.map((e) => e.id).toSet();
         await tester.runAsync(() async {
           await fixture.controller.importSmsMessages(
             rawMessages: const [_kSimpleExpenseSms],
@@ -271,7 +273,10 @@ void main() {
           find.byKey(const ValueKey<String>('sms_review_approve_btn')),
         );
         await tester.pumpAndSettle();
-        expect(fixture.controller.state.journalEntries, isEmpty);
+        expect(
+          fixture.controller.state.journalEntries.map((e) => e.id).toSet(),
+          baselineEntryIds,
+        );
 
         // Undo restores Snacks and balances back to 300.00.
         await tester.scrollUntilVisible(
@@ -344,9 +349,11 @@ void main() {
         expect(find.textContaining('personal expense'), findsWidgets);
         // Compact reconciliation summary starts collapsed and expands on tap.
         expect(find.text('Original SMS amount'), findsNothing);
-        await tester.tap(
-          find.byKey(const ValueKey<String>('sms_split_reconciliation_toggle')),
-        );
+        final reconToggle =
+            find.byKey(const ValueKey<String>('sms_split_reconciliation_toggle'));
+        await tester.ensureVisible(reconToggle);
+        await tester.pumpAndSettle();
+        await tester.tap(reconToggle);
         await tester.pumpAndSettle();
         expect(find.text('Original SMS amount'), findsOneWidget);
         expect(find.text('Total deducted'), findsOneWidget);
@@ -471,6 +478,8 @@ void main() {
       '13. One receivable allocation remaining keeps its purpose and requires explicit resolution before approval',
       (WidgetTester tester) async {
         final fixture = await _createFixture(tester);
+        final baselineEntryIds =
+            fixture.controller.state.journalEntries.map((e) => e.id).toSet();
         await tester.runAsync(() async {
           await fixture.controller.importSmsMessages(
             rawMessages: const [_kSimpleExpenseSms],
@@ -537,7 +546,10 @@ void main() {
           find.byKey(const ValueKey<String>('sms_review_approve_btn')),
         );
         await tester.pumpAndSettle();
-        expect(fixture.controller.state.journalEntries, isEmpty);
+        expect(
+          fixture.controller.state.journalEntries.map((e) => e.id).toSet(),
+          baselineEntryIds,
+        );
 
         // Explicit Switch to Lend preserves person and amount.
         await tester.tap(find.text('Switch to Lend'));
@@ -552,6 +564,8 @@ void main() {
       '14. One transfer allocation remaining keeps its purpose and requires explicit resolution before approval',
       (WidgetTester tester) async {
         final fixture = await _createFixture(tester);
+        final baselineEntryIds =
+            fixture.controller.state.journalEntries.map((e) => e.id).toSet();
         await tester.runAsync(() async {
           await fixture.controller.importSmsMessages(
             rawMessages: const [_kSimpleExpenseSms],
@@ -612,7 +626,10 @@ void main() {
           find.byKey(const ValueKey<String>('sms_review_approve_btn')),
         );
         await tester.pumpAndSettle();
-        expect(fixture.controller.state.journalEntries, isEmpty);
+        expect(
+          fixture.controller.state.journalEntries.map((e) => e.id).toSet(),
+          baselineEntryIds,
+        );
 
         await tester.tap(find.text('Switch to Transfer'));
         await tester.pumpAndSettle();
@@ -686,9 +703,11 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.byType(SmsVerticalSplitEditor), findsOneWidget);
-        await tester.tap(
-          find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-1')),
-        );
+        final splitRow1 =
+            find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-1'));
+        await tester.ensureVisible(splitRow1);
+        await tester.pumpAndSettle();
+        await tester.tap(splitRow1);
         await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey<String>('sms_split_sheet_pinned_footer')),

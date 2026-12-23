@@ -231,7 +231,7 @@ void main() {
     testWidgets(
       '6. SMS Drafts and Add Missing Transaction buttons open their sheets',
       (WidgetTester tester) async {
-        final fixture = await _createFixture(tester);
+        final fixture = await _createFixture(tester, withDiscrepancySms: true);
 
         await tester.pumpWidget(
           _wrapTab(
@@ -243,7 +243,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Import SMS'));
+        await tester.tap(find.text('Open SMS Inbox (1)'));
         await tester.pumpAndSettle();
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
         Navigator.of(tester.element(find.byType(FinanceSmsDraftsSheet))).pop();

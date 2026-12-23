@@ -9,6 +9,7 @@ import 'package:personal_management_app/data/repositories/finance_repository.dar
 import 'package:personal_management_app/domain/finance/unified_transaction_presenter.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
+import 'package:personal_management_app/ui/screens/finance/sms_transaction_review_screen.dart';
 import 'package:personal_management_app/ui/screens/finance_view.dart';
 
 import 'support/sqlite_test_helper.dart';
@@ -402,76 +403,70 @@ void main() {
             )
             .last;
 
-        expect(find.text('Pending · Not in balances'), findsOneWidget);
-        expect(find.text('-250.00 ETB'), findsOneWidget);
+        expect(
+          find.text('Amounts affect balances only after approval.'),
+          findsOneWidget,
+        );
+        expect(find.text('\u2212250.00 ETB'), findsOneWidget);
 
-        // Tap pending row Zone 1 -> opens SMS Draft Detail with collapsed Original SMS context
-        final pendingRowTarget = find.textContaining('Bole Bakery').first;
+        // Tap pending row -> opens unified SmsTransactionReviewScreen
+        final pendingRowTarget =
+            find.byKey(ValueKey<String>('sms_inbox_row_$pendingId'));
         await tester.ensureVisible(pendingRowTarget);
         await tester.tap(pendingRowTarget);
         await tester.pumpAndSettle();
-        expect(find.text('SMS Draft Detail'), findsOneWidget);
-        expect(find.text('Transaction information'), findsOneWidget);
-        expect(find.text('Original SMS context'), findsOneWidget);
+        expect(find.byType(SmsTransactionReviewScreen), findsOneWidget);
+        expect(find.text('Review Transaction'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('sms_review_original_sms_btn')),
+          findsOneWidget,
+        );
         expect(
           find.textContaining('Your transaction number is TB3B2PEND.'),
           findsNothing,
         );
 
-        await tester.scrollUntilVisible(
-          find.text('Original SMS context'),
-          150,
-          scrollable: detailSheetScrollable(),
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_original_sms_btn')),
         );
-        await tester.ensureVisible(find.text('Original SMS context'));
-        await tester.tap(find.text('Original SMS context'));
         await tester.pumpAndSettle();
         expect(
           find.textContaining('Your transaction number is TB3B2PEND.'),
           findsOneWidget,
         );
-
-        await tester.scrollUntilVisible(
-          find.text('Back to SMS Drafts'),
-          150,
-          scrollable: detailSheetScrollable(),
-        );
-        await tester.ensureVisible(find.text('Back to SMS Drafts'));
-        await tester.tap(find.text('Back to SMS Drafts'));
+        await tester.tap(find.byTooltip('Close'));
         await tester.pumpAndSettle();
-        expect(find.text('SMS Draft Detail'), findsNothing);
+        expect(find.byType(SmsTransactionReviewScreen), findsOneWidget);
 
-        // Switch to Approved and open Draft Detail -> Open Transaction -> Back
-        await tester.ensureVisible(find.text('Approved (1)'));
-        await tester.tap(find.text('Approved (1)'));
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_review_back_btn')));
+        await tester.pumpAndSettle();
+        expect(find.byType(SmsTransactionReviewScreen), findsNothing);
+
+        // Switch to History and open Approved draft -> Ledger transaction -> Back
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_segment_history')));
         await tester.pumpAndSettle();
         final approvedRowTarget =
-            find.text('Telebirr to Kaldis Coffee (TB3B2APPR)').first;
+            find.byKey(ValueKey<String>('sms_inbox_row_$approvedId'));
         await tester.ensureVisible(approvedRowTarget);
         await tester.tap(approvedRowTarget);
         await tester.pumpAndSettle();
-        expect(find.text('SMS Draft Detail'), findsOneWidget);
-        await tester.scrollUntilVisible(
-          find.text('Open Transaction'),
-          150,
-          scrollable: detailSheetScrollable(),
-        );
-        await tester.ensureVisible(find.text('Open Transaction'));
-        await tester.tap(find.text('Open Transaction'));
+        expect(find.byType(SmsTransactionReviewScreen), findsOneWidget);
+        expect(find.text('Approved SMS'), findsOneWidget);
+        expect(find.text('Ledger transaction'), findsOneWidget);
+        final ledgerRowTarget = find.textContaining('Kaldis espresso').first;
+        await tester.ensureVisible(ledgerRowTarget);
+        await tester.tap(ledgerRowTarget);
         await tester.pumpAndSettle();
         expect(find.textContaining('Kaldis espresso'), findsWidgets);
         expect(find.text('Original payment & split context'), findsOneWidget);
         await tester.ensureVisible(find.byTooltip('Close'));
         await tester.tap(find.byTooltip('Close'));
         await tester.pumpAndSettle();
-        expect(find.text('SMS Draft Detail'), findsOneWidget);
-        await tester.scrollUntilVisible(
-          find.text('Back to SMS Drafts'),
-          150,
-          scrollable: detailSheetScrollable(),
-        );
-        await tester.ensureVisible(find.text('Back to SMS Drafts'));
-        await tester.tap(find.text('Back to SMS Drafts'));
+        expect(find.text('Approved SMS'), findsOneWidget);
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_review_back_btn')));
         await tester.pumpAndSettle();
 
         // Dismissed draft via initialInspectDraftId restores back to Inbox
@@ -626,8 +621,11 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(pendingAmountFinder);
         await tester.pumpAndSettle();
-        expect(find.text('Review SMS Draft'), findsOneWidget);
-        expect(find.text('Original SMS & Source'), findsOneWidget);
+        expect(find.text('Review Transaction'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('sms_review_original_sms_btn')),
+          findsOneWidget,
+        );
 
         // Back button returns cleanly to All Transactions
         await tester

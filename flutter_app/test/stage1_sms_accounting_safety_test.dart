@@ -720,6 +720,8 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
 
         final fixture = await _createDbFixture(tester: tester);
+        final baselineEntryIds =
+            fixture.controller.state.journalEntries.map((e) => e.id).toSet();
         late String cbeDraftId;
         await tester.runAsync(() async {
           const cbeMsg =
@@ -770,8 +772,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Nothing posted; review screen stays open with edits preserved.
-        expect(fixture.controller.state.journalEntries, isEmpty);
+        // No new entries posted (only baseline opening-balance entries remain);
+        // review screen stays open with edits preserved.
+        expect(
+          fixture.controller.state.journalEntries.map((e) => e.id).toSet(),
+          baselineEntryIds,
+        );
         expect(
           find.text('Edited description kept on cancel'),
           findsOneWidget,

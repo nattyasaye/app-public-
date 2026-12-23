@@ -83,13 +83,15 @@ Future<({AppDatabase db, FinanceController controller})> _createFixture(
   return (db: db, controller: controller);
 }
 
-FilterChip _chipByLabel(WidgetTester tester, String label) {
-  return tester.widget<FilterChip>(
-    find.ancestor(
-      of: find.text(label),
-      matching: find.byType(FilterChip),
+bool _isSegmentSelected(WidgetTester tester, String key) {
+  final semanticsFinder = find.ancestor(
+    of: find.byKey(ValueKey<String>(key)),
+    matching: find.byWidgetPredicate(
+      (w) => w is Semantics && w.properties.button == true,
     ),
   );
+  return tester.widget<Semantics>(semanticsFinder.first).properties.selected ??
+      false;
 }
 
 void main() {
@@ -136,7 +138,7 @@ void main() {
         expect(draggable.minChildSize, 0.55);
         expect(draggable.maxChildSize, 0.96);
 
-        expect(find.byTooltip('Close SMS drafts'), findsOneWidget);
+        expect(find.byTooltip('Close SMS Inbox'), findsOneWidget);
         expect(find.byIcon(Icons.close), findsOneWidget);
 
         final modalListFinder = find.byKey(
@@ -156,22 +158,11 @@ void main() {
 
         final modalList = tester.widget<ListView>(modalListFinder);
         expect(modalList.controller, isNotNull);
-
-        final contentPadding = tester.widget<Padding>(
-          find
-              .descendant(
-                of: draggableFinder,
-                matching: find.byType(Padding),
-              )
-              .first,
-        );
         expect(
-          contentPadding.padding,
+          modalList.padding,
           const EdgeInsets.only(
-            left: SharedDesignTokens.spacingMd,
-            right: SharedDesignTokens.spacingMd,
-            top: SharedDesignTokens.spacingMd,
-            bottom: keyboardInset + SharedDesignTokens.spacingMd,
+            top: SharedDesignTokens.spacingSm,
+            bottom: keyboardInset + SharedDesignTokens.spacingLg,
           ),
         );
       },
@@ -207,9 +198,9 @@ void main() {
 
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
         expect(find.byType(DraggableScrollableSheet), findsOneWidget);
-        expect(find.byTooltip('Close SMS drafts'), findsOneWidget);
+        expect(find.byTooltip('Close SMS Inbox'), findsOneWidget);
 
-        await tester.tap(find.byTooltip('Close SMS drafts'));
+        await tester.tap(find.byTooltip('Close SMS Inbox'));
         await tester.pumpAndSettle();
 
         expect(find.byType(FinanceSmsDraftsSheet), findsNothing);
@@ -244,15 +235,15 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(DraggableScrollableSheet), findsNothing);
-        expect(find.byTooltip('Close SMS drafts'), findsNothing);
+        expect(find.byTooltip('Close SMS Inbox'), findsNothing);
         expect(find.byIcon(Icons.close), findsNothing);
 
-        expect(find.text('SMS Drafts'), findsOneWidget);
+        expect(find.text('SMS Inbox'), findsOneWidget);
         expect(
-          find.text('Balances update only after approval'),
+          find.text('Amounts affect balances only after approval.'),
           findsOneWidget,
         );
-        expect(find.text('Scan & Paste'), findsOneWidget);
+        expect(find.byTooltip('Import & Scan'), findsOneWidget);
 
         final embeddedListFinder = find.byKey(
           const ValueKey<FinanceSmsDraftsPresentationMode>(
@@ -271,22 +262,11 @@ void main() {
 
         final embeddedList = tester.widget<ListView>(embeddedListFinder);
         expect(embeddedList.controller, isNull);
-
-        final contentPadding = tester.widget<Padding>(
-          find
-              .descendant(
-                of: find.byType(FinanceSmsDraftsSheet),
-                matching: find.byType(Padding),
-              )
-              .first,
-        );
         expect(
-          contentPadding.padding,
+          embeddedList.padding,
           const EdgeInsets.only(
-            left: SharedDesignTokens.spacingMd,
-            right: SharedDesignTokens.spacingMd,
-            top: SharedDesignTokens.spacingMd,
-            bottom: SharedDesignTokens.spacingMd,
+            top: SharedDesignTokens.spacingSm,
+            bottom: SharedDesignTokens.spacingLg,
           ),
         );
 
@@ -308,31 +288,33 @@ void main() {
         expect(approvedCount, 1);
         expect(dismissedCount, 1);
 
-        final inboxLabel = 'Inbox ($needsReviewCount)';
+        final historyCount = approvedCount + dismissedCount;
+        final inboxLabel = 'Needs Review ($needsReviewCount)';
         final noticesLabel = 'Notices ($unrecognizedCount)';
-        final approvedLabel = 'Approved ($approvedCount)';
-        final ignoredLabel = 'Ignored ($dismissedCount)';
+        final historyLabel = 'History ($historyCount)';
 
-        expect(_chipByLabel(tester, inboxLabel).selected, isTrue);
+        expect(find.text(inboxLabel), findsOneWidget);
+        expect(find.text(noticesLabel), findsOneWidget);
+        expect(find.text(historyLabel), findsOneWidget);
+        expect(_isSegmentSelected(tester, 'sms_segment_needs_review'), isTrue);
 
-        await tester.tap(find.text(noticesLabel));
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_segment_notices')));
         await tester.pumpAndSettle();
-        expect(_chipByLabel(tester, noticesLabel).selected, isTrue);
-        expect(find.text('No bank notices or card holds'), findsOneWidget);
+        expect(_isSegmentSelected(tester, 'sms_segment_notices'), isTrue);
+        expect(find.text('No bank notices'), findsOneWidget);
 
-        await tester.tap(find.text(approvedLabel));
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_segment_history')));
         await tester.pumpAndSettle();
-        expect(_chipByLabel(tester, approvedLabel).selected, isTrue);
-        expect(find.text('No approved SMS drafts yet'), findsNothing);
+        expect(_isSegmentSelected(tester, 'sms_segment_history'), isTrue);
+        expect(find.text('Approved'), findsOneWidget);
+        expect(find.text('Ignored'), findsOneWidget);
 
-        await tester.tap(find.text(ignoredLabel));
+        await tester.tap(
+            find.byKey(const ValueKey<String>('sms_segment_needs_review')));
         await tester.pumpAndSettle();
-        expect(_chipByLabel(tester, ignoredLabel).selected, isTrue);
-        expect(find.text('No ignored SMS drafts'), findsNothing);
-
-        await tester.tap(find.text(inboxLabel));
-        await tester.pumpAndSettle();
-        expect(_chipByLabel(tester, inboxLabel).selected, isTrue);
+        expect(_isSegmentSelected(tester, 'sms_segment_needs_review'), isTrue);
         expect(find.text("You're all caught up"), findsNothing);
       },
     );

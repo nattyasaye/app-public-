@@ -610,14 +610,15 @@ class _CompactSummaryItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+    return Wrap(
+      spacing: metrics.spacingXxs,
+      runSpacing: 0,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         Text(
           label,
           style: DaywellTypography.caption1(color: semantic.labelSecondary),
         ),
-        SizedBox(width: metrics.spacingXxs),
         Text(
           value,
           style: DaywellTypography.withTabularFigures(

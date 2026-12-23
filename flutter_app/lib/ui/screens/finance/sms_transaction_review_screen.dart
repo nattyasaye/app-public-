@@ -1396,41 +1396,39 @@ class _SmsTransactionReviewScreenState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Expanded(
-                          child: buildInlineHeroTrigger(
-                            key: const ValueKey<String>(
-                              'sms_review_description_trigger',
-                            ),
-                            semanticLabel: 'Edit description: $headline',
-                            onTap: () => unawaited(editDescription()),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    headline,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: DaywellTypography.subhead(
-                                      color: semantic.labelPrimary,
-                                    ).copyWith(fontWeight: FontWeight.w600),
-                                  ),
-                                ),
-                                SizedBox(width: metrics.spacingXs),
-                                Icon(
-                                  DaywellIcons.edit,
-                                  size: DaywellIconSize.xs,
-                                  color: semantic.labelTertiary,
-                                ),
-                              ],
-                            ),
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final stackHeader = constraints.maxWidth < 300 ||
+                            MediaQuery.textScalerOf(context).scale(14) >= 20;
+                        final descTrigger = buildInlineHeroTrigger(
+                          key: const ValueKey<String>(
+                            'sms_review_description_trigger',
                           ),
-                        ),
-                        SizedBox(width: metrics.spacingXs),
-                        buildInlineHeroTrigger(
+                          semanticLabel: 'Edit description: $headline',
+                          onTap: () => unawaited(editDescription()),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  headline,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: DaywellTypography.subhead(
+                                    color: semantic.labelPrimary,
+                                  ).copyWith(fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                              SizedBox(width: metrics.spacingXs),
+                              Icon(
+                                DaywellIcons.edit,
+                                size: DaywellIconSize.xs,
+                                color: semantic.labelTertiary,
+                              ),
+                            ],
+                          ),
+                        );
+                        final amountTrigger = buildInlineHeroTrigger(
                           key: const ValueKey<String>(
                             'sms_review_amount_trigger',
                           ),
@@ -1442,7 +1440,9 @@ class _SmsTransactionReviewScreenState
                             focusFee: false,
                           ),
                           child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
+                            crossAxisAlignment: stackHeader
+                                ? CrossAxisAlignment.start
+                                : CrossAxisAlignment.end,
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               FinanceAmountText(
@@ -1450,7 +1450,7 @@ class _SmsTransactionReviewScreenState
                                   resolved.totalOutflowCents,
                                 ),
                                 tone: amountTone,
-                                maxLines: 1,
+                                maxLines: stackHeader ? 2 : 1,
                               ),
                               if (resolved.feeCents > 0)
                                 Text(
@@ -1463,8 +1463,25 @@ class _SmsTransactionReviewScreenState
                                 ),
                             ],
                           ),
-                        ),
-                      ],
+                        );
+                        if (stackHeader) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              descTrigger,
+                              amountTrigger,
+                            ],
+                          );
+                        }
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(child: descTrigger),
+                            SizedBox(width: metrics.spacingXs),
+                            amountTrigger,
+                          ],
+                        );
+                      },
                     ),
                     Divider(
                       height: context.daywellHairline,
@@ -1515,10 +1532,13 @@ class _SmsTransactionReviewScreenState
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(
-                                '${draft.provider.displayName} · ${smsReviewChoiceLabel(effectiveClass)}',
-                                style: DaywellTypography.caption1(
-                                  color: semantic.labelSecondary,
+                              Flexible(
+                                child: Text(
+                                  '${draft.provider.displayName} · ${smsReviewChoiceLabel(effectiveClass)}',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: DaywellTypography.caption1(
+                                    color: semantic.labelSecondary,
+                                  ),
                                 ),
                               ),
                               Icon(
