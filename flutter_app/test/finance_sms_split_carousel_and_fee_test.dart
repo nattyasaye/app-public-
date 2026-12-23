@@ -9,6 +9,7 @@ import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_sms_split_carousel.dart';
+import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -199,7 +200,13 @@ void main() {
         expect(selectedIdx, 2);
         expect(find.text('Split 3 of 3'), findsWidgets);
         expect(find.text('Auto remainder'), findsOneWidget);
-        await tester.tap(find.text('Edit split'));
+        final editSplitFinder = find.text('Edit split');
+        await tester.ensureVisible(editSplitFinder);
+        await tester.pumpAndSettle();
+        final pageViewRect = tester.getRect(find.byType(PageView));
+        final editSplitRect = tester.getRect(editSplitFinder);
+        expect(editSplitRect.bottom, lessThanOrEqualTo(pageViewRect.bottom));
+        await tester.tap(editSplitFinder);
         await tester.pumpAndSettle();
         expect(inspectedIdx, 2);
 
@@ -290,7 +297,31 @@ void main() {
         await tester.pumpAndSettle();
 
         // Open Edit on fee-inclusive draft (Example D / A).
-        await tester.tap(find.text('Edit').first);
+        final listScrollable = find.byType(Scrollable).first;
+        final feeSummaryFinder = find.textContaining('2.00 ETB fee');
+        await tester.scrollUntilVisible(
+          feeSummaryFinder,
+          200,
+          scrollable: listScrollable,
+        );
+        final feeDraftCard = find
+            .ancestor(
+              of: feeSummaryFinder,
+              matching: find.byType(DaywellCard),
+            )
+            .first;
+        final editBtn = find.descendant(
+          of: feeDraftCard,
+          matching: find.text('Edit'),
+        );
+        await tester.scrollUntilVisible(
+          editBtn,
+          200,
+          scrollable: listScrollable,
+        );
+        await tester.ensureVisible(editBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(editBtn);
         await tester.pumpAndSettle();
 
         expect(find.text('Principal'), findsOneWidget);
@@ -314,8 +345,10 @@ void main() {
         await tester.scrollUntilVisible(
           feeField,
           200,
-          scrollable: find.byType(Scrollable).first,
+          scrollable: listScrollable,
         );
+        await tester.ensureVisible(feeField);
+        await tester.pumpAndSettle();
         await tester.enterText(feeField, '3.00');
         await tester.pumpAndSettle();
         expect(find.text('Entered manually'), findsOneWidget);

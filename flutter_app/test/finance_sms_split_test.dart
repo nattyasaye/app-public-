@@ -1141,29 +1141,43 @@ void main() {
           await tester.pumpAndSettle();
         }
 
-        final nextSplitBtn = find.byTooltip('Next split');
-        final prevSplitBtn = find.byTooltip('Previous split');
+        final nextSplitBtn = find.byWidgetPredicate(
+          (w) => w is IconButton && w.tooltip == 'Next split',
+        );
+        final prevSplitBtn = find.byWidgetPredicate(
+          (w) => w is IconButton && w.tooltip == 'Previous split',
+        );
 
         Future<void> goToSplit(int splitNumber) async {
-          final targetLabel = RegExp('^Split $splitNumber of \\d+\$');
+          final headerPattern = RegExp(r'^Split (\d+) of (\d+)$');
           for (var guard = 0; guard < 10; guard++) {
-            if (find.textContaining(targetLabel).evaluate().isNotEmpty) {
-              return;
-            }
-            final nextVisible = nextSplitBtn.evaluate().isNotEmpty;
-            if (nextVisible) {
+            final headerFinder = find.textContaining(headerPattern);
+            if (headerFinder.evaluate().isEmpty) break;
+            final headerText =
+                tester.widget<Text>(headerFinder.first).data ?? '';
+            final match = headerPattern.firstMatch(headerText);
+            final current =
+                match != null ? int.tryParse(match.group(1)!) : null;
+            if (current == splitNumber) return;
+            if (current != null &&
+                current < splitNumber &&
+                nextSplitBtn.evaluate().isNotEmpty) {
               final nextWidget = tester.widget<IconButton>(nextSplitBtn);
               if (nextWidget.onPressed != null) {
                 await tester.ensureVisible(nextSplitBtn);
+                await tester.pumpAndSettle();
                 await tester.tap(nextSplitBtn);
                 await tester.pumpAndSettle();
                 continue;
               }
             }
-            if (prevSplitBtn.evaluate().isNotEmpty) {
+            if (current != null &&
+                current > splitNumber &&
+                prevSplitBtn.evaluate().isNotEmpty) {
               final prevWidget = tester.widget<IconButton>(prevSplitBtn);
               if (prevWidget.onPressed != null) {
                 await tester.ensureVisible(prevSplitBtn);
+                await tester.pumpAndSettle();
                 await tester.tap(prevSplitBtn);
                 await tester.pumpAndSettle();
                 continue;

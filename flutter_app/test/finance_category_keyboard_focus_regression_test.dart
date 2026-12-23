@@ -43,13 +43,30 @@ void main() {
         ),
       );
       return (db: db, controller: controller);
-    });
+    }).timeout(const Duration(seconds: 15));
     final fixture = result!;
     addTearDown(() async {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 20));
       fixture.controller.dispose();
-      await tester.runAsync(() => fixture.db.close());
+      var closed = false;
+      final closeFuture = fixture.db.close().whenComplete(() {
+        closed = true;
+      });
+      final closeWatch = Stopwatch()..start();
+      while (!closed && closeWatch.elapsed < const Duration(seconds: 10)) {
+        await tester.pump(const Duration(milliseconds: 20));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+      }
+      if (closed) {
+        await closeFuture;
+      } else {
+        await tester.runAsync(
+          () => closeFuture.timeout(const Duration(seconds: 5)),
+        );
+      }
     });
     return fixture;
   }
@@ -253,10 +270,19 @@ void main() {
         // Ensure Create Category button is scrollable and saves cleanly.
         final createBtn = find.text('Create Category');
         await tester.ensureVisible(createBtn);
+        await tester.pumpAndSettle();
         await tester.tap(createBtn);
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 50)),
-        );
+        await tester.pump();
+        for (var i = 0; i < 40; i++) {
+          if (fixture.controller.state.categories
+              .any((c) => c.name == 'Streaming Services')) {
+            break;
+          }
+          await tester.pump(const Duration(milliseconds: 20));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+        }
         await tester.pumpAndSettle();
 
         expect(find.text('New Category'), findsNothing);
@@ -344,10 +370,19 @@ void main() {
         await tester.pump();
         final saveBtn = find.text('Save Changes');
         await tester.ensureVisible(saveBtn);
+        await tester.pumpAndSettle();
         await tester.tap(saveBtn);
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 50)),
-        );
+        await tester.pump();
+        for (var i = 0; i < 40; i++) {
+          if (fixture.controller.state.categories
+              .any((c) => c.name == 'Existing Updated')) {
+            break;
+          }
+          await tester.pump(const Duration(milliseconds: 20));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+        }
         await tester.pumpAndSettle();
 
         expect(find.text('Existing Updated'), findsOneWidget);

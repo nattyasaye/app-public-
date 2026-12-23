@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../../../core/date/shared_date.dart';
 import '../../../core/shared_foundation.dart';
@@ -55,6 +56,9 @@ class FinanceSmsSplitCarousel extends StatefulWidget {
 class _FinanceSmsSplitCarouselState extends State<FinanceSmsSplitCarousel> {
   late PageController _pageController;
   late int _currentIndex;
+  final Map<String, double> _measuredHeights = <String, double>{};
+
+  String _heightKey(String rowId) => '${widget.draftId}::$rowId';
 
   int get _clampedSelectedIndex {
     if (widget.allocations.isEmpty) return 0;
@@ -71,6 +75,14 @@ class _FinanceSmsSplitCarouselState extends State<FinanceSmsSplitCarousel> {
   @override
   void didUpdateWidget(covariant FinanceSmsSplitCarousel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.draftId != widget.draftId) {
+      _measuredHeights.clear();
+    } else {
+      final validKeys = {
+        for (final row in widget.allocations) _heightKey(row.id),
+      };
+      _measuredHeights.removeWhere((k, _) => !validKeys.contains(k));
+    }
     final nextClamped = _clampedSelectedIndex;
     if (nextClamped != _currentIndex) {
       _currentIndex = nextClamped;
@@ -165,9 +177,34 @@ class _FinanceSmsSplitCarouselState extends State<FinanceSmsSplitCarousel> {
     final width = MediaQuery.sizeOf(context).width;
     final isNarrow = width < 380;
     final hasFee = widget.feeCents > 0;
-    final baseHeight = hasFee ? 250.0 : 196.0;
-    final narrowExtra = isNarrow ? 28.0 : 0.0;
-    return (baseHeight + narrowExtra) * (0.65 + (0.45 * textScale));
+    final baseHeight = hasFee ? 280.0 : 220.0;
+    final narrowExtra = isNarrow ? 36.0 : 0.0;
+    return (baseHeight + narrowExtra) * (0.50 + (0.60 * textScale));
+  }
+
+  double _resolveViewportHeight(BuildContext context, int safeIndex) {
+    final estimated = _estimateCardHeight(context);
+    if (_measuredHeights.isEmpty) return estimated;
+    final activeKey = _heightKey(widget.allocations[safeIndex].id);
+    final activeHeight = _measuredHeights[activeKey];
+    if (activeHeight != null && activeHeight > 0) {
+      return activeHeight + 1.0;
+    }
+    var maxMeasured = 0.0;
+    for (final row in widget.allocations) {
+      final h = _measuredHeights[_heightKey(row.id)];
+      if (h != null && h > maxMeasured) maxMeasured = h;
+    }
+    return maxMeasured > 0 ? maxMeasured + 1.0 : estimated;
+  }
+
+  void _recordMeasuredHeight(String rowId, double height) {
+    if (height <= 0 || !mounted) return;
+    final key = _heightKey(rowId);
+    final previous = _measuredHeights[key];
+    if (previous == null || (previous - height).abs() > 0.5) {
+      setState(() => _measuredHeights[key] = height);
+    }
   }
 
   Widget _buildSplitCard(
@@ -494,7 +531,7 @@ class _FinanceSmsSplitCarouselState extends State<FinanceSmsSplitCarousel> {
         ),
         const SizedBox(height: SharedDesignTokens.spacingXxs),
         SizedBox(
-          height: _estimateCardHeight(context),
+          height: _resolveViewportHeight(context, safeIndex),
           child: PageView.builder(
             key: ValueKey('sms-split-pageview-${widget.draftId}'),
             controller: _pageController,
@@ -507,10 +544,16 @@ class _FinanceSmsSplitCarouselState extends State<FinanceSmsSplitCarousel> {
             },
             itemBuilder: (pageContext, index) => SingleChildScrollView(
               physics: const ClampingScrollPhysics(),
-              child: _buildSplitCard(
-                pageContext,
-                index: index,
-                showPositionBadge: true,
+              child: _MeasureSize(
+                onHeightChanged: (height) => _recordMeasuredHeight(
+                  widget.allocations[index].id,
+                  height,
+                ),
+                child: _buildSplitCard(
+                  pageContext,
+                  index: index,
+                  showPositionBadge: true,
+                ),
               ),
             ),
           ),
@@ -1154,5 +1197,51 @@ class _FinanceSmsSplitPortionSheetBodyState
         ),
       ),
     );
+  }
+}
+
+class _MeasureSize extends SingleChildRenderObjectWidget {
+  final ValueChanged<double> onHeightChanged;
+
+  const _MeasureSize({
+    required this.onHeightChanged,
+    required super.child,
+  });
+
+  @override
+  RenderObject createRenderObject(BuildContext context) {
+    return _RenderMeasureSize(onHeightChanged);
+  }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderMeasureSize renderObject,
+  ) {
+    renderObject.onHeightChanged = onHeightChanged;
+  }
+}
+
+class _RenderMeasureSize extends RenderProxyBox {
+  ValueChanged<double> onHeightChanged;
+  double? _lastReportedHeight;
+
+  _RenderMeasureSize(this.onHeightChanged);
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final currentHeight = child?.size.height;
+    if (currentHeight == null) return;
+    if (_lastReportedHeight != null &&
+        (_lastReportedHeight! - currentHeight).abs() <= 0.5) {
+      return;
+    }
+    _lastReportedHeight = currentHeight;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (attached) {
+        onHeightChanged(currentHeight);
+      }
+    });
   }
 }
