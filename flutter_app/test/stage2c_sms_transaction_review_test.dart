@@ -142,20 +142,30 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(ValueKey<String>('sms_inbox_row_${draft.id}')));
+        await tester
+            .tap(find.byKey(ValueKey<String>('sms_inbox_row_${draft.id}')));
         await tester.pumpAndSettle();
 
         expect(find.byType(SmsTransactionReviewScreen), findsOneWidget);
         expect(find.text('Review Transaction'), findsOneWidget);
         // Stage 2D.1: hero elements are directly editable with zero duplicate Details rows.
-        expect(find.byKey(const ValueKey<String>('sms_review_type_trigger')), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('sms_review_description_trigger')), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('sms_review_amount_trigger')), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('sms_review_type_row')), findsNothing);
-        expect(find.byKey(const ValueKey<String>('sms_review_description_row')), findsNothing);
-        expect(find.byKey(const ValueKey<String>('sms_review_principal_row')), findsNothing);
+        expect(find.byKey(const ValueKey<String>('sms_review_type_trigger')),
+            findsOneWidget);
+        expect(
+            find.byKey(
+                const ValueKey<String>('sms_review_description_trigger')),
+            findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_review_amount_trigger')),
+            findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_review_type_row')),
+            findsNothing);
+        expect(find.byKey(const ValueKey<String>('sms_review_description_row')),
+            findsNothing);
+        expect(find.byKey(const ValueKey<String>('sms_review_principal_row')),
+            findsNothing);
         // Existing non-empty fee stays visible and editable.
-        expect(find.byKey(const ValueKey<String>('sms_review_fee_row')), findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_review_fee_row')),
+            findsOneWidget);
         // Original SMS is one tap from the toolbar without scrolling.
         expect(find.byKey(const ValueKey<String>('sms_review_original_sms_btn')), findsOneWidget);
         expect(find.byKey(const ValueKey<String>('sms_review_ignore_btn')), findsOneWidget);

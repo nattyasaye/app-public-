@@ -493,7 +493,9 @@ void main() {
         final previewRows = find.byWidgetPredicate(
           (w) =>
               w.key is ValueKey<String> &&
-              (w.key as ValueKey<String>).value.startsWith('tx_needs_review_') &&
+              (w.key as ValueKey<String>)
+                  .value
+                  .startsWith('tx_needs_review_') &&
               (w.key as ValueKey<String>).value != 'tx_needs_review_section',
         );
         expect(previewRows, findsNWidgets(3));

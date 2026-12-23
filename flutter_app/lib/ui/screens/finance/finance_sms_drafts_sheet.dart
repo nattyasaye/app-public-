@@ -600,12 +600,11 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final feeIncludedInSmsAmount = isCreditFeeOutside
         ? false
         : FinanceSmsParsers.shouldInitialFeeIncludedInSmsAmount(draft);
-    final isManualFeeOnNoFeeDebit =
-        !isCreditFeeOutside &&
-            finalClassification != SmsApprovalClassification.income &&
-            effectiveFeeCents > 0 &&
-            draft.totalFeesCents == 0 &&
-            draft.reviewedPrincipalCents == null;
+    final isManualFeeOnNoFeeDebit = !isCreditFeeOutside &&
+        finalClassification != SmsApprovalClassification.income &&
+        effectiveFeeCents > 0 &&
+        draft.totalFeesCents == 0 &&
+        draft.reviewedPrincipalCents == null;
     final feeModeExplicitlyChosen = !isManualFeeOnNoFeeDebit;
     final savedSplits =
         finalClassification == SmsApprovalClassification.expense &&
@@ -1426,9 +1425,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       return;
     }
 
-    final isConfirmedPendingPairTransfer =
-        counterpart != null &&
-            selectedClass == SmsApprovalClassification.transfer;
+    final isConfirmedPendingPairTransfer = counterpart != null &&
+        selectedClass == SmsApprovalClassification.transfer;
     if (!duplicateConfirmed && !isConfirmedPendingPairTransfer) {
       final issueCheck = FinanceReconciliationHelper.classifyDraftIssues(
         draft: draft,
@@ -1651,7 +1649,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         ? (await widget.controller.restoreSmsDraft(draftIds.first) != null
             ? [draftIds.first]
             : null)
-        : (await widget.controller.restoreSmsDrafts(draftIds)
+        : (await widget.controller
+            .restoreSmsDrafts(draftIds)
             ?.map((d) => d.id)
             .toList(growable: false));
     if (!mounted) return;
@@ -1791,9 +1790,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             resolvedEntryId,
             onInspectSmsDraft: (targetDraftId) {
               if (!mounted) return;
-              final target = allDrafts
-                  .where((d) => d.id == targetDraftId)
-                  .firstOrNull;
+              final target =
+                  allDrafts.where((d) => d.id == targetDraftId).firstOrNull;
               if (target != null) {
                 _openInboxDraft(context, target);
               }
@@ -1904,8 +1902,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         : (draft.transactionDateIso != null
             ? CalendarDate.tryParse(draft.transactionDateIso!)
             : null);
-    final resolved =
-        parsed ?? EthiopiaClock.toAddisLocalComponents(draft.receivedAtUtc).date;
+    final resolved = parsed ??
+        EthiopiaClock.toAddisLocalComponents(draft.receivedAtUtc).date;
     return SmsInboxRow.formatShortDateLabel(resolved);
   }
 
@@ -2019,10 +2017,10 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
   }
 
   String _pairSubtitle(MatchedPendingTransferPair pair) {
-    final feeCents =
-        pair.primaryDraft.effectiveFeeCents > pair.counterpartDraft.effectiveFeeCents
-            ? pair.primaryDraft.effectiveFeeCents
-            : pair.counterpartDraft.effectiveFeeCents;
+    final feeCents = pair.primaryDraft.effectiveFeeCents >
+            pair.counterpartDraft.effectiveFeeCents
+        ? pair.primaryDraft.effectiveFeeCents
+        : pair.counterpartDraft.effectiveFeeCents;
     if (feeCents > 0) {
       return '2 alerts · Fee ${FinanceUiFormatters.formatEtbCents(feeCents)}';
     }
@@ -2169,8 +2167,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 left: metrics.spacingMd,
                 right: metrics.spacingMd,
                 top: metrics.spacingMd,
-                bottom:
-                    MediaQuery.viewInsetsOf(sheetCtx).bottom + metrics.spacingLg,
+                bottom: MediaQuery.viewInsetsOf(sheetCtx).bottom +
+                    metrics.spacingLg,
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -2215,9 +2213,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     FinanceSmsDraftModel draft, {
     String? counterpartDraftId,
   }) {
-    final isWideEmbedded = widget.presentationMode ==
-            FinanceSmsDraftsPresentationMode.embedded &&
-        MediaQuery.sizeOf(context).width >= 840;
+    final isWideEmbedded =
+        widget.presentationMode == FinanceSmsDraftsPresentationMode.embedded &&
+            MediaQuery.sizeOf(context).width >= 840;
     if (isWideEmbedded) {
       setState(() {
         _embeddedReviewDraftId = draft.id;
@@ -2393,8 +2391,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             matchedRes.pairs.length +
             readyDrafts.length;
         final noticesCount = noticeDrafts.length;
-        final historyCount =
-            approvedDrafts.length + linkedDrafts.length + dismissedDrafts.length;
+        final historyCount = approvedDrafts.length +
+            linkedDrafts.length +
+            dismissedDrafts.length;
 
         final draftVms = UnifiedTransactionPresenter.presentSmsDrafts(
           drafts: drafts,
@@ -2441,22 +2440,22 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             .where((d) => _matchesInboxFilters(d, draftVmById[d.id]))
             .toList(growable: false);
 
-        final approvedResolutions = _segment == _SmsInboxSegment.history &&
-                visibleApproved.isNotEmpty
-            ? UnifiedTransactionPresenter.resolveApprovedSmsDrafts(
-                drafts: visibleApproved,
-                accounts: state.accounts,
-                entries: state.journalEntries,
-                postings: state.postings,
-                categories: state.categories,
-                parties: state.parties,
-                debts: state.debts,
-                allocations: state.settlementAllocations,
-                commitments: state.commitments,
-                commitmentSettlements: state.commitmentSettlements,
-                smsDrafts: state.smsDrafts,
-              )
-            : const <String, UnifiedApprovedSmsResolution>{};
+        final approvedResolutions =
+            _segment == _SmsInboxSegment.history && visibleApproved.isNotEmpty
+                ? UnifiedTransactionPresenter.resolveApprovedSmsDrafts(
+                    drafts: visibleApproved,
+                    accounts: state.accounts,
+                    entries: state.journalEntries,
+                    postings: state.postings,
+                    categories: state.categories,
+                    parties: state.parties,
+                    debts: state.debts,
+                    allocations: state.settlementAllocations,
+                    commitments: state.commitments,
+                    commitmentSettlements: state.commitmentSettlements,
+                    smsDrafts: state.smsDrafts,
+                  )
+                : const <String, UnifiedApprovedSmsResolution>{};
 
         final hasFilters = _hasActiveInboxFilters();
         final visibleInboxHasItems = visibleCheckFirst.isNotEmpty ||
@@ -2736,7 +2735,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                       subtitle: _pairSubtitle(pair),
                                       amountText:
                                           FinanceUiFormatters.formatEtbCents(
-                                        pair.primaryDraft.effectivePrincipalCents,
+                                        pair.primaryDraft
+                                            .effectivePrincipalCents,
                                       ),
                                       amountColor: semantic.transfer,
                                       dateLabel:
@@ -2881,7 +2881,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                   for (final draft in visibleLinked)
                                     Builder(
                                       builder: (rowCtx) {
-                                        final linked = linkedByDraftId[draft.id]!;
+                                        final linked =
+                                            linkedByDraftId[draft.id]!;
                                         return buildSingleItem(
                                           draft,
                                           needsAttention: false,
@@ -2902,18 +2903,18 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                                   onInspectSmsDraft:
                                                       (targetDraftId) {
                                                     if (!mounted) return;
-                                                      final target = state
-                                                          .smsDrafts
-                                                          .where((d) =>
-                                                              d.id ==
-                                                              targetDraftId)
-                                                          .firstOrNull;
-                                                      if (target != null) {
-                                                        _openInboxDraft(
-                                                          context,
-                                                          target,
-                                                        );
-                                                      }
+                                                    final target = state
+                                                        .smsDrafts
+                                                        .where((d) =>
+                                                            d.id ==
+                                                            targetDraftId)
+                                                        .firstOrNull;
+                                                    if (target != null) {
+                                                      _openInboxDraft(
+                                                        context,
+                                                        target,
+                                                      );
+                                                    }
                                                   },
                                                 ),
                                               );
@@ -3019,8 +3020,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
           maxChildSize: 0.96,
           builder: (sheetContext, scrollController) => buildContent(
             scrollController: scrollController,
-            bottomPadding:
-                MediaQuery.viewInsetsOf(sheetContext).bottom + metrics.spacingLg,
+            bottomPadding: MediaQuery.viewInsetsOf(sheetContext).bottom +
+                metrics.spacingLg,
             showHeaderRow: true,
             showCloseButton: true,
           ),
@@ -4309,13 +4310,14 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                     SmsApprovalClassification.collectRepayment)
                             ? false
                             : latest.feeIncludedInSmsAmount,
-                        feeModeExplicitlyChosen: (choice ==
-                                    SmsApprovalClassification.borrow ||
-                                choice ==
-                                    SmsApprovalClassification.collectRepayment ||
-                                choice == SmsApprovalClassification.income)
-                            ? true
-                            : latest.feeModeExplicitlyChosen,
+                        feeModeExplicitlyChosen:
+                            (choice == SmsApprovalClassification.borrow ||
+                                    choice ==
+                                        SmsApprovalClassification
+                                            .collectRepayment ||
+                                    choice == SmsApprovalClassification.income)
+                                ? true
+                                : latest.feeModeExplicitlyChosen,
                         clearSplitAllocations:
                             choice != SmsApprovalClassification.expense,
                       );
@@ -4663,16 +4665,16 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   final nextRaw = val.trim();
                   final nextFeeCents = nextRaw.isEmpty
                       ? 0
-                      : (FinanceSmsParsers.parseSmsAmountToCents(nextRaw) ?? -1);
-                  final nextFeeModeExplicit =
-                      (isCreditFeeOutsideEdit ||
-                              isIncomeEdit ||
-                              draft.totalFeesCents > 0 ||
-                              nextFeeCents == 0)
-                          ? true
-                          : (prevFeeCents == 0 && nextFeeCents > 0)
-                              ? false
-                              : latest.feeModeExplicitlyChosen;
+                      : (FinanceSmsParsers.parseSmsAmountToCents(nextRaw) ??
+                          -1);
+                  final nextFeeModeExplicit = (isCreditFeeOutsideEdit ||
+                          isIncomeEdit ||
+                          draft.totalFeesCents > 0 ||
+                          nextFeeCents == 0)
+                      ? true
+                      : (prevFeeCents == 0 && nextFeeCents > 0)
+                          ? false
+                          : latest.feeModeExplicitlyChosen;
                   final updatedFeeState = latest.copyWith(
                     feeInput: val,
                     feeModeExplicitlyChosen: nextFeeModeExplicit,
@@ -4769,8 +4771,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 if (!working.feeModeExplicitlyChosen) ...[
                   DaywellStatusBanner(
                     tone: DaywellStatusTone.warning,
-                    message:
-                        'Confirm whether the $feeText fee is included in '
+                    message: 'Confirm whether the $feeText fee is included in '
                         '${FinanceUiFormatters.formatEtbCents(smsOriginalTotalCents)} '
                         'or charged on top before approving.',
                   ),
@@ -4885,8 +4886,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                     });
                   },
                 ),
-              ]
-              else
+              ] else
                 Padding(
                   padding: const EdgeInsets.only(
                     bottom: SharedDesignTokens.spacingXs,
@@ -7378,7 +7378,6 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       ),
     );
   }
-
 }
 
 class _InlineNewPartyDialog extends StatefulWidget {

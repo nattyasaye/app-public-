@@ -792,13 +792,13 @@ void main() {
       );
     });
 
-    test('14. Atomic dismissSmsDrafts and restoreSmsDrafts protect all-or-nothing pair Ignore both + Undo', () async {
+    test(
+        '14. Atomic dismissSmsDrafts and restoreSmsDrafts protect all-or-nothing pair Ignore both + Undo',
+        () async {
       final fixture = await _createDbFixture();
-      const sms1 =
-          'You have transferred ETB 100.00 to Shop One (0911000051) '
+      const sms1 = 'You have transferred ETB 100.00 to Shop One (0911000051) '
           'on 15/11/2026 10:10:00. Your transaction number is SYNPAIRIG1.';
-      const sms2 =
-          'You have transferred ETB 200.00 to Shop Two (0911000052) '
+      const sms2 = 'You have transferred ETB 200.00 to Shop Two (0911000052) '
           'on 15/11/2026 10:11:00. Your transaction number is SYNPAIRIG2.';
       final imported = await fixture.controller.importSmsMessages(
         rawMessages: const [sms1, sms2],
@@ -820,7 +820,8 @@ void main() {
       );
 
       // Valid pair dismisses both atomically.
-      final dismissed = await fixture.controller.dismissSmsDrafts([d1.id, d2.id]);
+      final dismissed =
+          await fixture.controller.dismissSmsDrafts([d1.id, d2.id]);
       expect(dismissed, isNotNull);
       expect(
         dismissed!.every((d) => d.status == SmsDraftStatus.dismissed),
@@ -828,7 +829,8 @@ void main() {
       );
 
       // Undo restores both atomically back to needsReview.
-      final restored = await fixture.controller.restoreSmsDrafts([d1.id, d2.id]);
+      final restored =
+          await fixture.controller.restoreSmsDrafts([d1.id, d2.id]);
       expect(restored, isNotNull);
       expect(
         restored!.every((d) => d.status == SmsDraftStatus.needsReview),
@@ -836,7 +838,9 @@ void main() {
       );
     });
 
-    test('15 & 16. Fees never inflate debt principal, income clamps fee to 0, and all entries balance', () async {
+    test(
+        '15 & 16. Fees never inflate debt principal, income clamps fee to 0, and all entries balance',
+        () async {
       final fixture = await _createDbFixture();
       final occDate = CalendarDate(year: 2026, month: 11, day: 15);
 
@@ -852,8 +856,7 @@ void main() {
           'You have transferred ETB 71.00 to Shared Lunch (0911000063) '
           'on 15/11/2026 10:22:00. The service fee is ETB 1.00. '
           'Total paid is ETB 71.00. Your transaction number is SYNBALSPL1.';
-      const incomeSms =
-          'You have received ETB 250.00 from Client Synthetic '
+      const incomeSms = 'You have received ETB 250.00 from Client Synthetic '
           'on 2026-11-15 10:25:00. Your transaction number is SYNBALINC1.';
 
       final imported = await fixture.controller.importSmsMessages(
@@ -918,8 +921,8 @@ void main() {
       );
       expect(splitEntry, isNotNull);
       // Split receivable debt principal must strictly be 20.00 (no fee added).
-      final splitDebt = fixture.controller.state.debts
-          .firstWhere((d) => d.id != lentDebt.id);
+      final splitDebt =
+          fixture.controller.state.debts.firstWhere((d) => d.id != lentDebt.id);
       expect(splitDebt.principalCents, 2000);
 
       // Income must clamp any fee override to 0.

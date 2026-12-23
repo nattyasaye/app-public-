@@ -247,8 +247,8 @@ class _SmsTransactionReviewScreenState
           pools.transferable.any((a) => a.id == pair.destinationAccountId)) {
         safeDest = pair.destinationAccountId;
       } else {
-        safeDest = FinanceReconciliationHelper
-            .resolveSafeTransferDestinationSelection(
+        safeDest =
+            FinanceReconciliationHelper.resolveSafeTransferDestinationSelection(
           draft: draft,
           sourceAccountId: safeAcc,
           accounts: state.accounts,
@@ -259,8 +259,9 @@ class _SmsTransactionReviewScreenState
       safeDest = null;
     }
 
-    final catType =
-        initialType == SmsSuggestedTransactionType.income ? 'income' : 'expense';
+    final catType = initialType == SmsSuggestedTransactionType.income
+        ? 'income'
+        : 'expense';
     final catPool = state.categories
         .where((c) => !c.isArchived && c.type == catType)
         .toList(growable: false);
@@ -347,7 +348,8 @@ class _SmsTransactionReviewScreenState
       feeIncludedInSmsAmount: feeIncluded,
       feeModeExplicitlyChosen: !isManualFeeOnNoFeeDebit,
       principalInput: draft.effectivePrincipalCents > 0
-          ? FinanceUiFormatters.formatCentsAsInput(draft.effectivePrincipalCents)
+          ? FinanceUiFormatters.formatCentsAsInput(
+              draft.effectivePrincipalCents)
           : '',
       feeCategoryId: safeFeeCat,
       occurrenceDate: parsedSavedDate ??
@@ -407,7 +409,8 @@ class _SmsTransactionReviewScreenState
     return next.copyWith(splitAllocations: synced);
   }
 
-  String _accountName(List<AccountModel> accounts, String? id, String fallback) {
+  String _accountName(
+      List<AccountModel> accounts, String? id, String fallback) {
     if (id == null || id.trim().isEmpty) return fallback;
     for (final a in accounts) {
       if (a.id == id) return a.name;
@@ -566,7 +569,8 @@ class _SmsTransactionReviewScreenState
       clearSuggestedCategoryId: clearCat,
       reviewedDestinationAccountId: values.destinationAccountId,
       clearReviewedDestinationAccountId: clearDest,
-      reviewedFeeCategoryId: resolved.feeCents > 0 ? values.feeCategoryId : null,
+      reviewedFeeCategoryId:
+          resolved.feeCents > 0 ? values.feeCategoryId : null,
       clearReviewedFeeCategoryId: resolved.feeCents <= 0,
       reviewedPrincipalCents: resolved.principalCents != draft.principalCents
           ? resolved.principalCents
@@ -736,8 +740,7 @@ class _SmsTransactionReviewScreenState
     if (activeSplit != null) {
       if (activeSplit.length == 1 &&
           activeSplit.first.type != SmsSplitAllocationType.personalExpense) {
-        final singleLabel =
-            smsSplitAllocationTypeLabel(activeSplit.first.type);
+        final singleLabel = smsSplitAllocationTypeLabel(activeSplit.first.type);
         setState(() {
           _errorMessage =
               'Only one $singleLabel allocation remains. Add another allocation or explicitly switch the transaction type before approving.';
@@ -783,8 +786,8 @@ class _SmsTransactionReviewScreenState
     }
 
     // Duplicate / unconfirmed counterpart check.
-    final isConfirmedPairTransfer =
-        counterpart != null && selectedClass == SmsApprovalClassification.transfer;
+    final isConfirmedPairTransfer = counterpart != null &&
+        selectedClass == SmsApprovalClassification.transfer;
     if (!isConfirmedPairTransfer) {
       final issueCheck = FinanceReconciliationHelper.classifyDraftIssues(
         draft: draft,
@@ -862,7 +865,8 @@ class _SmsTransactionReviewScreenState
         : 'Saved ${smsReviewChoiceLabel(selectedClass)} (${FinanceUiFormatters.formatEtbCents(resolved.principalCents)}).';
     setState(() => _isBusy = false);
     widget.onActionMessage?.call(message);
-    showFinanceSnackBar(context, message: message, tone: DaywellStatusTone.success);
+    showFinanceSnackBar(context,
+        message: message, tone: DaywellStatusTone.success);
     _popNow();
   }
 
@@ -938,10 +942,10 @@ class _SmsTransactionReviewScreenState
       listenable: widget.controller,
       builder: (context, _) {
         final state = widget.controller.state;
-        final rawDraft = state.smsDrafts
-            .where((d) => d.id == widget.draftId)
-            .firstOrNull;
-        final pair = rawDraft != null ? _resolveMatchedPair(state, rawDraft) : null;
+        final rawDraft =
+            state.smsDrafts.where((d) => d.id == widget.draftId).firstOrNull;
+        final pair =
+            rawDraft != null ? _resolveMatchedPair(state, rawDraft) : null;
         final draft = pair != null ? pair.primaryDraft : rawDraft;
         final counterpart = pair?.counterpartDraft;
 
@@ -999,9 +1003,11 @@ class _SmsTransactionReviewScreenState
               DaywellIconButton(
                 key: const ValueKey<String>('sms_review_original_sms_btn'),
                 icon: DaywellIcons.sms,
-                tooltip: pair != null ? 'Original SMS messages' : 'Original SMS',
-                semanticLabel:
-                    pair != null ? 'View original SMS messages' : 'Original SMS',
+                tooltip:
+                    pair != null ? 'Original SMS messages' : 'Original SMS',
+                semanticLabel: pair != null
+                    ? 'View original SMS messages'
+                    : 'Original SMS',
                 onPressed: () => unawaited(
                   showSmsOriginalMessageSheet(
                     context: context,
@@ -1096,7 +1102,8 @@ class _SmsTransactionReviewScreenState
     required MatchedPendingTransferPair? pair,
     required FinanceSmsDraftModel? counterpart,
   }) {
-    if (draft.status == SmsDraftStatus.needsReview && !draft.isNonLedgerNotice) {
+    if (draft.status == SmsDraftStatus.needsReview &&
+        !draft.isNonLedgerNotice) {
       return _buildEditableReviewBody(
         context,
         state: state,
@@ -1178,9 +1185,8 @@ class _SmsTransactionReviewScreenState
     final headline = values.description.trim().isNotEmpty
         ? values.description.trim()
         : FinanceSmsParsers.buildDefaultDraftDescription(draft);
-    final amountPrefix = isIncome || isBorrow || isCollect
-        ? '+'
-        : (isTransfer ? '' : '−');
+    final amountPrefix =
+        isIncome || isBorrow || isCollect ? '+' : (isTransfer ? '' : '−');
     final amountTone = isIncome || isBorrow || isCollect
         ? FinanceAmountTone.income
         : (isTransfer ? FinanceAmountTone.transfer : FinanceAmountTone.expense);
@@ -1205,11 +1211,11 @@ class _SmsTransactionReviewScreenState
     final hasPayeeField = !isTransfer && !isNewDebt && !isSettlement;
     final hasFeeField = !isIncome;
     final hasDueDateField = isNewDebt;
-    final hasHiddenOptionalFields = (hasPayeeField &&
-            values.payee.trim().isEmpty) ||
-        (hasFeeField && resolved.feeCents == 0) ||
-        (hasDueDateField && values.dueDate == null) ||
-        isSplitMode;
+    final hasHiddenOptionalFields =
+        (hasPayeeField && values.payee.trim().isEmpty) ||
+            (hasFeeField && resolved.feeCents == 0) ||
+            (hasDueDateField && values.dueDate == null) ||
+            isSplitMode;
     final optionalLabels = <String>[
       if (isSplitMode) 'Date',
       if (hasPayeeField && (values.payee.trim().isEmpty || isSplitMode))
@@ -1217,14 +1223,14 @@ class _SmsTransactionReviewScreenState
       if (hasFeeField && (resolved.feeCents == 0 || isSplitMode)) 'Fee',
       if (hasDueDateField && values.dueDate == null) 'Due date',
     ];
-    final showPayeeRow =
-        hasPayeeField && (values.payee.trim().isNotEmpty || _moreDetailsExpanded);
+    final showPayeeRow = hasPayeeField &&
+        (values.payee.trim().isNotEmpty || _moreDetailsExpanded);
     final showFeeRow =
         hasFeeField && (resolved.feeCents > 0 || _moreDetailsExpanded);
     final showDueDateRow =
         hasDueDateField && (values.dueDate != null || _moreDetailsExpanded);
-    final showMoreDetailsToggle =
-        hasHiddenOptionalFields && (!_moreDetailsExpanded || optionalLabels.isNotEmpty);
+    final showMoreDetailsToggle = hasHiddenOptionalFields &&
+        (!_moreDetailsExpanded || optionalLabels.isNotEmpty);
 
     Future<void> editType() async {
       final picked = await showSmsTypePickerSheet(
@@ -1308,8 +1314,9 @@ class _SmsTransactionReviewScreenState
     }
 
     Future<void> editDueDate() async {
-      final currentDue =
-          values.dueDate != null ? CalendarDate.tryParse(values.dueDate!) : null;
+      final currentDue = values.dueDate != null
+          ? CalendarDate.tryParse(values.dueDate!)
+          : null;
       final picked = await FinanceUiFormatters.pickCalendarDate(
         context,
         initialDate: currentDue ?? values.occurrenceDate,
@@ -1654,9 +1661,8 @@ class _SmsTransactionReviewScreenState
             title: 'Already recorded',
             message:
                 'This matches an approved transfer. Ignore it to avoid a duplicate.',
-            actionLabel: issues.linkedApprovedEntryId != null
-                ? 'Open Transfer'
-                : null,
+            actionLabel:
+                issues.linkedApprovedEntryId != null ? 'Open Transfer' : null,
             onActionPressed: issues.linkedApprovedEntryId != null
                 ? () => unawaited(
                       _inspectApprovedEntry(issues.linkedApprovedEntryId!),
