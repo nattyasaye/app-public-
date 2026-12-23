@@ -192,22 +192,24 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                 spacing: metrics.spacingSm,
                 runSpacing: metrics.spacingXs,
                 children: [
-                  DaywellButton.finance(
-                    label: state.pendingSmsDraftCount > 0
-                        ? 'Review in Transactions (${state.pendingSmsDraftCount})'
-                        : 'Import SMS',
-                    variant: state.pendingSmsDraftCount > 0
-                        ? DaywellFinanceButtonVariant.tinted
-                        : DaywellFinanceButtonVariant.gray,
-                    size: DaywellFinanceButtonSize.small,
-                    leadingIcon: DaywellIcons.sms,
-                    onPressed: widget.onOpenSmsDrafts ??
-                        () => FinanceSmsDraftsSheet.openReviewScreen(
-                              context,
-                              controller: widget.controller,
-                              startInSingleDraftReview: false,
-                            ),
-                  ),
+                  if (state.pendingSmsDraftCount > 0 ||
+                      discrepancies.isNotEmpty)
+                    DaywellButton.finance(
+                      label: state.pendingSmsDraftCount > 0
+                          ? 'Open SMS Inbox (${state.pendingSmsDraftCount})'
+                          : 'Open SMS Inbox',
+                      variant: state.pendingSmsDraftCount > 0
+                          ? DaywellFinanceButtonVariant.tinted
+                          : DaywellFinanceButtonVariant.gray,
+                      size: DaywellFinanceButtonSize.small,
+                      leadingIcon: DaywellIcons.sms,
+                      onPressed: widget.onOpenSmsDrafts ??
+                          () => FinanceSmsDraftsSheet.openReviewScreen(
+                                context,
+                                controller: widget.controller,
+                                startInSingleDraftReview: false,
+                              ),
+                    ),
                   DaywellButton.finance(
                     label: 'Add Missing Transaction',
                     variant: DaywellFinanceButtonVariant.gray,
@@ -412,9 +414,10 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                   ),
                 DaywellListRow(
                   leadingIcon: DaywellIcons.sms,
-                  title: 'SMS Import & Settings',
-                  subtitle:
-                      'Scan inbox, paste alerts, and view notices or ignored messages',
+                  title: 'SMS Inbox',
+                  subtitle: state.pendingSmsDraftCount > 0
+                      ? '${state.pendingSmsDraftCount} awaiting review · Scan, paste & settings'
+                      : 'Scan inbox, paste alerts, notices & settings',
                   showChevron: true,
                   onTap: openSmsDrafts,
                 ),

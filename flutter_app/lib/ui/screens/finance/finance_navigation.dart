@@ -125,7 +125,7 @@ const List<FinanceDestinationSpec> kFinanceVisibleDestinations =
   ),
   FinanceDestinationSpec(
     destination: FinanceDestination.smsDrafts,
-    label: 'SMS Drafts',
+    label: 'SMS Inbox',
     group: FinanceNavGroup.quickAccess,
     icon: Icons.sms_outlined,
   ),

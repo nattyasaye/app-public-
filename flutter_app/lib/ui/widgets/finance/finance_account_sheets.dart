@@ -373,7 +373,7 @@ class FinanceAccountSheets {
                         runSpacing: metrics.spacingXs,
                         children: [
                           DaywellButton.finance(
-                            label: 'Review in Transactions',
+                            label: 'Open SMS Inbox',
                             variant: DaywellFinanceButtonVariant.tinted,
                             size: DaywellFinanceButtonSize.small,
                             onPressed: () {

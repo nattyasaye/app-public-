@@ -226,7 +226,7 @@ class _FinanceViewState extends State<FinanceView> {
           FinanceDestination.allTransactions,
           resetPhoneMoreAnchor: true,
         ),
-        onOpenSmsDrafts: _openSmsReviewInTransactions,
+        onOpenSmsDrafts: _openSmsImportScreen,
         onInspectSmsDraft: _openSmsDraftDetail,
         onOpenLegacyArchive: () => _selectDestination(
           FinanceDestination.legacyArchive,
@@ -437,12 +437,16 @@ class _FinanceViewState extends State<FinanceView> {
 
     if (smsDraftsUpdated) {
       _lastHandledSmsDraftsNonce = widget.requestedSmsDraftsNonce;
-      _selectDestination(
-        _lastViewportWasWide
-            ? FinanceDestination.smsDrafts
-            : FinanceDestination.allTransactions,
-        resetPhoneMoreAnchor: true,
-      );
+      if (_lastViewportWasWide) {
+        _selectDestination(
+          FinanceDestination.smsDrafts,
+          resetPhoneMoreAnchor: true,
+        );
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _openSmsImportScreen();
+        });
+      }
     } else if (peopleFocusUpdated) {
       _lastHandledPeopleFocusNonce = widget.requestedPeopleFocus!.nonce;
       setState(() {

@@ -299,7 +299,7 @@ void main() {
         await _settle(tester);
         expect(find.text('Attention & Notices'), findsOneWidget);
         expect(find.byType(DaywellStatusBanner), findsAtLeastNWidgets(3));
-        expect(find.text('Review in Transactions'), findsOneWidget);
+        expect(find.text('Open SMS Inbox'), findsOneWidget);
         expect(
           find.text('Historical Non-ETB Records Preserved'),
           findsOneWidget,
@@ -502,9 +502,9 @@ void main() {
         await _settle(tester);
         await tester.tap(find.byKey(FinanceOverviewTab.moreAlertsButtonKey));
         await _settle(tester);
-        await tester.ensureVisible(find.text('Review in Transactions'));
+        await tester.ensureVisible(find.text('Open SMS Inbox'));
         await _settle(tester);
-        await tester.tap(find.text('Review in Transactions'));
+        await tester.tap(find.text('Open SMS Inbox'));
         await _settle(tester);
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
         await tester.binding.handlePopRoute();

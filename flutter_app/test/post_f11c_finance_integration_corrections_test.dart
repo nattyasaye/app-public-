@@ -954,18 +954,14 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Item 8: Inline SMS review banner action switches Finance to Transactions (Needs Review)
-        final reviewDraftsBtn = find.text('Review in Transactions');
+        // Stage 2B: Overview SMS alert opens the canonical SMS Inbox directly.
+        final reviewDraftsBtn = find.text('Open SMS Inbox');
         await tester.ensureVisible(reviewDraftsBtn);
         await tester.pumpAndSettle();
         await tester.tap(reviewDraftsBtn);
         await tester.pumpAndSettle();
         await _flushCrossZoneDrift(tester);
-        expect(find.byType(FinanceTransactionsTab), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey<String>('tx_needs_review_section')),
-          findsOneWidget,
-        );
+        expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
 
         // Inline Legacy Archive button from Overview
         final overviewNav = find.byKey(

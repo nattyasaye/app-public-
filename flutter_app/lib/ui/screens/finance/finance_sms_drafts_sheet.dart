@@ -15,18 +15,26 @@ import '../../widgets/finance/finance_modal_theme.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
 import '../../widgets/finance/finance_sms_split_carousel.dart';
 import '../../widgets/finance/finance_transaction_detail_sheet.dart';
+import '../../widgets/finance/sms_import_settings_sheets.dart';
+import '../../widgets/finance/sms_inbox_row.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'finance_formatters.dart';
 import 'people_balances_sheets.dart';
 
-enum _SmsDraftFilter {
-  needsReview('Inbox'),
-  unrecognized('Notices'),
-  approved('Approved'),
-  dismissed('Ignored');
+enum _SmsInboxSegment {
+  needsReview('Needs Review'),
+  notices('Notices'),
+  history('History');
 
   final String label;
-  const _SmsDraftFilter(this.label);
+  const _SmsInboxSegment(this.label);
+}
+
+enum _SmsInboxMenuAction {
+  search,
+  filterProvider,
+  scanNow,
+  settings,
 }
 
 String _stage3b4aChoiceLabel(SmsApprovalClassification classification) {
@@ -280,15 +288,13 @@ class FinanceSmsDraftsSheet extends StatefulWidget {
 }
 
 class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
-  final TextEditingController _pasteCtrl = TextEditingController();
-  final TextEditingController _aliasSenderCtrl = TextEditingController();
+  final TextEditingController _searchCtrl = TextEditingController();
 
-  _SmsDraftFilter _filter = _SmsDraftFilter.needsReview;
-  late bool _showSourcesPanel;
-  SmsProvider? _providerHint;
-  SmsProvider _aliasProvider = SmsProvider.cbe;
-  bool _showAliasEditor = false;
-  SmsImportBatchResult? _lastImportResult;
+  _SmsInboxSegment _segment = _SmsInboxSegment.needsReview;
+  bool _showSearch = false;
+  String _searchQuery = '';
+  SmsProvider? _providerFilter;
+  bool _openedReviewFromInbox = false;
   String? _globalError;
   _InSheetActionBanner? _actionBanner;
   final Map<String, String> _draftErrors = {};
@@ -309,12 +315,13 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
   bool get _isFullScreenMode =>
       widget.presentationMode == FinanceSmsDraftsPresentationMode.fullScreen;
 
-  _SmsDraftFilter _filterForDraftStatus(SmsDraftStatus status) {
+  _SmsInboxSegment _segmentForDraftStatus(SmsDraftStatus status) {
     return switch (status) {
-      SmsDraftStatus.needsReview => _SmsDraftFilter.needsReview,
-      SmsDraftStatus.unrecognized => _SmsDraftFilter.unrecognized,
-      SmsDraftStatus.approved => _SmsDraftFilter.approved,
-      SmsDraftStatus.dismissed => _SmsDraftFilter.dismissed,
+      SmsDraftStatus.needsReview => _SmsInboxSegment.needsReview,
+      SmsDraftStatus.unrecognized => _SmsInboxSegment.notices,
+      SmsDraftStatus.approved ||
+      SmsDraftStatus.dismissed =>
+        _SmsInboxSegment.history,
     };
   }
 
@@ -325,37 +332,37 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         .where((d) => d.id == draftId)
         .firstOrNull;
     if (targetDraft != null) {
-      final targetFilter = _filterForDraftStatus(targetDraft.status);
+      final targetSegment = _segmentForDraftStatus(targetDraft.status);
       if (fromUpdate) {
         setState(() {
-          _filter = targetFilter;
-          _showSourcesPanel = false;
+          _segment = targetSegment;
           if (_isFullScreenMode && widget.startInSingleDraftReview) {
             _fullScreenReviewDraftId = draftId;
+            _openedReviewFromInbox = false;
             _showFullScreenRawSms = false;
             _confirmDuplicateInFullScreen = false;
           }
         });
       } else {
-        _filter = targetFilter;
-        _showSourcesPanel = false;
+        _segment = targetSegment;
         if (_isFullScreenMode && widget.startInSingleDraftReview) {
           _fullScreenReviewDraftId = draftId;
+          _openedReviewFromInbox = false;
           _showFullScreenRawSms = false;
           _confirmDuplicateInFullScreen = false;
         }
       }
     } else if (fromUpdate) {
       setState(() {
-        _showSourcesPanel = false;
         if (_isFullScreenMode && widget.startInSingleDraftReview) {
           _fullScreenReviewDraftId = draftId;
+          _openedReviewFromInbox = false;
         }
       });
     } else {
-      _showSourcesPanel = false;
       if (_isFullScreenMode && widget.startInSingleDraftReview) {
         _fullScreenReviewDraftId = draftId;
+        _openedReviewFromInbox = false;
       }
     }
     if (_isFullScreenMode && widget.startInSingleDraftReview) {
@@ -371,14 +378,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
   @override
   void initState() {
     super.initState();
-    final drafts = widget.controller.state.smsDrafts;
-    final hasPendingInbox =
-        drafts.any((d) => d.status == SmsDraftStatus.needsReview);
-    _showSourcesPanel = !hasPendingInbox;
-    if (!hasPendingInbox &&
-        drafts.any((d) => d.status == SmsDraftStatus.unrecognized)) {
-      _filter = _SmsDraftFilter.unrecognized;
-    }
+    _segment = _SmsInboxSegment.needsReview;
     _applyInitialInspectDraft(widget.initialInspectDraftId);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -400,20 +400,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
 
   @override
   void dispose() {
-    _pasteCtrl.dispose();
-    _aliasSenderCtrl.dispose();
+    _searchCtrl.dispose();
     super.dispose();
-  }
-
-  List<String> _splitBatchMessages(String raw) {
-    final normalized =
-        raw.replaceAll('\r\n', '\n').replaceAll('\r', '\n').trim();
-    if (normalized.isEmpty) return const [];
-    return normalized
-        .split(RegExp(r'\n\s*---+\s*\n|\n\s*\n+'))
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toList(growable: false);
   }
 
   List<DebtModel> _eligibleSettlementDebts(
@@ -1134,29 +1122,6 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     };
   }
 
-  (String, DaywellStatusTone) _headerScanBadgeFor(
-    DeviceSmsPermissionStatus permission,
-    DeviceSmsPermissionStatus receivePermission, {
-    required bool bothUnavailable,
-  }) {
-    if (permission == DeviceSmsPermissionStatus.granted ||
-        receivePermission == DeviceSmsPermissionStatus.granted) {
-      return ('Connected', DaywellStatusTone.success);
-    }
-    if (permission == DeviceSmsPermissionStatus.permanentlyDenied ||
-        receivePermission == DeviceSmsPermissionStatus.permanentlyDenied) {
-      return ('Settings Required', DaywellStatusTone.warning);
-    }
-    if (permission == DeviceSmsPermissionStatus.denied ||
-        receivePermission == DeviceSmsPermissionStatus.denied) {
-      return ('Partial / Denied', DaywellStatusTone.warning);
-    }
-    if (bothUnavailable) {
-      return ('Manual Paste Only', DaywellStatusTone.info);
-    }
-    return ('Not Enabled', DaywellStatusTone.info);
-  }
-
   Future<bool> _persistLocalDraftEdits(
     FinanceSmsDraftModel draft,
     _DraftEditState values,
@@ -1694,6 +1659,410 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     });
   }
 
+  bool _hasActiveInboxFilters() =>
+      _searchQuery.trim().isNotEmpty || _providerFilter != null;
+
+  void _clearInboxFilters() {
+    _searchCtrl.clear();
+    setState(() {
+      _searchQuery = '';
+      _providerFilter = null;
+      _showSearch = false;
+    });
+  }
+
+  bool _matchesInboxFilters(
+    FinanceSmsDraftModel draft,
+    UnifiedSmsDraftViewModel? vm,
+  ) {
+    if (_providerFilter != null && draft.provider != _providerFilter) {
+      return false;
+    }
+    final q = _searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    final formattedAmount = FinanceUiFormatters.formatEtbCents(
+      draft.effectivePrincipalCents,
+    ).toLowerCase();
+    final fields = <String?>[
+      vm?.title,
+      vm?.description,
+      draft.counterpartyName,
+      draft.reviewedDescription,
+      draft.reviewedPayee,
+      draft.transactionReference,
+      draft.provider.displayName,
+      draft.rawSmsText,
+      formattedAmount,
+      vm?.accountsDisplayLabel,
+      vm?.primaryAccountName,
+      vm?.destinationAccountName,
+    ];
+    for (final value in fields) {
+      if (value != null && value.toLowerCase().contains(q)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool _pairMatchesInboxFilters(
+    MatchedPendingTransferPair pair,
+    UnifiedSmsDraftViewModel? primaryVm,
+    UnifiedSmsDraftViewModel? counterpartVm,
+  ) {
+    return _matchesInboxFilters(pair.primaryDraft, primaryVm) ||
+        _matchesInboxFilters(pair.counterpartDraft, counterpartVm);
+  }
+
+  String _shortDateForDraft(FinanceSmsDraftModel draft) {
+    final parsed = draft.reviewedOccurrenceDateIso != null
+        ? SharedDateFormatter.tryParseFlexibleToCalendarDate(
+            draft.reviewedOccurrenceDateIso!,
+          )
+        : (draft.transactionDateIso != null
+            ? CalendarDate.tryParse(draft.transactionDateIso!)
+            : null);
+    final resolved =
+        parsed ?? EthiopiaClock.toAddisLocalComponents(draft.receivedAtUtc).date;
+    return SmsInboxRow.formatShortDateLabel(resolved);
+  }
+
+  String _inboxRowTitle(
+    FinanceSmsDraftModel draft,
+    UnifiedSmsDraftViewModel? vm,
+  ) {
+    if (draft.reviewedPayee != null && draft.reviewedPayee!.trim().isNotEmpty) {
+      return draft.reviewedPayee!.trim();
+    }
+    if (vm != null && vm.title.trim().isNotEmpty) {
+      return vm.title.trim();
+    }
+    if (draft.counterpartyName != null &&
+        draft.counterpartyName!.trim().isNotEmpty) {
+      return draft.counterpartyName!.trim();
+    }
+    return draft.provider.displayName;
+  }
+
+  String _formatSignedInboxAmount(
+    UnifiedSmsDraftViewModel? vm,
+    FinanceSmsDraftModel draft,
+  ) {
+    final cents = vm?.displayAmountCents ?? draft.effectivePrincipalCents;
+    if (cents <= 0) return '';
+    final formatted = FinanceUiFormatters.formatEtbCents(cents);
+    if (vm == null) return formatted;
+    return switch (vm.direction) {
+      UnifiedFinancialDirection.inflow => '+$formatted',
+      UnifiedFinancialDirection.outflow => '−$formatted',
+      UnifiedFinancialDirection.internalTransfer ||
+      UnifiedFinancialDirection.nonCash =>
+        formatted,
+    };
+  }
+
+  String _attentionSubtitleForDraft(
+    FinanceSmsDraftModel draft,
+    SmsDraftReviewIssueSummary issues,
+    UnifiedSmsDraftViewModel? vm,
+  ) {
+    if (issues.isMatchedApprovedTransferCounterpart) {
+      return 'Already recorded';
+    }
+    if (issues.missingAccount) return 'Select account';
+    if (issues.missingDestination) return 'Select destination';
+    if (issues.missingPerson) return 'Select person';
+    if (issues.missingDebt) return 'Select debt';
+    if (issues.debtOverpayment) return 'Exceeds remaining debt';
+    if (issues.uncertainTypeOrDirection) return 'Confirm type';
+    if (issues.possiblePairOrDuplicateTitle != null) {
+      return 'Possible duplicate';
+    }
+    if (issues.amountMismatch) return 'Check total';
+    if (issues.awaitingCounterpartMatch) return 'Awaiting counterpart';
+    if (vm?.accountsDisplayLabel != null &&
+        vm!.accountsDisplayLabel!.trim().isNotEmpty) {
+      return vm.accountsDisplayLabel!.trim();
+    }
+    if (vm?.primaryAccountName != null &&
+        vm!.primaryAccountName!.trim().isNotEmpty) {
+      return vm.primaryAccountName!.trim();
+    }
+    return draft.provider.displayName;
+  }
+
+  String _readySubtitleForDraft(
+    FinanceSmsDraftModel draft,
+    UnifiedSmsDraftViewModel? vm,
+  ) {
+    final parts = <String>[
+      if (vm?.accountsDisplayLabel != null &&
+          vm!.accountsDisplayLabel!.trim().isNotEmpty)
+        vm.accountsDisplayLabel!.trim()
+      else if (vm?.primaryAccountName != null &&
+          vm!.primaryAccountName!.trim().isNotEmpty)
+        vm.primaryAccountName!.trim()
+      else
+        draft.provider.displayName,
+      if (draft.effectiveFeeCents > 0)
+        'Fee ${FinanceUiFormatters.formatEtbCents(draft.effectiveFeeCents)}',
+    ];
+    return parts.join(' · ');
+  }
+
+  String _providerShortLabel(SmsProvider provider) {
+    return switch (provider) {
+      SmsProvider.cbe => 'CBE',
+      SmsProvider.telebirr => 'Telebirr',
+      SmsProvider.boa => 'BOA',
+      SmsProvider.unknown => 'SMS',
+    };
+  }
+
+  String _pairTitle(
+    MatchedPendingTransferPair pair,
+    List<AccountModel> allAccounts,
+  ) {
+    final srcName = _accountNameById(
+      allAccounts,
+      pair.sourceAccountId,
+      _providerShortLabel(pair.primaryDraft.provider),
+    );
+    final dstName = _accountNameById(
+      allAccounts,
+      pair.destinationAccountId,
+      _providerShortLabel(pair.counterpartDraft.provider),
+    );
+    return '$srcName → $dstName';
+  }
+
+  String _pairSubtitle(MatchedPendingTransferPair pair) {
+    final feeCents =
+        pair.primaryDraft.effectiveFeeCents > pair.counterpartDraft.effectiveFeeCents
+            ? pair.primaryDraft.effectiveFeeCents
+            : pair.counterpartDraft.effectiveFeeCents;
+    if (feeCents > 0) {
+      return '2 alerts · Fee ${FinanceUiFormatters.formatEtbCents(feeCents)}';
+    }
+    return '2 alerts';
+  }
+
+  String _linkedCounterpartSubtitle(
+    FinanceSmsDraftModel draft,
+    MatchedApprovedTransferCounterpart linked,
+    List<AccountModel> allAccounts,
+  ) {
+    final ref = linked.approvedDraft.transactionReference?.trim() ??
+        draft.transactionReference?.trim();
+    if (ref != null && ref.isNotEmpty) {
+      return 'Already recorded · $ref';
+    }
+    final srcName = _accountNameById(allAccounts, linked.sourceAccountId, '');
+    final dstName =
+        _accountNameById(allAccounts, linked.destinationAccountId, '');
+    if (srcName.isNotEmpty && dstName.isNotEmpty) {
+      return 'Already recorded · $srcName → $dstName';
+    }
+    return 'Already recorded';
+  }
+
+  Future<void> _openImportAndScanSheet(BuildContext context) {
+    return showSmsImportAndScanSheet(
+      context: context,
+      controller: widget.controller,
+      onImportedNeedsReview: () {
+        if (mounted) {
+          setState(() => _segment = _SmsInboxSegment.needsReview);
+        }
+      },
+      onImportedNotices: () {
+        if (mounted) {
+          setState(() => _segment = _SmsInboxSegment.notices);
+        }
+      },
+    );
+  }
+
+  Future<void> _openProviderFilterSheet(BuildContext context) async {
+    final res = await showSmsProviderFilterSheet(
+      context: context,
+      currentProvider: _providerFilter,
+    );
+    if (res != null && res.applied && mounted) {
+      setState(() => _providerFilter = res.provider);
+    }
+  }
+
+  Future<void> _openInboxMoreMenu(
+    BuildContext context,
+    FinanceModuleState state,
+  ) async {
+    final canScanNow =
+        state.smsPermissionStatus == DeviceSmsPermissionStatus.granted;
+    final action = await showDaywellActionSheet<_SmsInboxMenuAction>(
+      context: context,
+      useFinanceTheme: true,
+      actions: [
+        DaywellMenuAction(
+          value: _SmsInboxMenuAction.search,
+          label: 'Search SMS',
+          icon: DaywellIcons.search,
+        ),
+        DaywellMenuAction(
+          value: _SmsInboxMenuAction.filterProvider,
+          label: 'Filter by Provider',
+          subtitle: _providerFilter?.displayName ?? 'All Providers',
+          icon: DaywellIcons.filter,
+        ),
+        if (canScanNow)
+          DaywellMenuAction(
+            value: _SmsInboxMenuAction.scanNow,
+            label: state.isSmsScanning ? 'Scanning…' : 'Scan Inbox Now',
+            icon: DaywellIcons.sync,
+            enabled: !state.isSmsScanning,
+          ),
+        DaywellMenuAction(
+          value: _SmsInboxMenuAction.settings,
+          label: 'SMS Settings',
+          icon: DaywellIcons.settings,
+        ),
+      ],
+    );
+    if (!context.mounted || action == null) return;
+    switch (action) {
+      case _SmsInboxMenuAction.search:
+        setState(() => _showSearch = true);
+      case _SmsInboxMenuAction.filterProvider:
+        unawaited(_openProviderFilterSheet(context));
+      case _SmsInboxMenuAction.scanNow:
+        unawaited(widget.controller.scanSmsInboxNow());
+      case _SmsInboxMenuAction.settings:
+        unawaited(
+          showSmsSettingsSheet(
+            context: context,
+            controller: widget.controller,
+          ),
+        );
+    }
+  }
+
+  Future<void> _openMatchedPairSheet(
+    BuildContext context, {
+    required MatchedPendingTransferPair pair,
+    required UnifiedSmsDraftViewModel? draftVm,
+    required List<AccountModel> allAccounts,
+    required List<AccountModel> spendableAccounts,
+    required List<AccountModel> transferableAccounts,
+    required List<TransactionCategoryModel> categories,
+  }) {
+    return showFinanceModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) {
+        return ListenableBuilder(
+          listenable: widget.controller,
+          builder: (ctx, _) {
+            final liveState = widget.controller.state;
+            final metrics = ctx.daywellMetrics;
+            final primaryStillPending = liveState.smsDrafts.any(
+              (d) =>
+                  d.id == pair.primaryDraft.id &&
+                  d.status == SmsDraftStatus.needsReview,
+            );
+            final counterpartStillPending = liveState.smsDrafts.any(
+              (d) =>
+                  d.id == pair.counterpartDraft.id &&
+                  d.status == SmsDraftStatus.needsReview,
+            );
+            if (!primaryStillPending && !counterpartStillPending) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (sheetCtx.mounted && Navigator.of(sheetCtx).canPop()) {
+                  Navigator.of(sheetCtx).pop();
+                }
+              });
+            }
+            return SingleChildScrollView(
+              padding: EdgeInsets.only(
+                left: metrics.spacingMd,
+                right: metrics.spacingMd,
+                top: metrics.spacingMd,
+                bottom:
+                    MediaQuery.viewInsetsOf(sheetCtx).bottom + metrics.spacingLg,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Matched Transfer',
+                          style: DaywellTypography.headline(ctx),
+                        ),
+                      ),
+                      DaywellIconButton(
+                        icon: DaywellIcons.close,
+                        tooltip: 'Close matched transfer',
+                        onPressed: () => Navigator.of(sheetCtx).pop(),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: metrics.spacingSm),
+                  _buildMatchedPairCard(
+                    ctx,
+                    pair: pair,
+                    draftVm: draftVm,
+                    allAccounts: liveState.accounts,
+                    spendableAccounts: spendableAccounts,
+                    transferableAccounts: transferableAccounts,
+                    categories: liveState.categories,
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _openInboxDraft(BuildContext context, FinanceSmsDraftModel draft) {
+    if (_isFullScreenMode) {
+      setState(() {
+        _openedReviewFromInbox = true;
+        _fullScreenReviewDraftId = draft.id;
+        _showFullScreenRawSms = false;
+        _confirmDuplicateInFullScreen = false;
+      });
+      return;
+    }
+    unawaited(_openDraftDetail(context, draft.id));
+  }
+
+  List<Widget> _buildInboxToolbarActions(
+    BuildContext context,
+    FinanceModuleState state,
+  ) {
+    return [
+      DaywellIconButton(
+        key: const ValueKey<String>('sms_inbox_add_btn'),
+        icon: DaywellIcons.add,
+        tooltip: 'Import & Scan',
+        semanticLabel: 'Import and scan SMS',
+        onPressed: () => unawaited(_openImportAndScanSheet(context)),
+      ),
+      DaywellIconButton(
+        key: const ValueKey<String>('sms_inbox_more_btn'),
+        icon: DaywellIcons.moreActions,
+        tooltip: 'More SMS actions',
+        semanticLabel: 'More SMS actions',
+        onPressed: () => unawaited(_openInboxMoreMenu(context, state)),
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -1701,7 +2070,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       builder: (context, _) {
         final state = widget.controller.state;
         final semantic = context.daywellColors;
-        final textTheme = Theme.of(context).textTheme;
+        final metrics = context.daywellMetrics;
 
         final activeEtbAccounts = state.accounts
             .where((a) => DoubleEntryEngine.isActiveVerifiedEtbAccount(a))
@@ -1727,14 +2096,6 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             .toList(growable: false);
 
         final drafts = state.smsDrafts;
-        final needsReviewCount =
-            drafts.where((d) => d.status == SmsDraftStatus.needsReview).length;
-        final unrecognizedCount =
-            drafts.where((d) => d.status == SmsDraftStatus.unrecognized).length;
-        final approvedCount =
-            drafts.where((d) => d.status == SmsDraftStatus.approved).length;
-        final dismissedCount =
-            drafts.where((d) => d.status == SmsDraftStatus.dismissed).length;
 
         final editOverrides = <String, SmsDraftEditOverride>{};
         final classificationOverrides = <String, SmsApprovalClassification>{};
@@ -1756,17 +2117,34 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
           classificationOverrides: classificationOverrides,
         );
 
-        final pendingSingles = drafts
-            .where(
-              (d) =>
-                  d.status == SmsDraftStatus.needsReview &&
-                  !d.isNonLedgerNotice &&
-                  !matchedRes.pairedDraftIds.contains(d.id),
-            )
-            .toList(growable: false);
+        final linkedByDraftId = <String, MatchedApprovedTransferCounterpart>{};
+        final linkedDrafts = <FinanceSmsDraftModel>[];
+        final pendingSingles = <FinanceSmsDraftModel>[];
+        for (final d in drafts) {
+          if (d.status != SmsDraftStatus.needsReview ||
+              d.isNonLedgerNotice ||
+              matchedRes.pairedDraftIds.contains(d.id)) {
+            continue;
+          }
+          final linked = FinanceReconciliationHelper
+              .findMatchedApprovedTransferCounterpart(
+            draft: d,
+            allDrafts: drafts,
+            accounts: state.accounts,
+            entries: state.journalEntries,
+            postings: state.postings,
+          );
+          if (linked != null) {
+            linkedByDraftId[d.id] = linked;
+            linkedDrafts.add(d);
+          } else {
+            pendingSingles.add(d);
+          }
+        }
 
         final checkFirstDrafts = <FinanceSmsDraftModel>[];
         final readyDrafts = <FinanceSmsDraftModel>[];
+        final issuesByDraftId = <String, SmsDraftReviewIssueSummary>{};
         for (final d in pendingSingles) {
           final vals = _effectiveValuesFor(
             d,
@@ -1795,6 +2173,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             postings: state.postings,
             nowUtc: DateTime.now().toUtc(),
           );
+          issuesByDraftId[d.id] = issues;
           if (issues.severity == SmsDraftReviewSeverity.actionRequired ||
               issues.severity == SmsDraftReviewSeverity.duplicateOrPair ||
               issues.severity == SmsDraftReviewSeverity.warning ||
@@ -1805,35 +2184,22 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
           }
         }
 
-        final otherTabDrafts = switch (_filter) {
-          _SmsDraftFilter.needsReview => const <FinanceSmsDraftModel>[],
-          _SmsDraftFilter.unrecognized => drafts
-              .where((d) => d.status == SmsDraftStatus.unrecognized)
-              .toList(growable: false),
-          _SmsDraftFilter.approved => drafts
-              .where((d) => d.status == SmsDraftStatus.approved)
-              .toList(growable: false),
-          _SmsDraftFilter.dismissed => drafts
-              .where((d) => d.status == SmsDraftStatus.dismissed)
-              .toList(growable: false),
-        };
+        final noticeDrafts = drafts
+            .where((d) => d.status == SmsDraftStatus.unrecognized)
+            .toList(growable: false);
+        final approvedDrafts = drafts
+            .where((d) => d.status == SmsDraftStatus.approved)
+            .toList(growable: false);
+        final dismissedDrafts = drafts
+            .where((d) => d.status == SmsDraftStatus.dismissed)
+            .toList(growable: false);
 
-        final approvedResolutions =
-            _filter == _SmsDraftFilter.approved && otherTabDrafts.isNotEmpty
-                ? UnifiedTransactionPresenter.resolveApprovedSmsDrafts(
-                    drafts: otherTabDrafts,
-                    accounts: state.accounts,
-                    entries: state.journalEntries,
-                    postings: state.postings,
-                    categories: state.categories,
-                    parties: state.parties,
-                    debts: state.debts,
-                    allocations: state.settlementAllocations,
-                    commitments: state.commitments,
-                    commitmentSettlements: state.commitmentSettlements,
-                    smsDrafts: state.smsDrafts,
-                  )
-                : const <String, UnifiedApprovedSmsResolution>{};
+        final needsReviewCount = checkFirstDrafts.length +
+            matchedRes.pairs.length +
+            readyDrafts.length;
+        final noticesCount = noticeDrafts.length;
+        final historyCount =
+            approvedDrafts.length + linkedDrafts.length + dismissedDrafts.length;
 
         final draftVms = UnifiedTransactionPresenter.presentSmsDrafts(
           drafts: drafts,
@@ -1852,250 +2218,505 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
           for (final vm in draftVms) vm.draftId: vm,
         };
 
-        final inboxHasItems = checkFirstDrafts.isNotEmpty ||
-            matchedRes.pairs.isNotEmpty ||
-            readyDrafts.isNotEmpty;
+        final visibleCheckFirst = checkFirstDrafts
+            .where((d) => _matchesInboxFilters(d, draftVmById[d.id]))
+            .toList(growable: false);
+        final visiblePairs = matchedRes.pairs
+            .where(
+              (pair) => _pairMatchesInboxFilters(
+                pair,
+                draftVmById[pair.primaryDraft.id],
+                draftVmById[pair.counterpartDraft.id],
+              ),
+            )
+            .toList(growable: false);
+        final visibleReady = readyDrafts
+            .where((d) => _matchesInboxFilters(d, draftVmById[d.id]))
+            .toList(growable: false);
+        final visibleNotices = noticeDrafts
+            .where((d) => _matchesInboxFilters(d, draftVmById[d.id]))
+            .toList(growable: false);
+        final visibleApproved = approvedDrafts
+            .where((d) => _matchesInboxFilters(d, draftVmById[d.id]))
+            .toList(growable: false);
+        final visibleLinked = linkedDrafts
+            .where((d) => _matchesInboxFilters(d, draftVmById[d.id]))
+            .toList(growable: false);
+        final visibleDismissed = dismissedDrafts
+            .where((d) => _matchesInboxFilters(d, draftVmById[d.id]))
+            .toList(growable: false);
+
+        final approvedResolutions = _segment == _SmsInboxSegment.history &&
+                visibleApproved.isNotEmpty
+            ? UnifiedTransactionPresenter.resolveApprovedSmsDrafts(
+                drafts: visibleApproved,
+                accounts: state.accounts,
+                entries: state.journalEntries,
+                postings: state.postings,
+                categories: state.categories,
+                parties: state.parties,
+                debts: state.debts,
+                allocations: state.settlementAllocations,
+                commitments: state.commitments,
+                commitmentSettlements: state.commitmentSettlements,
+                smsDrafts: state.smsDrafts,
+              )
+            : const <String, UnifiedApprovedSmsResolution>{};
+
+        final hasFilters = _hasActiveInboxFilters();
+        final visibleInboxHasItems = visibleCheckFirst.isNotEmpty ||
+            visiblePairs.isNotEmpty ||
+            visibleReady.isNotEmpty;
+        final visibleHistoryHasItems = visibleApproved.isNotEmpty ||
+            visibleLinked.isNotEmpty ||
+            visibleDismissed.isNotEmpty;
+
+        Widget buildSingleItem(
+          FinanceSmsDraftModel draft, {
+          required bool needsAttention,
+          bool isMuted = false,
+          String? subtitleOverride,
+          String? amountOverride,
+          VoidCallback? onTapOverride,
+          UnifiedApprovedSmsResolution? approvedResolution,
+        }) {
+          final vm = draftVmById[draft.id];
+          if (!_isFullScreenMode && _editingDraftId == draft.id) {
+            return _buildSingleDraftCard(
+              context,
+              draft: draft,
+              draftVm: vm,
+              allDrafts: drafts,
+              allAccounts: state.accounts,
+              spendableAccounts: spendableAccounts,
+              transferableAccounts: transferableAccounts,
+              categories: state.categories,
+              approvedResolution: approvedResolution,
+            );
+          }
+          final issues = issuesByDraftId[draft.id];
+          final subtitle = subtitleOverride ??
+              (needsAttention && issues != null
+                  ? _attentionSubtitleForDraft(draft, issues, vm)
+                  : _readySubtitleForDraft(draft, vm));
+          final amountText =
+              amountOverride ?? _formatSignedInboxAmount(vm, draft);
+          return SmsInboxRow(
+            key: ValueKey<String>('sms_inbox_row_${draft.id}'),
+            title: _inboxRowTitle(draft, vm),
+            subtitle: subtitle,
+            subtitleColor: needsAttention ? semantic.warning : null,
+            amountText: amountText.isEmpty ? null : amountText,
+            amountColor: isMuted
+                ? semantic.labelTertiary
+                : (vm != null ? _draftAmountColor(semantic, vm) : null),
+            dateLabel: _shortDateForDraft(draft),
+            needsAttention: needsAttention,
+            attentionDotColor: semantic.warning,
+            isMuted: isMuted,
+            onTap: onTapOverride ?? () => _openInboxDraft(context, draft),
+          );
+        }
 
         Widget buildContent({
           required ScrollController? scrollController,
           required double bottomPadding,
+          required bool showHeaderRow,
           required bool showCloseButton,
         }) {
-          return Padding(
-            padding: EdgeInsets.only(
-              left: SharedDesignTokens.spacingMd,
-              right: SharedDesignTokens.spacingMd,
-              top: SharedDesignTokens.spacingMd,
-              bottom: bottomPadding,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+          return FinanceThemeScope(
+            child: Container(
+              color: semantic.groupedBackground,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (showHeaderRow)
+                    Padding(
+                      padding: EdgeInsets.only(
+                        left: metrics.spacingMd,
+                        right: metrics.spacingXs,
+                        top: metrics.spacingSm,
+                        bottom: metrics.spacingXs,
+                      ),
+                      child: Row(
                         children: [
-                          Text(
-                            'SMS Drafts',
-                            style: textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.bold,
+                          Expanded(
+                            child: Text(
+                              'SMS Inbox',
+                              style: DaywellTypography.title2(context),
                             ),
                           ),
-                          Text(
-                            'Balances update only after approval',
-                            style: textTheme.bodySmall?.copyWith(
-                              color: semantic.textSecondary,
+                          ..._buildInboxToolbarActions(context, state),
+                          if (showCloseButton)
+                            DaywellIconButton(
+                              icon: DaywellIcons.close,
+                              tooltip: 'Close SMS Inbox',
+                              onPressed: () => Navigator.of(context).pop(),
                             ),
-                          ),
                         ],
                       ),
                     ),
-                    DaywellButton(
-                      label: 'Scan & Paste',
-                      variant: _showSourcesPanel
-                          ? DaywellButtonVariant.secondary
-                          : DaywellButtonVariant.outlined,
-                      size: DaywellButtonSize.compact,
-                      trailingIcon: _showSourcesPanel
-                          ? Icons.expand_less
-                          : Icons.expand_more,
-                      onPressed: () => setState(
-                        () => _showSourcesPanel = !_showSourcesPanel,
-                      ),
+                  Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: metrics.spacingMd,
+                      vertical: metrics.spacingXs,
                     ),
-                    if (showCloseButton) ...[
-                      const SizedBox(width: SharedDesignTokens.spacingXs),
-                      DaywellIconButton(
-                        icon: Icons.close,
-                        tooltip: 'Close SMS drafts',
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingSm),
-                Expanded(
-                  child: ListView(
-                    key: ValueKey<FinanceSmsDraftsPresentationMode>(
-                      widget.presentationMode,
+                    child: DaywellSegmentedControl.finance(
+                      semanticLabel: 'SMS Inbox sections',
+                      selectedValue: _segment,
+                      onChanged: (next) => setState(() => _segment = next),
+                      options: [
+                        DaywellSegmentOption(
+                          key: const ValueKey<String>(
+                            'sms_segment_needs_review',
+                          ),
+                          value: _SmsInboxSegment.needsReview,
+                          label: 'Needs Review ($needsReviewCount)',
+                        ),
+                        DaywellSegmentOption(
+                          key: const ValueKey<String>('sms_segment_notices'),
+                          value: _SmsInboxSegment.notices,
+                          label: 'Notices ($noticesCount)',
+                        ),
+                        DaywellSegmentOption(
+                          key: const ValueKey<String>('sms_segment_history'),
+                          value: _SmsInboxSegment.history,
+                          label: 'History ($historyCount)',
+                        ),
+                      ],
                     ),
-                    controller: scrollController,
-                    children: [
-                      if (_globalError != null) ...[
-                        DaywellStatusBanner(
-                          tone: DaywellStatusTone.error,
-                          message: _globalError!,
-                          onDismiss: () => setState(() => _globalError = null),
-                        ),
-                        const SizedBox(height: SharedDesignTokens.spacingSm),
-                      ],
-                      if (_actionBanner != null) ...[
-                        _buildActionBannerCard(
-                          context,
-                          _actionBanner!,
-                          drafts,
-                        ),
-                        const SizedBox(height: SharedDesignTokens.spacingSm),
-                      ],
-                      if (_showSourcesPanel) ...[
-                        _buildAndroidInboxScanCard(context, state),
-                        const SizedBox(height: SharedDesignTokens.spacingSm),
-                        _buildPasteSmsCard(context),
-                        const SizedBox(height: SharedDesignTokens.spacingSm),
-                      ],
-                      Wrap(
-                        spacing: SharedDesignTokens.spacingSm,
-                        runSpacing: SharedDesignTokens.spacingXs,
-                        children: [
-                          for (final tab in _SmsDraftFilter.values)
-                            FilterChip(
-                              label: Text(
-                                switch (tab) {
-                                  _SmsDraftFilter.needsReview =>
-                                    '${tab.label} ($needsReviewCount)',
-                                  _SmsDraftFilter.unrecognized =>
-                                    '${tab.label} ($unrecognizedCount)',
-                                  _SmsDraftFilter.approved =>
-                                    '${tab.label} ($approvedCount)',
-                                  _SmsDraftFilter.dismissed =>
-                                    '${tab.label} ($dismissedCount)',
-                                },
-                              ),
-                              selected: _filter == tab,
-                              onSelected: (_) => setState(() => _filter = tab),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingSm),
-                      if (_filter == _SmsDraftFilter.needsReview) ...[
-                        if (!inboxHasItems)
-                          DaywellEmptyState(
-                            icon: Icons.mark_email_read_outlined,
-                            message: "You're all caught up",
-                            subtitle:
-                                'New CBE, Telebirr, and BOA alerts appear here for quick review before saving.',
-                            actionLabel:
-                                _showSourcesPanel ? null : 'Scan & Paste',
-                            onActionPressed: _showSourcesPanel
-                                ? null
-                                : () => setState(
-                                      () => _showSourcesPanel = true,
-                                    ),
-                          )
-                        else ...[
-                          if (checkFirstDrafts.isNotEmpty) ...[
-                            _buildSectionLabel(
-                              context,
-                              'Check first (${checkFirstDrafts.length})',
-                            ),
-                            const SizedBox(
-                              height: SharedDesignTokens.spacingXs,
-                            ),
-                            for (final draft in checkFirstDrafts) ...[
-                              _buildSingleDraftCard(
-                                context,
-                                draft: draft,
-                                draftVm: draftVmById[draft.id],
-                                allDrafts: drafts,
-                                allAccounts: state.accounts,
-                                spendableAccounts: spendableAccounts,
-                                transferableAccounts: transferableAccounts,
-                                categories: state.categories,
-                              ),
-                              const SizedBox(
-                                height: SharedDesignTokens.spacingSm,
-                              ),
-                            ],
-                          ],
-                          if (matchedRes.pairs.isNotEmpty) ...[
-                            _buildSectionLabel(
-                              context,
-                              'Matched transfers (${matchedRes.pairs.length})',
-                            ),
-                            const SizedBox(
-                              height: SharedDesignTokens.spacingXs,
-                            ),
-                            for (final pair in matchedRes.pairs) ...[
-                              _buildMatchedPairCard(
-                                context,
-                                pair: pair,
-                                draftVm: draftVmById[pair.primaryDraft.id],
-                                allAccounts: state.accounts,
-                                spendableAccounts: spendableAccounts,
-                                transferableAccounts: transferableAccounts,
-                                categories: state.categories,
-                              ),
-                              const SizedBox(
-                                height: SharedDesignTokens.spacingSm,
-                              ),
-                            ],
-                          ],
-                          if (readyDrafts.isNotEmpty) ...[
-                            _buildSectionLabel(
-                              context,
-                              'Ready to approve (${readyDrafts.length})',
-                            ),
-                            const SizedBox(
-                              height: SharedDesignTokens.spacingXs,
-                            ),
-                            for (final draft in readyDrafts) ...[
-                              _buildSingleDraftCard(
-                                context,
-                                draft: draft,
-                                draftVm: draftVmById[draft.id],
-                                allDrafts: drafts,
-                                allAccounts: state.accounts,
-                                spendableAccounts: spendableAccounts,
-                                transferableAccounts: transferableAccounts,
-                                categories: state.categories,
-                              ),
-                              const SizedBox(
-                                height: SharedDesignTokens.spacingSm,
-                              ),
-                            ],
-                          ],
-                        ],
-                      ] else if (otherTabDrafts.isEmpty) ...[
-                        DaywellEmptyState(
-                          icon: Icons.mark_email_read_outlined,
-                          message: switch (_filter) {
-                            _SmsDraftFilter.unrecognized =>
-                              'No bank notices or card holds',
-                            _SmsDraftFilter.approved =>
-                              'No approved SMS drafts yet',
-                            _SmsDraftFilter.dismissed =>
-                              'No ignored SMS drafts',
-                            _SmsDraftFilter.needsReview =>
-                              "You're all caught up",
-                          },
-                          subtitle: _filter == _SmsDraftFilter.dismissed
-                              ? 'Ignored alerts stay protected from duplicate re-import and can be restored anytime.'
-                              : 'Messages in this view will appear here.',
-                        ),
-                      ] else ...[
-                        for (final draft in otherTabDrafts) ...[
-                          _buildSingleDraftCard(
-                            context,
-                            draft: draft,
-                            draftVm: draftVmById[draft.id],
-                            allDrafts: drafts,
-                            allAccounts: state.accounts,
-                            spendableAccounts: spendableAccounts,
-                            transferableAccounts: transferableAccounts,
-                            categories: state.categories,
-                            approvedResolution: approvedResolutions[draft.id],
-                          ),
-                          const SizedBox(
-                            height: SharedDesignTokens.spacingSm,
-                          ),
-                        ],
-                      ],
-                    ],
                   ),
-                ),
-              ],
+                  if (_showSearch)
+                    Padding(
+                      padding: EdgeInsets.only(
+                        left: metrics.spacingMd,
+                        right: metrics.spacingMd,
+                        top: metrics.spacingXs,
+                      ),
+                      child: DaywellSearchField.finance(
+                        key: const ValueKey<String>('sms_inbox_search_field'),
+                        controller: _searchCtrl,
+                        hintText: 'Search merchant, ref, or amount',
+                        showCancelButton: true,
+                        onChanged: (val) => setState(() => _searchQuery = val),
+                        onCleared: () => setState(() => _searchQuery = ''),
+                        onCancelled: () {
+                          _searchCtrl.clear();
+                          setState(() {
+                            _searchQuery = '';
+                            _showSearch = false;
+                          });
+                        },
+                      ),
+                    ),
+                  if (_providerFilter != null)
+                    Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: metrics.spacingMd,
+                        vertical: metrics.spacingXs,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Filtered by ${_providerFilter!.displayName}',
+                              style: DaywellTypography.footnote(
+                                context,
+                                color: semantic.labelSecondary,
+                              ),
+                            ),
+                          ),
+                          DaywellButton.finance(
+                            label: 'Clear',
+                            variant: DaywellButtonVariant.text,
+                            size: DaywellButtonSize.compact,
+                            onPressed: () =>
+                                setState(() => _providerFilter = null),
+                          ),
+                        ],
+                      ),
+                    ),
+                  Expanded(
+                    child: ListView(
+                      key: ValueKey<FinanceSmsDraftsPresentationMode>(
+                        widget.presentationMode,
+                      ),
+                      controller: scrollController,
+                      padding: EdgeInsets.only(
+                        top: metrics.spacingSm,
+                        bottom: bottomPadding,
+                      ),
+                      children: [
+                        if (_globalError != null) ...[
+                          Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: metrics.spacingMd,
+                            ),
+                            child: DaywellStatusBanner.finance(
+                              tone: DaywellStatusTone.error,
+                              message: _globalError!,
+                              onDismiss: () =>
+                                  setState(() => _globalError = null),
+                            ),
+                          ),
+                          SizedBox(height: metrics.spacingSm),
+                        ],
+                        if (_actionBanner != null) ...[
+                          Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: metrics.spacingMd,
+                            ),
+                            child: _buildActionBannerCard(
+                              context,
+                              _actionBanner!,
+                              drafts,
+                            ),
+                          ),
+                          SizedBox(height: metrics.spacingSm),
+                        ],
+                        if (_segment == _SmsInboxSegment.needsReview) ...[
+                          if (!visibleInboxHasItems)
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: metrics.spacingMd,
+                              ),
+                              child: hasFilters
+                                  ? DaywellEmptyState.finance(
+                                      icon: DaywellIcons.search,
+                                      message: 'No matching messages',
+                                      subtitle:
+                                          'Try clearing your search or provider filter.',
+                                      actionLabel: 'Clear filters',
+                                      onActionPressed: _clearInboxFilters,
+                                    )
+                                  : DaywellEmptyState.finance(
+                                      icon: DaywellIcons.smsApproved,
+                                      message: "You're all caught up",
+                                      subtitle:
+                                          'New CBE, Telebirr, and BOA alerts appear here before saving.',
+                                      actionLabel: 'Import & Scan',
+                                      onActionPressed: () => unawaited(
+                                        _openImportAndScanSheet(context),
+                                      ),
+                                    ),
+                            )
+                          else ...[
+                            if (visibleCheckFirst.isNotEmpty)
+                              DaywellGroupedSection.finance(
+                                title: 'Needs Attention',
+                                children: [
+                                  for (final draft in visibleCheckFirst)
+                                    buildSingleItem(
+                                      draft,
+                                      needsAttention: true,
+                                    ),
+                                ],
+                              ),
+                            if (visiblePairs.isNotEmpty)
+                              DaywellGroupedSection.finance(
+                                title: 'Matched Transfers',
+                                children: [
+                                  for (final pair in visiblePairs)
+                                    SmsInboxRow(
+                                      key: ValueKey<String>(
+                                        'sms_inbox_pair_${pair.primaryDraft.id}',
+                                      ),
+                                      title: _pairTitle(pair, state.accounts),
+                                      subtitle: _pairSubtitle(pair),
+                                      amountText:
+                                          FinanceUiFormatters.formatEtbCents(
+                                        pair.primaryDraft.effectivePrincipalCents,
+                                      ),
+                                      amountColor: semantic.transfer,
+                                      dateLabel:
+                                          _shortDateForDraft(pair.primaryDraft),
+                                      onTap: () => unawaited(
+                                        _openMatchedPairSheet(
+                                          context,
+                                          pair: pair,
+                                          draftVm:
+                                              draftVmById[pair.primaryDraft.id],
+                                          allAccounts: state.accounts,
+                                          spendableAccounts: spendableAccounts,
+                                          transferableAccounts:
+                                              transferableAccounts,
+                                          categories: state.categories,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            if (visibleReady.isNotEmpty)
+                              DaywellGroupedSection.finance(
+                                title: 'Ready',
+                                children: [
+                                  for (final draft in visibleReady)
+                                    buildSingleItem(
+                                      draft,
+                                      needsAttention: false,
+                                    ),
+                                ],
+                              ),
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: metrics.spacingLg,
+                                vertical: metrics.spacingXs,
+                              ),
+                              child: Text(
+                                'Amounts affect balances only after approval.',
+                                style: DaywellTypography.footnote(
+                                  context,
+                                  color: semantic.labelTertiary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ] else if (_segment == _SmsInboxSegment.notices) ...[
+                          if (visibleNotices.isEmpty)
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: metrics.spacingMd,
+                              ),
+                              child: hasFilters
+                                  ? DaywellEmptyState.finance(
+                                      icon: DaywellIcons.search,
+                                      message: 'No matching notices',
+                                      subtitle:
+                                          'Try clearing your search or provider filter.',
+                                      actionLabel: 'Clear filters',
+                                      onActionPressed: _clearInboxFilters,
+                                    )
+                                  : DaywellEmptyState.finance(
+                                      icon: DaywellIcons.info,
+                                      message: 'No bank notices',
+                                      subtitle:
+                                          'Non-transaction alerts and holds appear here.',
+                                    ),
+                            )
+                          else
+                            DaywellGroupedSection.finance(
+                              title: 'Notices',
+                              footerText:
+                                  'Notices cannot be approved as ledger transactions.',
+                              children: [
+                                for (final draft in visibleNotices)
+                                  buildSingleItem(
+                                    draft,
+                                    needsAttention: false,
+                                    isMuted: true,
+                                    subtitleOverride:
+                                        '${draft.provider.displayName} · Notice',
+                                    amountOverride: '',
+                                  ),
+                              ],
+                            ),
+                        ] else ...[
+                          if (!visibleHistoryHasItems)
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: metrics.spacingMd,
+                              ),
+                              child: hasFilters
+                                  ? DaywellEmptyState.finance(
+                                      icon: DaywellIcons.search,
+                                      message: 'No matching history',
+                                      subtitle:
+                                          'Try clearing your search or provider filter.',
+                                      actionLabel: 'Clear filters',
+                                      onActionPressed: _clearInboxFilters,
+                                    )
+                                  : DaywellEmptyState.finance(
+                                      icon: DaywellIcons.history,
+                                      message: 'No SMS history yet',
+                                      subtitle:
+                                          'Approved, linked, and ignored messages appear here.',
+                                    ),
+                            )
+                          else ...[
+                            if (visibleApproved.isNotEmpty)
+                              DaywellGroupedSection.finance(
+                                title: 'Approved',
+                                children: [
+                                  for (final draft in visibleApproved)
+                                    buildSingleItem(
+                                      draft,
+                                      needsAttention: false,
+                                      approvedResolution:
+                                          approvedResolutions[draft.id],
+                                    ),
+                                ],
+                              ),
+                            if (visibleLinked.isNotEmpty)
+                              DaywellGroupedSection.finance(
+                                title: 'Linked',
+                                footerText:
+                                    'Counterpart alerts already recorded via an approved transfer.',
+                                children: [
+                                  for (final draft in visibleLinked)
+                                    Builder(
+                                      builder: (rowCtx) {
+                                        final linked = linkedByDraftId[draft.id]!;
+                                        return buildSingleItem(
+                                          draft,
+                                          needsAttention: false,
+                                          isMuted: true,
+                                          subtitleOverride:
+                                              _linkedCounterpartSubtitle(
+                                            draft,
+                                            linked,
+                                            state.accounts,
+                                          ),
+                                          onTapOverride: () {
+                                            if (linked
+                                                .approvedEntryId.isNotEmpty) {
+                                              unawaited(
+                                                _inspectApprovedEntry(
+                                                  rowCtx,
+                                                  linked.approvedEntryId,
+                                                  onInspectSmsDraft:
+                                                      (targetDraftId) {
+                                                    if (!mounted) return;
+                                                    unawaited(
+                                                      _openDraftDetail(
+                                                        context,
+                                                        targetDraftId,
+                                                      ),
+                                                    );
+                                                  },
+                                                ),
+                                              );
+                                            } else {
+                                              _openInboxDraft(rowCtx, draft);
+                                            }
+                                          },
+                                        );
+                                      },
+                                    ),
+                                ],
+                              ),
+                            if (visibleDismissed.isNotEmpty)
+                              DaywellGroupedSection.finance(
+                                title: 'Ignored',
+                                footerText:
+                                    'Ignored alerts stay protected from duplicate re-import and can be restored anytime.',
+                                children: [
+                                  for (final draft in visibleDismissed)
+                                    buildSingleItem(
+                                      draft,
+                                      needsAttention: false,
+                                      isMuted: true,
+                                      subtitleOverride:
+                                          '${draft.provider.displayName} · Ignored',
+                                    ),
+                                ],
+                              ),
+                          ],
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           );
         }
@@ -2104,7 +2725,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             FinanceSmsDraftsPresentationMode.embedded) {
           return buildContent(
             scrollController: null,
-            bottomPadding: SharedDesignTokens.spacingMd,
+            bottomPadding: metrics.spacingLg,
+            showHeaderRow: true,
             showCloseButton: false,
           );
         }
@@ -2118,6 +2740,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             listContentBuilder: (double bottomPadding) => buildContent(
               scrollController: null,
               bottomPadding: bottomPadding,
+              showHeaderRow: false,
               showCloseButton: false,
             ),
           );
@@ -2130,8 +2753,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
           maxChildSize: 0.96,
           builder: (sheetContext, scrollController) => buildContent(
             scrollController: scrollController,
-            bottomPadding: MediaQuery.viewInsetsOf(sheetContext).bottom +
-                SharedDesignTokens.spacingMd,
+            bottomPadding:
+                MediaQuery.viewInsetsOf(sheetContext).bottom + metrics.spacingLg,
+            showHeaderRow: true,
             showCloseButton: true,
           ),
         );
@@ -2142,6 +2766,15 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
   void _handleFullScreenBack(BuildContext context) {
     if (_editingDraftId != null && _fullScreenReviewDraftId != null) {
       _cancelEditor();
+      return;
+    }
+    if (_openedReviewFromInbox && _fullScreenReviewDraftId != null) {
+      setState(() {
+        _fullScreenReviewDraftId = null;
+        _openedReviewFromInbox = false;
+        _showFullScreenRawSms = false;
+        _confirmDuplicateInFullScreen = false;
+      });
       return;
     }
     if (widget.onBack != null) {
@@ -2169,7 +2802,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final isEditingReviewDraft =
         reviewDraft != null && _editingDraftId == reviewDraft.id;
     final String navTitle = reviewDraftId == null
-        ? 'SMS Import & Manage'
+        ? 'SMS Inbox'
         : isEditingReviewDraft
             ? 'Edit SMS Draft'
             : switch (reviewDraft?.status) {
@@ -2178,13 +2811,15 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 SmsDraftStatus.unrecognized => 'SMS Notice',
                 SmsDraftStatus.needsReview || null => 'Review SMS Draft',
               };
+    final canPopRoute = !isEditingReviewDraft &&
+        !(_openedReviewFromInbox && reviewDraftId != null);
 
     return FinanceThemeScope(
       child: PopScope<Object?>(
-        canPop: !isEditingReviewDraft,
+        canPop: canPopRoute,
         onPopInvokedWithResult: (bool didPop, Object? _) {
-          if (!didPop && isEditingReviewDraft) {
-            _cancelEditor();
+          if (!didPop) {
+            _handleFullScreenBack(context);
           }
         },
         child: Scaffold(
@@ -2198,13 +2833,22 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   leading: DaywellIconButton(
                     key: const ValueKey<String>('sms_review_back_btn'),
                     icon: DaywellIcons.back,
-                    tooltip:
-                        isEditingReviewDraft ? 'Back to draft details' : 'Back',
-                    semanticLabel:
-                        isEditingReviewDraft ? 'Back to draft details' : 'Back',
+                    tooltip: isEditingReviewDraft
+                        ? 'Back to draft details'
+                        : (_openedReviewFromInbox && reviewDraftId != null
+                            ? 'Back to SMS Inbox'
+                            : 'Back'),
+                    semanticLabel: isEditingReviewDraft
+                        ? 'Back to draft details'
+                        : (_openedReviewFromInbox && reviewDraftId != null
+                            ? 'Back to SMS Inbox'
+                            : 'Back'),
                     onPressed: () => _handleFullScreenBack(context),
                   ),
                   title: navTitle,
+                  actions: reviewDraftId == null
+                      ? _buildInboxToolbarActions(context, state)
+                      : const <Widget>[],
                 ),
                 Expanded(
                   child: reviewDraftId != null
@@ -2893,119 +3537,6 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
           ),
         ],
       ],
-    );
-  }
-
-  Widget _buildSectionLabel(BuildContext context, String text) {
-    final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
-    return Text(
-      text.toUpperCase(),
-      style: textTheme.labelSmall?.copyWith(
-        color: semantic.textMuted,
-        fontWeight: FontWeight.bold,
-        letterSpacing: 0.6,
-      ),
-    );
-  }
-
-  Widget _buildPasteSmsCard(BuildContext context) {
-    final semantic = context.daywellColors;
-    return DaywellCard(
-      color: semantic.surfaceSubtle,
-      borderColor: semantic.divider,
-      padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          DaywellDropdownField<SmsProvider?>(
-            label: 'Provider Hint',
-            value: _providerHint,
-            items: const [
-              DropdownMenuItem<SmsProvider?>(
-                value: null,
-                child: Text('Auto-detect (CBE / Telebirr / BOA)'),
-              ),
-              DropdownMenuItem<SmsProvider?>(
-                value: SmsProvider.cbe,
-                child: Text('CBE'),
-              ),
-              DropdownMenuItem<SmsProvider?>(
-                value: SmsProvider.telebirr,
-                child: Text('Telebirr'),
-              ),
-              DropdownMenuItem<SmsProvider?>(
-                value: SmsProvider.boa,
-                child: Text('Bank of Abyssinia (BOA)'),
-              ),
-            ],
-            onChanged: (val) => setState(() => _providerHint = val),
-          ),
-          const SizedBox(height: SharedDesignTokens.spacingSm),
-          DaywellTextField(
-            controller: _pasteCtrl,
-            label: 'Paste SMS Message(s)',
-            hintText:
-                'Paste CBE, Telebirr, or BOA SMS text. Separate multiple messages with a blank line or ---',
-            maxLines: 4,
-            minLines: 3,
-          ),
-          const SizedBox(height: SharedDesignTokens.spacingSm),
-          DaywellButton(
-            label: 'Import as Drafts',
-            leadingIcon: Icons.sms_outlined,
-            fullWidth: true,
-            isLoading: _isBusy,
-            onPressed: _isBusy
-                ? null
-                : () async {
-                    final msgs = _splitBatchMessages(_pasteCtrl.text);
-                    if (msgs.isEmpty) {
-                      setState(() {
-                        _globalError =
-                            'Paste one or more CBE, Telebirr, or BOA SMS messages first.';
-                      });
-                      return;
-                    }
-                    setState(() {
-                      _isBusy = true;
-                      _globalError = null;
-                    });
-                    final res = await widget.controller.importSmsMessages(
-                      rawMessages: msgs,
-                      providerHint: _providerHint,
-                    );
-                    if (!mounted) return;
-                    setState(() {
-                      _isBusy = false;
-                      _lastImportResult = res;
-                      if (res == null) {
-                        _globalError = widget.controller.state.errorMessage ??
-                            'Failed to import SMS messages.';
-                      } else {
-                        _pasteCtrl.clear();
-                        if (res.importedCount > 0) {
-                          _filter = _SmsDraftFilter.needsReview;
-                        } else if (res.unrecognizedCount > 0) {
-                          _filter = _SmsDraftFilter.unrecognized;
-                        }
-                      }
-                    });
-                  },
-          ),
-          if (_lastImportResult != null) ...[
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-            DaywellStatusBanner(
-              tone: _lastImportResult!.importedCount > 0
-                  ? DaywellStatusTone.success
-                  : DaywellStatusTone.info,
-              message:
-                  '${_lastImportResult!.importedCount} added to Inbox · ${_lastImportResult!.unrecognizedCount} notices · ${_lastImportResult!.duplicateCount} duplicates skipped · ${_lastImportResult!.ignoredCount} ignored.',
-              onDismiss: () => setState(() => _lastImportResult = null),
-            ),
-          ],
-        ],
-      ),
     );
   }
 
@@ -6608,472 +7139,6 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     );
   }
 
-  String _formatUtcAddisLabel(DateTime? utc) {
-    if (utc == null) return 'Never';
-    final addis = utc.toUtc().add(const Duration(hours: 3));
-    final date = CalendarDate(
-      year: addis.year,
-      month: addis.month,
-      day: addis.day,
-    );
-    final hh = addis.hour.toString().padLeft(2, '0');
-    final mm = addis.minute.toString().padLeft(2, '0');
-    final formattedDate =
-        SharedDateFormatter.formatDual(date, useAmharic: false);
-    return '$formattedDate · $hh:$mm EAT';
-  }
-
-  (String, DaywellStatusTone) _permissionBadgeFor(
-    DeviceSmsPermissionStatus status, {
-    required String grantedLabel,
-  }) {
-    return switch (status) {
-      DeviceSmsPermissionStatus.granted => (
-          grantedLabel,
-          DaywellStatusTone.success,
-        ),
-      DeviceSmsPermissionStatus.notRequested => (
-          'Not Enabled',
-          DaywellStatusTone.info,
-        ),
-      DeviceSmsPermissionStatus.denied => (
-          'Denied',
-          DaywellStatusTone.warning,
-        ),
-      DeviceSmsPermissionStatus.permanentlyDenied => (
-          'Settings Required',
-          DaywellStatusTone.warning,
-        ),
-      DeviceSmsPermissionStatus.unavailable => (
-          'Manual Paste Only',
-          DaywellStatusTone.info,
-        ),
-    };
-  }
-
-  Widget _buildAndroidInboxScanCard(
-    BuildContext context,
-    FinanceModuleState state,
-  ) {
-    final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
-    final permission = state.smsPermissionStatus;
-    final receivePermission = state.smsReceivePermissionStatus;
-    final checkpoint = state.smsScanCheckpoint;
-    final lastScan = state.lastSmsScanResult;
-    final aliases = checkpoint.senderAliases;
-    final busy = _isBusy || state.isSmsScanning;
-
-    final bothUnavailable =
-        permission == DeviceSmsPermissionStatus.unavailable &&
-            receivePermission == DeviceSmsPermissionStatus.unavailable;
-    final isReadDenied = permission == DeviceSmsPermissionStatus.denied ||
-        permission == DeviceSmsPermissionStatus.permanentlyDenied;
-    final isReceiveNotRequested =
-        receivePermission == DeviceSmsPermissionStatus.notRequested;
-    final isReceiveDenied =
-        receivePermission == DeviceSmsPermissionStatus.denied ||
-            receivePermission == DeviceSmsPermissionStatus.permanentlyDenied;
-    final isReceiveGranted =
-        receivePermission == DeviceSmsPermissionStatus.granted;
-
-    final (readBadgeLabel, readBadgeTone) = _permissionBadgeFor(
-      permission,
-      grantedLabel: 'Connected',
-    );
-    final (receiveBadgeLabel, receiveBadgeTone) = _permissionBadgeFor(
-      receivePermission,
-      grantedLabel: 'Active',
-    );
-    final (headerBadgeLabel, headerBadgeTone) = _headerScanBadgeFor(
-      permission,
-      receivePermission,
-      bothUnavailable: bothUnavailable,
-    );
-
-    return DaywellCard(
-      color: semantic.surfaceSubtle,
-      borderColor: semantic.divider,
-      padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        'Android SMS Inbox Scanning',
-                        style: textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    const FinanceInfoButton(
-                      title: 'On-Device SMS Privacy',
-                      message:
-                          'Optional on-device permissions detect CBE, Telebirr, and BOA alerts locally to create Finance review drafts. Daywell never requests notification access or SMS sending/writing permissions, and never modifies, deletes, or changes SMS read/unread status.',
-                    ),
-                  ],
-                ),
-              ),
-              DaywellStatusBadge(
-                label: headerBadgeLabel,
-                tone: headerBadgeTone,
-              ),
-            ],
-          ),
-          const SizedBox(height: SharedDesignTokens.spacingXs),
-          Text(
-            'Optional on-device detection for CBE, Telebirr, and BOA alerts.',
-            style: textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
-          ),
-          const SizedBox(height: SharedDesignTokens.spacingSm),
-          if (bothUnavailable) ...[
-            Text(
-              'Automatic device SMS detection is only available on Android builds. Manual SMS paste below works in all environments.',
-              style:
-                  textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
-            ),
-          ] else ...[
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '1. Inbox Reading (READ_SMS)',
-                    style: textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                DaywellStatusBadge(
-                  label: readBadgeLabel,
-                  tone: readBadgeTone,
-                ),
-              ],
-            ),
-            const SizedBox(height: SharedDesignTokens.spacingXs),
-            Text(
-              'Required for manual scans, daily WorkManager backup scans, and overdue foreground catch-up.',
-              style:
-                  textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
-            ),
-            const SizedBox(height: SharedDesignTokens.spacingXs),
-            if (permission == DeviceSmsPermissionStatus.notRequested) ...[
-              DaywellButton(
-                label: 'Allow SMS Inbox Reading',
-                leadingIcon: Icons.shield_outlined,
-                fullWidth: true,
-                isLoading: busy,
-                onPressed: busy
-                    ? null
-                    : () async {
-                        setState(() => _globalError = null);
-                        await widget.controller.requestSmsPermissionAndScan();
-                      },
-              ),
-            ] else if (isReadDenied) ...[
-              DaywellStatusBanner(
-                tone: DaywellStatusTone.warning,
-                message: checkpoint.permissionPreviouslyGranted
-                    ? 'SMS inbox access was turned off. Automatic sync is paused until you re-enable READ_SMS in App Settings. Manual SMS paste and transaction entry continue working normally.'
-                    : 'Inbox reading is not granted. Immediate broadcast detection (if enabled) and manual SMS paste continue working normally.',
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingXs),
-              DaywellButton(
-                label: 'Open App Settings',
-                variant: DaywellButtonVariant.outlined,
-                leadingIcon: Icons.settings_outlined,
-                fullWidth: true,
-                onPressed: busy
-                    ? null
-                    : () async {
-                        await widget.controller.openSmsPermissionSettings();
-                      },
-              ),
-            ] else if (permission == DeviceSmsPermissionStatus.granted) ...[
-              DaywellButton(
-                label: state.isSmsScanning
-                    ? 'Scanning SMS Inbox...'
-                    : 'Scan Inbox Now',
-                leadingIcon: Icons.sync,
-                fullWidth: true,
-                isLoading: busy,
-                onPressed: busy
-                    ? null
-                    : () async {
-                        setState(() => _globalError = null);
-                        await widget.controller.scanSmsInboxNow();
-                      },
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingXs),
-              DaywellSwitchTile(
-                title: 'Daily background scan (~24h)',
-                subtitle:
-                    'Schedules one approximate daily WorkManager check on-device. Disabling leaves manual scans and foreground catch-up active.',
-                value: checkpoint.dailyScanEnabled,
-                enabled: !busy,
-                onChanged: (enabled) =>
-                    widget.controller.setSmsDailyScanEnabled(enabled),
-              ),
-              Text(
-                'Sync baseline: ${_formatUtcAddisLabel(checkpoint.syncBaselineUtc)}',
-                style: textTheme.bodySmall
-                    ?.copyWith(color: semantic.textSecondary),
-              ),
-              Text(
-                'Last completed scan: ${_formatUtcAddisLabel(checkpoint.lastSuccessUtc)}',
-                style: textTheme.bodySmall
-                    ?.copyWith(color: semantic.textSecondary),
-              ),
-              Text(
-                'Last SMS checkpoint: ${_formatUtcAddisLabel(checkpoint.lastProcessedReceivedAtUtc)}',
-                style: textTheme.bodySmall
-                    ?.copyWith(color: semantic.textSecondary),
-              ),
-              if (checkpoint.scanInProgress ||
-                  checkpoint.syncStatus == SmsSyncStatus.interrupted) ...[
-                const SizedBox(height: SharedDesignTokens.spacingXs),
-                const DaywellStatusBanner(
-                  tone: DaywellStatusTone.warning,
-                  message:
-                      'Previous SMS sync was interrupted. Tap Scan Inbox Now or resume Daywell to continue safely from the saved checkpoint.',
-                ),
-              ] else if (checkpoint.syncStatus == SmsSyncStatus.failed &&
-                  checkpoint.lastErrorSummary != null) ...[
-                const SizedBox(height: SharedDesignTokens.spacingXs),
-                DaywellStatusBanner(
-                  tone: DaywellStatusTone.warning,
-                  message: checkpoint.lastErrorSummary!,
-                ),
-              ] else if (checkpoint.hasBacklogRemaining ||
-                  checkpoint.syncStatus == SmsSyncStatus.behind) ...[
-                const SizedBox(height: SharedDesignTokens.spacingXs),
-                const DaywellStatusBanner(
-                  tone: DaywellStatusTone.info,
-                  message:
-                      'Additional SMS messages remain to be synced. Daywell will catch up safely without skipping older messages.',
-                ),
-              ],
-              if (checkpoint.olderHistoryLimited) ...[
-                const SizedBox(height: SharedDesignTokens.spacingXs),
-                Text(
-                  'Some SMS messages from before the earliest message on this device may no longer be available.',
-                  style: textTheme.bodySmall
-                      ?.copyWith(color: semantic.textSecondary),
-                ),
-              ],
-            ] else ...[
-              Text(
-                'Inbox reading is unavailable on this device.',
-                style: textTheme.bodySmall
-                    ?.copyWith(color: semantic.textSecondary),
-              ),
-            ],
-            const SizedBox(height: SharedDesignTokens.spacingCompact),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '2. Immediate Incoming SMS (RECEIVE_SMS)',
-                    style: textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                DaywellStatusBadge(
-                  label: receiveBadgeLabel,
-                  tone: receiveBadgeTone,
-                ),
-              ],
-            ),
-            const SizedBox(height: SharedDesignTokens.spacingXs),
-            Text(
-              'Required to detect newly arriving CBE, Telebirr, and BOA alerts promptly via Android SMS broadcast without continuous background polling.',
-              style:
-                  textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
-            ),
-            const SizedBox(height: SharedDesignTokens.spacingXs),
-            if (isReceiveNotRequested) ...[
-              DaywellButton(
-                label: 'Allow Immediate Incoming SMS',
-                variant: DaywellButtonVariant.outlined,
-                leadingIcon: Icons.notifications_none,
-                fullWidth: true,
-                isLoading: busy,
-                onPressed: busy
-                    ? null
-                    : () async {
-                        setState(() => _globalError = null);
-                        await widget.controller.requestReceiveSmsPermission();
-                      },
-              ),
-            ] else if (isReceiveDenied) ...[
-              const DaywellStatusBanner(
-                tone: DaywellStatusTone.warning,
-                message:
-                    'Immediate incoming SMS detection is not granted. Daily scan, foreground catch-up, and manual SMS paste remain available.',
-              ),
-              const SizedBox(height: SharedDesignTokens.spacingXs),
-              DaywellButton(
-                label: 'Open App Settings',
-                variant: DaywellButtonVariant.outlined,
-                leadingIcon: Icons.settings_outlined,
-                fullWidth: true,
-                onPressed: busy
-                    ? null
-                    : () async {
-                        await widget.controller.openSmsPermissionSettings();
-                      },
-              ),
-            ] else if (isReceiveGranted) ...[
-              const DaywellStatusBanner(
-                tone: DaywellStatusTone.info,
-                message:
-                    'Immediate incoming SMS detection is active. New CBE, Telebirr, and BOA alerts queue a one-time on-device draft check automatically.',
-              ),
-            ] else ...[
-              Text(
-                'Immediate incoming SMS broadcast detection is unavailable on this device.',
-                style: textTheme.bodySmall?.copyWith(
-                  color: semantic.textSecondary,
-                ),
-              ),
-            ],
-          ],
-          if (lastScan != null) ...[
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-            if (lastScan.errorMessage != null)
-              DaywellStatusBanner(
-                tone: DaywellStatusTone.error,
-                message: lastScan.errorMessage!,
-              )
-            else if (lastScan.executed)
-              DaywellStatusBanner(
-                tone: lastScan.importedCount > 0
-                    ? DaywellStatusTone.success
-                    : DaywellStatusTone.info,
-                message: lastScan.trigger == SmsScanTrigger.incomingBroadcast
-                    ? 'Incoming SMS check: ${lastScan.importedCount} drafts ready · ${lastScan.unrecognizedCount} notices · ${lastScan.duplicateCount} duplicates · ${lastScan.ignoredCount} ignored.'
-                    : 'Inbox scan read ${lastScan.scannedMessageCount} SMS · ${lastScan.importedCount} drafts ready · ${lastScan.unrecognizedCount} notices · ${lastScan.duplicateCount} duplicates · ${lastScan.ignoredCount} ignored.',
-              )
-            else if (lastScan.skippedBecauseLocked)
-              const DaywellStatusBanner(
-                tone: DaywellStatusTone.info,
-                message: 'Another SMS inbox scan is already running.',
-              ),
-          ],
-          const SizedBox(height: SharedDesignTokens.spacingXs),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: DaywellButton(
-              label: _showAliasEditor
-                  ? 'Hide Sender Aliases (${aliases.length})'
-                  : 'Optional Sender Aliases (${aliases.length})',
-              variant: DaywellButtonVariant.text,
-              size: DaywellButtonSize.compact,
-              onPressed: () =>
-                  setState(() => _showAliasEditor = !_showAliasEditor),
-            ),
-          ),
-          if (_showAliasEditor) ...[
-            Text(
-              'Map a custom SMS sender label or carrier ID to CBE, Telebirr, or BOA if your carrier alters the sender name.',
-              style:
-                  textTheme.bodySmall?.copyWith(color: semantic.textSecondary),
-            ),
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-            DaywellTextField(
-              controller: _aliasSenderCtrl,
-              label: 'Sender Name or Address',
-              hintText: 'e.g. CBE-ALERT or ETHIOTELE',
-            ),
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-            Row(
-              children: [
-                Expanded(
-                  child: DaywellDropdownField<SmsProvider>(
-                    label: 'Provider',
-                    value: _aliasProvider,
-                    items: const [
-                      DropdownMenuItem(
-                        value: SmsProvider.cbe,
-                        child: Text('CBE'),
-                      ),
-                      DropdownMenuItem(
-                        value: SmsProvider.telebirr,
-                        child: Text('Telebirr'),
-                      ),
-                      DropdownMenuItem(
-                        value: SmsProvider.boa,
-                        child: Text('BOA'),
-                      ),
-                    ],
-                    onChanged: (val) {
-                      if (val != null) setState(() => _aliasProvider = val);
-                    },
-                  ),
-                ),
-                const SizedBox(width: SharedDesignTokens.spacingSm),
-                DaywellButton(
-                  label: 'Save Alias',
-                  size: DaywellButtonSize.compact,
-                  onPressed: busy
-                      ? null
-                      : () async {
-                          final rawKey =
-                              FinanceSmsInboxScanner.normalizeSenderKey(
-                            _aliasSenderCtrl.text,
-                          );
-                          if (rawKey.isEmpty) {
-                            setState(() {
-                              _globalError =
-                                  'Enter a sender name or address to save an alias.';
-                            });
-                            return;
-                          }
-                          final next = Map<String, SmsProvider>.from(aliases)
-                            ..[rawKey] = _aliasProvider;
-                          _aliasSenderCtrl.clear();
-                          await widget.controller.saveSmsSenderAliases(next);
-                        },
-                ),
-              ],
-            ),
-            if (aliases.isNotEmpty) ...[
-              const SizedBox(height: SharedDesignTokens.spacingSm),
-              for (final entry in aliases.entries)
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '${entry.key} → ${entry.value.displayName}',
-                        style: textTheme.bodySmall,
-                      ),
-                    ),
-                    DaywellIconButton(
-                      icon: Icons.delete_outline,
-                      tooltip: 'Remove alias ${entry.key}',
-                      onPressed: busy
-                          ? null
-                          : () async {
-                              final next =
-                                  Map<String, SmsProvider>.from(aliases)
-                                    ..remove(entry.key);
-                              await widget.controller
-                                  .saveSmsSenderAliases(next);
-                            },
-                    ),
-                  ],
-                ),
-            ],
-          ],
-        ],
-      ),
-    );
-  }
 }
 
 class _InlineNewPartyDialog extends StatefulWidget {

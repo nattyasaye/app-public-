@@ -204,7 +204,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
           tone: DaywellStatusTone.info,
           title: '${state.pendingSmsDraftCount} SMS draft(s) ready to review',
           message: 'Pending drafts do not affect balances until approved.',
-          actionLabel: 'Review in Transactions',
+          actionLabel: 'Open SMS Inbox',
           onActionPressed: widget.onOpenSmsDrafts ??
               () => FinanceSmsDraftsSheet.openReviewScreen(
                     context,

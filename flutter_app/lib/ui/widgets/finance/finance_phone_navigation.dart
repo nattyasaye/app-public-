@@ -418,9 +418,13 @@ class FinancePhoneMoreScreen extends StatelessWidget {
               _buildMoreRow(
                 key: destinationKey(FinanceDestination.smsDrafts),
                 icon: DaywellIcons.sms,
-                title: 'SMS Import & Settings',
-                subtitle:
-                    'Scan inbox, paste alerts, and view notices or ignored messages',
+                title: 'SMS Inbox',
+                subtitle: financeState.pendingSmsDraftCount > 0
+                    ? '${financeState.pendingSmsDraftCount} awaiting review · Scan, paste & settings'
+                    : 'Scan inbox, paste alerts, notices & settings',
+                badgeCount: financeState.pendingSmsDraftCount > 0
+                    ? financeState.pendingSmsDraftCount
+                    : null,
                 onTap: () => onSelectDestination(
                   FinanceDestination.smsDrafts,
                 ),

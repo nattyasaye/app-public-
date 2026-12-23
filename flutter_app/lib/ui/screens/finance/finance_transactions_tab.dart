@@ -508,8 +508,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
         DaywellIconButton(
           icon: DaywellIcons.sms,
           tooltip: pendingSmsDraftCount > 0
-              ? 'Needs Review ($pendingSmsDraftCount)'
-              : 'Import & Manage SMS',
+              ? 'SMS Inbox ($pendingSmsDraftCount)'
+              : 'SMS Inbox',
           isSelected: pendingSmsDraftCount > 0,
           onPressed: () => _openSmsDrafts(context),
         ),
@@ -857,10 +857,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
     }
   }
 
-  Widget _buildQuickRecordSection(
-    BuildContext context, {
-    required int pendingSmsDraftCount,
-  }) {
+  Widget _buildQuickRecordSection(BuildContext context) {
     final metrics = context.daywellMetrics;
     final primaryActions = <_TxQuickActionSpec>[
       _TxQuickActionSpec(
@@ -941,15 +938,6 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
           controller: widget.controller,
           initialMode: FinanceComposerMode.borrow,
         ),
-      ),
-      _TxQuickActionSpec(
-        id: 'sms_drafts',
-        label: pendingSmsDraftCount > 0
-            ? 'Needs Review ($pendingSmsDraftCount)'
-            : 'SMS Import',
-        icon: DaywellIcons.sms,
-        isTinted: pendingSmsDraftCount > 0,
-        onTap: () => _openSmsDrafts(context),
       ),
     ];
 
@@ -1248,10 +1236,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
         children: [
           if (_showMoreFilters) _buildSecondaryFiltersSection(context),
           if (isAllMode) ...[
-            _buildQuickRecordSection(
-              context,
-              pendingSmsDraftCount: pendingSmsDraftCount,
-            ),
+            _buildQuickRecordSection(context),
             SizedBox(height: metrics.spacingCompact),
           ],
           if (hasPendingSmsReview) ...[
@@ -1265,7 +1250,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
               tone: DaywellStatusTone.info,
               title: '$pendingSmsDraftCount SMS draft(s) awaiting review',
               message: 'Approve drafts before they post to your ledger.',
-              actionLabel: 'Manage SMS',
+              actionLabel: 'Open SMS Inbox',
               onActionPressed: () => _openSmsDrafts(context),
             ),
             SizedBox(height: metrics.spacingCompact),
@@ -1294,10 +1279,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
       children: [
         if (_showMoreFilters) _buildSecondaryFiltersSection(context),
         if (isAllMode) ...[
-          _buildQuickRecordSection(
-            context,
-            pendingSmsDraftCount: pendingSmsDraftCount,
-          ),
+          _buildQuickRecordSection(context),
           SizedBox(height: metrics.spacingCompact),
         ],
         if (hasPendingSmsReview) ...[
@@ -1311,7 +1293,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
             tone: DaywellStatusTone.info,
             title: '$pendingSmsDraftCount SMS draft(s) awaiting review',
             message: 'Approve drafts before they post to your ledger.',
-            actionLabel: 'Manage SMS',
+            actionLabel: 'Open SMS Inbox',
             onActionPressed: () => _openSmsDrafts(context),
           ),
           SizedBox(height: metrics.spacingCompact),
@@ -1484,7 +1466,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
             ),
             margin: EdgeInsets.only(bottom: metrics.spacingSm),
             children: [
-              for (final vm in pendingSmsDraftVms)
+              for (final vm in pendingSmsDraftVms.take(3))
                 Builder(
                   builder: (BuildContext context) {
                     final state = widget.controller.state;
@@ -1613,7 +1595,9 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
           Align(
             alignment: AlignmentDirectional.centerEnd,
             child: DaywellButton.finance(
-              label: 'Import & Manage SMS',
+              label: pendingSmsDraftVms.length > 3
+                  ? 'See All (${pendingSmsDraftVms.length})'
+                  : 'See All',
               variant: DaywellFinanceButtonVariant.plain,
               size: DaywellFinanceButtonSize.small,
               trailingIcon: DaywellIcons.chevronRight,
