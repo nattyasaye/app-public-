@@ -1446,9 +1446,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         nowUtc: DateTime.now().toUtc(),
       );
       if (issueCheck.severity == SmsDraftReviewSeverity.duplicateOrPair) {
-        final pairMessage = issueCheck.possiblePair != null
-            ? 'This alert may match ${issueCheck.possiblePair!.provider.displayName} alert (${issueCheck.possiblePair!.transactionReference ?? issueCheck.possiblePair!.id}). Approving separately can create a duplicate transaction.'
-            : 'This alert looks like a possible duplicate or matching transfer. Approve anyway?';
+        final pairMessage = issueCheck.possiblePairOrDuplicateTitle ??
+            'This alert looks like a possible duplicate or matching transfer. Approve anyway?';
         final confirmed = await showFinanceDialog<bool>(
           context: context,
           builder: (dialogCtx) => AlertDialog(
@@ -1649,10 +1648,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         ? (await widget.controller.restoreSmsDraft(draftIds.first) != null
             ? [draftIds.first]
             : null)
-        : (await widget.controller
-            .restoreSmsDrafts(draftIds)
+        : (await widget.controller.restoreSmsDrafts(draftIds))
             ?.map((d) => d.id)
-            .toList(growable: false));
+            .toList(growable: false);
     if (!mounted) return;
     setState(() {
       _isBusy = false;
@@ -1680,11 +1678,15 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
   }) async {
     final List<DaywellMenuAction<String>> actions;
     final String title = draft.provider.displayName;
+    final String? approvedPortionEntryId = approvedResolution?.portions
+        .where((p) => p.available && p.resolvedEntryId != null)
+        .firstOrNull
+        ?.resolvedEntryId;
     final String? resolvedEntryId = isLinkedCounterpart
         ? ((linkedEntryId != null && linkedEntryId.isNotEmpty)
             ? linkedEntryId
             : null)
-        : (approvedResolution?.resolvedEntryId ?? draft.approvedEntryId);
+        : (approvedPortionEntryId ?? draft.approvedEntryId);
 
     if (isLinkedCounterpart) {
       actions = [
@@ -1902,8 +1904,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         : (draft.transactionDateIso != null
             ? CalendarDate.tryParse(draft.transactionDateIso!)
             : null);
-    final resolved = parsed ??
-        EthiopiaClock.toAddisLocalComponents(draft.receivedAtUtc).date;
+    final resolved =
+        parsed ?? LocalDateTime.fromUtcInstant(draft.receivedAtUtc).date;
     return SmsInboxRow.formatShortDateLabel(resolved);
   }
 
@@ -2083,7 +2085,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       context: context,
       useFinanceTheme: true,
       actions: [
-        DaywellMenuAction(
+        const DaywellMenuAction(
           value: _SmsInboxMenuAction.search,
           label: 'Search SMS',
           icon: DaywellIcons.search,
@@ -2101,7 +2103,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             icon: DaywellIcons.sync,
             enabled: !state.isSmsScanning,
           ),
-        DaywellMenuAction(
+        const DaywellMenuAction(
           value: _SmsInboxMenuAction.settings,
           label: 'SMS Settings',
           icon: DaywellIcons.settings,
@@ -2179,7 +2181,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                       Expanded(
                         child: Text(
                           'Matched Transfer',
-                          style: DaywellTypography.headline(ctx),
+                          style: DaywellTypography.headline(),
                         ),
                       ),
                       DaywellIconButton(
@@ -2631,15 +2633,14 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                             child: Text(
                               'Filtered by ${_providerFilter!.displayName}',
                               style: DaywellTypography.footnote(
-                                context,
                                 color: semantic.labelSecondary,
                               ),
                             ),
                           ),
                           DaywellButton.finance(
                             label: 'Clear',
-                            variant: DaywellButtonVariant.text,
-                            size: DaywellButtonSize.compact,
+                            variant: DaywellFinanceButtonVariant.plain,
+                            size: DaywellFinanceButtonSize.small,
                             onPressed: () =>
                                 setState(() => _providerFilter = null),
                           ),
@@ -2791,7 +2792,6 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                               child: Text(
                                 'Amounts affect balances only after approval.',
                                 style: DaywellTypography.footnote(
-                                  context,
                                   color: semantic.labelTertiary,
                                 ),
                               ),
@@ -2812,7 +2812,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                       actionLabel: 'Clear filters',
                                       onActionPressed: _clearInboxFilters,
                                     )
-                                  : DaywellEmptyState.finance(
+                                  : const DaywellEmptyState.finance(
                                       icon: DaywellIcons.info,
                                       message: 'No bank notices',
                                       subtitle:
@@ -2851,7 +2851,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                       actionLabel: 'Clear filters',
                                       onActionPressed: _clearInboxFilters,
                                     )
-                                  : DaywellEmptyState.finance(
+                                  : const DaywellEmptyState.finance(
                                       icon: DaywellIcons.history,
                                       message: 'No SMS history yet',
                                       subtitle:
@@ -3072,7 +3072,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         onOpenPeopleBalances: widget.onOpenPeopleBalances,
       );
     }
-    final String navTitle = 'SMS Inbox';
+    const String navTitle = 'SMS Inbox';
     const bool canPopRoute = true;
 
     return FinanceThemeScope(

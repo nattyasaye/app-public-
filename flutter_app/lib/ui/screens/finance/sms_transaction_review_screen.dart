@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import '../../../application/finance/finance_controller.dart';
 import '../../../application/finance/finance_state.dart';
 import '../../../core/date/shared_date.dart';
-import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/finance_contracts.dart';
 import '../../../domain/finance/finance_reconciliation.dart';
@@ -17,7 +16,6 @@ import '../../widgets/finance/sms_review_edit_sheets.dart';
 import '../../widgets/finance/sms_vertical_split_editor.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'finance_formatters.dart';
-import 'people_balances_sheets.dart';
 
 /// Canonical Stage 2C unified SMS transaction review screen.
 ///

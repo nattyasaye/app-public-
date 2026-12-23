@@ -99,7 +99,7 @@ List<String> _splitBatchSmsMessages(String raw) {
 
 String _formatUtcAddisLabel(DateTime? utc) {
   if (utc == null) return 'Never';
-  final addis = EthiopiaClock.toAddisLocalComponents(utc);
+  final addis = LocalDateTime.fromUtcInstant(utc);
   final hh = addis.hour.toString().padLeft(2, '0');
   final mm = addis.minute.toString().padLeft(2, '0');
   return '${addis.date.toIsoString()} · $hh:$mm EAT';
@@ -316,7 +316,7 @@ class _SmsImportAndScanSheetBodyState
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      DaywellDropdownField.finance(
+                      DaywellDropdownField<SmsProvider?>.finance(
                         label: 'Provider Hint',
                         value: _providerHint,
                         items: const [

@@ -54,7 +54,7 @@ class SmsInboxRow extends StatelessWidget {
     CalendarDate? today,
   }) {
     if (date == null) return '';
-    final now = today ?? EthiopiaClock.todayCivilDate();
+    final now = today ?? CalendarDate.today();
     if (date.year == now.year &&
         date.month == now.month &&
         date.day == now.day) {

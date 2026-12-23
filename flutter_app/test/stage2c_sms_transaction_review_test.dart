@@ -5,7 +5,6 @@ import 'package:personal_management_app/application/finance/finance_controller.d
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
-import 'package:personal_management_app/domain/finance/finance_contracts.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/sms_transaction_review_screen.dart';
 
@@ -741,7 +740,7 @@ void main() {
 
         final createdDebt = fixture.controller.state.debts.single;
         expect(createdDebt.partyId, fixture.sara.id);
-        expect(createdDebt.originalAmountCents, 20000);
+        expect(createdDebt.principalCents, 20000);
       },
     );
   });

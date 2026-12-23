@@ -7,7 +7,6 @@ import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
-import 'package:personal_management_app/domain/finance/finance_contracts.dart';
 import 'package:personal_management_app/domain/finance/unified_transaction_presenter.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_composer_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_overview_tab.dart';
@@ -439,7 +438,7 @@ void main() {
         expect(customActions, contains(actionId));
 
         // Invoke the semantic action directly as an assistive-tech alternative.
-        tester.binding.pipelineOwner.semanticsOwner!.performAction(
+        rowSemantics.owner!.performAction(
           rowSemantics.id,
           SemanticsAction.customAction,
           actionId,
@@ -622,7 +621,7 @@ void main() {
         node.getSemanticsData().customSemanticsActionIds,
         contains(actionId),
       );
-      tester.binding.pipelineOwner.semanticsOwner!.performAction(
+      node.owner!.performAction(
         node.id,
         SemanticsAction.customAction,
         actionId,

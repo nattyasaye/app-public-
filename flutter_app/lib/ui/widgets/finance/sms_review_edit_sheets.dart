@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 
 import '../../../application/finance/finance_controller.dart';
 import '../../../core/date/shared_date.dart';
-import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/finance_contracts.dart';
 import '../../screens/finance/finance_formatters.dart';
@@ -1465,9 +1464,9 @@ Future<void> showSmsOriginalMessageSheet({
 }
 
 String _formatTimestamp(DateTime utc) {
-  final addis = EthiopiaClock.toAddisLocalComponents(utc);
-  final h = addis.time.hour.toString().padLeft(2, '0');
-  final m = addis.time.minute.toString().padLeft(2, '0');
+  final addis = LocalDateTime.fromUtcInstant(utc);
+  final h = addis.hour.toString().padLeft(2, '0');
+  final m = addis.minute.toString().padLeft(2, '0');
   return '${addis.date.toIsoString()} · $h:$m';
 }
 
