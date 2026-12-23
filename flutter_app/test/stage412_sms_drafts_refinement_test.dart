@@ -237,7 +237,7 @@ void main() {
 
         final feeNote = find.textContaining('Includes 10.00 ETB fee (yours)');
         await tester.scrollUntilVisible(
-          feeNote,
+          feeNote.first,
           200,
           scrollable: splitScrollable,
         );

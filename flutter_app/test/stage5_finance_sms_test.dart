@@ -1348,11 +1348,12 @@ void main() {
         expect(find.text('Linked'), findsOneWidget);
         final linkedRow =
             find.byKey(ValueKey<String>('sms_inbox_row_$pairInDraftId'));
+        expect(find.textContaining('Already recorded'), findsOneWidget);
         await tester.ensureVisible(linkedRow);
         await tester.pumpAndSettle();
         await tester.tap(linkedRow);
         await tester.pumpAndSettle();
-        expect(find.text('Already recorded'), findsOneWidget);
+        expect(find.text('Transaction information'), findsOneWidget);
       },
     );
   });

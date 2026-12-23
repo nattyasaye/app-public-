@@ -555,7 +555,10 @@ void main() {
         await tester.tap(find.text('Switch to Lend'));
         await tester.pumpAndSettle();
         expect(find.byType(SmsVerticalSplitEditor), findsNothing);
-        expect(find.text('Lend money'), findsOneWidget);
+        expect(
+          find.text('${draft.provider.displayName} · Lend'),
+          findsOneWidget,
+        );
         expect(find.text('Sara Tadesse'), findsOneWidget);
       },
     );
@@ -634,7 +637,10 @@ void main() {
         await tester.tap(find.text('Switch to Transfer'));
         await tester.pumpAndSettle();
         expect(find.byType(SmsVerticalSplitEditor), findsNothing);
-        expect(find.text('Transfer'), findsWidgets);
+        expect(
+          find.text('${draft.provider.displayName} · Transfer'),
+          findsOneWidget,
+        );
         expect(find.text('Telebirr 0001'), findsOneWidget);
       },
     );

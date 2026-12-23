@@ -52,6 +52,8 @@ Future<
     repository: DriftFinanceRepository(db),
   );
   addTearDown(() async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
     controller.dispose();
     await tester.runAsync(
       () => db.close().timeout(const Duration(seconds: 10)),
@@ -723,8 +725,19 @@ void main() {
             findsOneWidget);
 
         // Open Amount & Fee sheet under keyboard insets -> Cancel/Done stay visible.
+        final listScrollable = find
+            .descendant(
+              of: find.byKey(ValueKey<String>('sms_review_list_${draft.id}')),
+              matching: find.byType(Scrollable),
+            )
+            .first;
         final amountTrigger =
             find.byKey(const ValueKey<String>('sms_review_amount_trigger'));
+        await tester.scrollUntilVisible(
+          amountTrigger,
+          -200,
+          scrollable: listScrollable,
+        );
         await tester.ensureVisible(amountTrigger);
         await tester.pumpAndSettle();
         await tester.tap(amountTrigger);

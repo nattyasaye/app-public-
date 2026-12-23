@@ -106,6 +106,8 @@ Future<({AppDatabase db, FinanceController controller})> _createFixture(
     smsInboxService: smsInboxService,
   );
   addTearDown(() async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
     controller.dispose();
     await tester.runAsync(
       () => db.close().timeout(const Duration(seconds: 10)),
