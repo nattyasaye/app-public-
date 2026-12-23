@@ -473,9 +473,14 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        final moreAlerts = find.byKey(FinanceOverviewTab.moreAlertsButtonKey);
+        if (moreAlerts.evaluate().isNotEmpty) {
+          await tester.tap(moreAlerts);
+          await tester.pumpAndSettle();
+        }
         expect(find.text('Open SMS Inbox'), findsOneWidget);
         await tester.tap(find.text('Open SMS Inbox'));
-        await tester.pump();
+        await tester.pumpAndSettle();
         expect(overviewOpened, 1);
 
         // Transactions entry point: max 3 preview rows + See All (4), no duplicate quick action.

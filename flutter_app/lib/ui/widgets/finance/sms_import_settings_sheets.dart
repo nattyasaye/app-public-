@@ -343,7 +343,7 @@ class _SmsImportAndScanSheetBodyState
                       SizedBox(height: metrics.spacingSm),
                       DaywellTextField.finance(
                         controller: _pasteCtrl,
-                        label: 'Paste SMS Message(s)',
+                        label: 'Messages',
                         hintText:
                             'Paste CBE, Telebirr, or BOA SMS text. Separate multiple messages with a blank line or ---',
                         maxLines: 4,

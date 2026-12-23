@@ -238,21 +238,20 @@ void main() {
           draftId: draftId,
         );
 
-        await tester.scrollUntilVisible(
-          find.text('Edit'),
-          200,
-          scrollable: find.byType(Scrollable).first,
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_amount_trigger')),
         );
-        await tester.tap(find.text('Edit'));
         await tester.pumpAndSettle();
 
-        final checkboxBefore = tester.widget<CheckboxListTile>(
-          find.byType(CheckboxListTile),
+        final modeControlBefore = tester.widget<DaywellSegmentedControl<bool>>(
+          find.byType(DaywellSegmentedControl<bool>),
         );
-        expect(checkboxBefore.value, isTrue);
+        expect(modeControlBefore.selectedValue, isTrue);
 
         final principalField = find.descendant(
-          of: find.widgetWithText(DaywellTextField, 'Principal (ETB)'),
+          of: find.byKey(
+            const ValueKey<String>('sms_fee_sheet_principal_field'),
+          ),
           matching: find.byType(TextFormField),
         );
         await tester.ensureVisible(principalField);
@@ -260,10 +259,14 @@ void main() {
         await tester.pumpAndSettle();
 
         // Must NOT silently flip feeIncludedInSmsAmount to false.
-        final checkboxAfter = tester.widget<CheckboxListTile>(
-          find.byType(CheckboxListTile),
+        final modeControlAfter = tester.widget<DaywellSegmentedControl<bool>>(
+          find.byType(DaywellSegmentedControl<bool>),
         );
-        expect(checkboxAfter.value, isTrue);
+        expect(modeControlAfter.selectedValue, isTrue);
+        expect(
+          find.text('Principal + fee differs from the SMS total (71.00 ETB).'),
+          findsOneWidget,
+        );
 
         // Domain resolver marks differsFromSmsTotal when 65 + 1 != 71.
         final draft = fixture.controller.state.smsDrafts.single;
@@ -323,43 +326,68 @@ void main() {
           draftId: draft.id,
         );
 
-        await tester.scrollUntilVisible(
-          find.text('Edit'),
-          200,
-          scrollable: find.byType(Scrollable).first,
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_amount_trigger')),
         );
-        await tester.tap(find.text('Edit'));
         await tester.pumpAndSettle();
 
         final feeField = find.descendant(
-          of: find.widgetWithText(
-            DaywellTextField,
-            'Transaction fee (ETB · your expense)',
-          ),
+          of: find.byKey(const ValueKey<String>('sms_fee_sheet_fee_field')),
           matching: find.byType(TextFormField),
         );
         await tester.ensureVisible(feeField);
         await tester.enterText(feeField, '1.00');
         await tester.pumpAndSettle();
 
-        // Explicit choice buttons must appear before Save & Approve is enabled.
+        // Explicit choice must be required (neither option selected) and Done must fail closed.
         expect(find.text('Included in SMS total'), findsOneWidget);
         expect(find.text('Charged on top'), findsOneWidget);
+        expect(
+          tester
+              .widget<DaywellSegmentedControl<bool>>(
+                find.byType(DaywellSegmentedControl<bool>),
+              )
+              .selectedValue,
+          isNull,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_fee_sheet_done_btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Amount & Fee'), findsOneWidget);
 
         // Choosing "Included in SMS total" resolves to 70.00 principal + 1.00 fee = 71.00.
-        await tester.ensureVisible(find.text('Included in SMS total'));
-        await tester.tap(find.text('Included in SMS total'));
+        await tester.ensureVisible(
+          find.byKey(const ValueKey<String>('sms_fee_mode_included')),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_fee_mode_included')),
+        );
         await tester.pumpAndSettle();
 
+        expect(
+          tester
+              .widget<DaywellSegmentedControl<bool>>(
+                find.byType(DaywellSegmentedControl<bool>),
+              )
+              .selectedValue,
+          isTrue,
+        );
         final principalField = find.descendant(
-          of: find.widgetWithText(DaywellTextField, 'Principal (ETB)'),
+          of: find.byKey(
+            const ValueKey<String>('sms_fee_sheet_principal_field'),
+          ),
           matching: find.byType(TextFormField),
         );
         expect(
-          tester.widget<TextFormField>(principalField).initialValue,
+          tester.widget<TextFormField>(principalField).controller?.text,
           '70.00',
         );
-        expect(find.text('Included in SMS total'), findsNothing);
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_fee_sheet_done_btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Amount & Fee'), findsNothing);
       },
     );
 
@@ -716,36 +744,33 @@ void main() {
           draftId: cbeDraftId,
         );
 
-        await tester.scrollUntilVisible(
-          find.text('Edit'),
-          200,
-          scrollable: find.byType(Scrollable).first,
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_description_trigger')),
         );
-        await tester.tap(find.text('Edit'));
         await tester.pumpAndSettle();
 
         final descField = find.descendant(
-          of: find.widgetWithText(DaywellTextField, 'Description'),
+          of: find.byKey(const ValueKey<String>('sms_text_edit_field')),
           matching: find.byType(TextFormField),
         );
-        await tester.ensureVisible(descField);
         await tester.enterText(descField, 'Edited description kept on cancel');
         await tester.pumpAndSettle();
+        await tester.tap(find.text('Done'));
+        await tester.pumpAndSettle();
 
-        await tester.scrollUntilVisible(
-          find.text('Save & Approve'),
-          200,
-          scrollable: find.byType(Scrollable).first,
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_approve_btn')),
         );
-        await tester.tap(find.text('Save & Approve'));
         await tester.pumpAndSettle();
 
         // Confirmation dialog must appear before posting.
         expect(find.text('Possible duplicate or match'), findsOneWidget);
-        await tester.tap(find.text('Cancel').last);
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_dup_cancel_btn')),
+        );
         await tester.pumpAndSettle();
 
-        // Nothing posted; editor stays open with edits preserved.
+        // Nothing posted; review screen stays open with edits preserved.
         expect(fixture.controller.state.journalEntries, isEmpty);
         expect(
           find.text('Edited description kept on cancel'),

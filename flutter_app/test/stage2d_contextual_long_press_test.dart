@@ -406,47 +406,49 @@ void main() {
       'exposes More actions custom semantics alternative without extra row buttons',
       (tester) async {
         final semanticsHandle = tester.ensureSemantics();
-        addTearDown(semanticsHandle.dispose);
+        try {
+          final f = await _createFixture(tester);
+          await tester.runAsync(() async {
+            await f.controller.recordDirectIncome(
+              accountId: _kCbeId,
+              categoryId: f.incomeCategory.id,
+              amountCents: 500000,
+              date: CalendarDate(year: 2026, month: 11, day: 22),
+              description: 'Freelance Milestone',
+            );
+          });
 
-        final f = await _createFixture(tester);
-        await tester.runAsync(() async {
-          await f.controller.recordDirectIncome(
-            accountId: _kCbeId,
-            categoryId: f.incomeCategory.id,
-            amountCents: 500000,
-            date: CalendarDate(year: 2026, month: 11, day: 22),
-            description: 'Freelance Milestone',
+          await tester.pumpWidget(
+            _wrap(FinanceTransactionsTab(controller: f.controller)),
           );
-        });
+          await tester.pumpAndSettle();
 
-        await tester.pumpWidget(
-          _wrap(FinanceTransactionsTab(controller: f.controller)),
-        );
-        await tester.pumpAndSettle();
+          final rowFinder = find.ancestor(
+            of: find.text('Freelance Milestone'),
+            matching: find.byType(DaywellListRow),
+          );
+          expect(rowFinder, findsOneWidget);
+          final rowSemantics = tester.getSemantics(rowFinder);
+          const action = CustomSemanticsAction(label: 'More actions');
+          final actionId = CustomSemanticsAction.getIdentifier(action);
+          final customActions =
+              rowSemantics.getSemanticsData().customSemanticsActionIds;
+          expect(customActions, isNotNull);
+          expect(customActions, contains(actionId));
 
-        final rowFinder = find.ancestor(
-          of: find.text('Freelance Milestone'),
-          matching: find.byType(DaywellListRow),
-        );
-        expect(rowFinder, findsOneWidget);
-        final rowSemantics = tester.getSemantics(rowFinder);
-        const action = CustomSemanticsAction(label: 'More actions');
-        final actionId = CustomSemanticsAction.getIdentifier(action);
-        final customActions =
-            rowSemantics.getSemanticsData().customSemanticsActionIds;
-        expect(customActions, isNotNull);
-        expect(customActions, contains(actionId));
+          // Invoke the semantic action directly as an assistive-tech alternative.
+          rowSemantics.owner!.performAction(
+            rowSemantics.id,
+            SemanticsAction.customAction,
+            actionId,
+          );
+          await tester.pumpAndSettle();
 
-        // Invoke the semantic action directly as an assistive-tech alternative.
-        rowSemantics.owner!.performAction(
-          rowSemantics.id,
-          SemanticsAction.customAction,
-          actionId,
-        );
-        await tester.pumpAndSettle();
-
-        expect(find.text('View details'), findsOneWidget);
-        expect(find.text('Duplicate as draft'), findsOneWidget);
+          expect(find.text('View details'), findsOneWidget);
+          expect(find.text('Duplicate as draft'), findsOneWidget);
+        } finally {
+          semanticsHandle.dispose();
+        }
       },
     );
 
@@ -594,110 +596,115 @@ void main() {
     testWidgets('SmsInboxRow exposes customSemanticsActions for assistive tech',
         (tester) async {
       final semanticsHandle = tester.ensureSemantics();
-      addTearDown(semanticsHandle.dispose);
-      var opened = false;
+      try {
+        var opened = false;
 
-      await tester.pumpWidget(
-        _wrap(
-          SmsInboxRow(
-            title: 'CBE Alert',
-            subtitle: 'Needs category',
-            amountText: '-ETB 120.00',
-            onTap: () {},
-            onLongPress: () => opened = true,
-            customSemanticsActions: {
-              const CustomSemanticsAction(label: 'More actions'): () =>
-                  opened = true,
-            },
+        await tester.pumpWidget(
+          _wrap(
+            SmsInboxRow(
+              title: 'CBE Alert',
+              subtitle: 'Needs category',
+              amountText: '-ETB 120.00',
+              onTap: () {},
+              onLongPress: () => opened = true,
+              customSemanticsActions: {
+                const CustomSemanticsAction(label: 'More actions'): () =>
+                    opened = true,
+              },
+            ),
           ),
-        ),
-      );
+        );
 
-      final node = tester.getSemantics(find.byType(SmsInboxRow));
-      final actionId = CustomSemanticsAction.getIdentifier(
-        const CustomSemanticsAction(label: 'More actions'),
-      );
-      expect(
-        node.getSemanticsData().customSemanticsActionIds,
-        contains(actionId),
-      );
-      node.owner!.performAction(
-        node.id,
-        SemanticsAction.customAction,
-        actionId,
-      );
-      expect(opened, isTrue);
+        final node = tester.getSemantics(find.byType(SmsInboxRow));
+        final actionId = CustomSemanticsAction.getIdentifier(
+          const CustomSemanticsAction(label: 'More actions'),
+        );
+        expect(
+          node.getSemanticsData().customSemanticsActionIds,
+          contains(actionId),
+        );
+        node.owner!.performAction(
+          node.id,
+          SemanticsAction.customAction,
+          actionId,
+        );
+        expect(opened, isTrue);
+      } finally {
+        semanticsHandle.dispose();
+      }
     });
 
     testWidgets(
       'matched transfer pair exposes More actions and ignores both alerts without posting',
       (tester) async {
         final semanticsHandle = tester.ensureSemantics();
-        addTearDown(semanticsHandle.dispose);
+        try {
+          final f = await _createFixture(tester);
+          late String outDraftId;
+          late String inDraftId;
+          await tester.runAsync(() async {
+            await f.controller.importSmsMessages(
+              rawMessages: const [_kTransferOutSms, _kTransferInSms],
+              receivedAtUtc: DateTime.utc(2026, 11, 22, 11, 5),
+            );
+            outDraftId = f.controller.state.smsDrafts
+                .firstWhere((d) => d.direction == SmsDirection.outgoing)
+                .id;
+            inDraftId = f.controller.state.smsDrafts
+                .firstWhere((d) => d.direction == SmsDirection.incoming)
+                .id;
+          });
+          final entriesBefore = f.controller.state.journalEntries.length;
 
-        final f = await _createFixture(tester);
-        late String outDraftId;
-        late String inDraftId;
-        await tester.runAsync(() async {
-          await f.controller.importSmsMessages(
-            rawMessages: const [_kTransferOutSms, _kTransferInSms],
-            receivedAtUtc: DateTime.utc(2026, 11, 22, 11, 5),
-          );
-          outDraftId = f.controller.state.smsDrafts
-              .firstWhere((d) => d.direction == SmsDirection.outgoing)
-              .id;
-          inDraftId = f.controller.state.smsDrafts
-              .firstWhere((d) => d.direction == SmsDirection.incoming)
-              .id;
-        });
-        final entriesBefore = f.controller.state.journalEntries.length;
-
-        await tester.pumpWidget(
-          _wrap(
-            FinanceSmsDraftsSheet(
-              controller: f.controller,
-              presentationMode: FinanceSmsDraftsPresentationMode.embedded,
+          await tester.pumpWidget(
+            _wrap(
+              FinanceSmsDraftsSheet(
+                controller: f.controller,
+                presentationMode: FinanceSmsDraftsPresentationMode.embedded,
+              ),
             ),
-          ),
-        );
-        await tester.pumpAndSettle();
+          );
+          await tester.pumpAndSettle();
 
-        final pairFinder =
-            find.byKey(ValueKey<String>('sms_inbox_pair_$outDraftId'));
-        expect(pairFinder, findsOneWidget);
+          final pairFinder =
+              find.byKey(ValueKey<String>('sms_inbox_pair_$outDraftId'));
+          expect(pairFinder, findsOneWidget);
 
-        final actionId = CustomSemanticsAction.getIdentifier(
-          const CustomSemanticsAction(label: 'More actions'),
-        );
-        final pairActions = tester
-            .getSemantics(pairFinder)
-            .getSemanticsData()
-            .customSemanticsActionIds;
-        expect(pairActions, contains(actionId));
+          final actionId = CustomSemanticsAction.getIdentifier(
+            const CustomSemanticsAction(label: 'More actions'),
+          );
+          final pairActions = tester
+              .getSemantics(pairFinder)
+              .getSemanticsData()
+              .customSemanticsActionIds;
+          expect(pairActions, contains(actionId));
 
-        await tester.longPress(pairFinder);
-        await tester.pumpAndSettle();
-        expect(find.text('Review transfer'), findsOneWidget);
-        expect(find.text('Ignore both alerts'), findsOneWidget);
-        expect(find.text('Duplicate as draft'), findsNothing);
-        expect(find.text('Void transaction'), findsNothing);
+          await tester.longPress(pairFinder);
+          await tester.pumpAndSettle();
+          expect(find.text('Review transfer'), findsOneWidget);
+          expect(find.text('Ignore both alerts'), findsOneWidget);
+          expect(find.text('Duplicate as draft'), findsNothing);
+          expect(find.text('Void transaction'), findsNothing);
 
-        await tester.tap(find.text('Ignore both alerts'));
-        await tester.pumpAndSettle();
+          await tester.tap(find.text('Ignore both alerts'));
+          await tester.pumpAndSettle();
 
-        expect(f.controller.state.journalEntries.length, entriesBefore);
-        expect(
-          f.controller.state.smsDrafts
-              .firstWhere((d) => d.id == outDraftId)
-              .status,
-          SmsDraftStatus.dismissed,
-        );
-        expect(
-          f.controller.state.smsDrafts
-              .firstWhere((d) => d.id == inDraftId)
-              .status,
-          SmsDraftStatus.dismissed,
-        );
+          expect(f.controller.state.journalEntries.length, entriesBefore);
+          expect(
+            f.controller.state.smsDrafts
+                .firstWhere((d) => d.id == outDraftId)
+                .status,
+            SmsDraftStatus.dismissed,
+          );
+          expect(
+            f.controller.state.smsDrafts
+                .firstWhere((d) => d.id == inDraftId)
+                .status,
+            SmsDraftStatus.dismissed,
+          );
+        } finally {
+          semanticsHandle.dispose();
+        }
       },
     );
 

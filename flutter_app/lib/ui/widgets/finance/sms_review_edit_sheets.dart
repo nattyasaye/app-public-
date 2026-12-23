@@ -941,6 +941,7 @@ class _SmsAmountAndFeeSheetBodyState extends State<_SmsAmountAndFeeSheetBody> {
   late bool _principalManuallyEdited;
   late bool _feeIncludedInSmsAmount;
   late bool _feeModeExplicitlyChosen;
+  late bool _requiresExplicitFeeModeChoice;
   late String _feeCategoryId;
   String? _submitError;
 
@@ -967,6 +968,15 @@ class _SmsAmountAndFeeSheetBodyState extends State<_SmsAmountAndFeeSheetBody> {
         ? false
         : widget.initialBuffer.feeIncludedInSmsAmount;
     _feeModeExplicitlyChosen = widget.initialBuffer.feeModeExplicitlyChosen;
+    final initialFeeCents = FinanceSmsParsers.parseSmsAmountToCents(
+          widget.initialBuffer.feeInput,
+        ) ??
+        0;
+    _requiresExplicitFeeModeChoice = !_isIncome &&
+        !_isCreditFeeOutside &&
+        widget.draft.totalFeesCents == 0 &&
+        !_principalManuallyEdited &&
+        (initialFeeCents <= 0 || !widget.initialBuffer.feeModeExplicitlyChosen);
     _feeCategoryId = widget.initialBuffer.feeCategoryId;
   }
 
@@ -1108,8 +1118,17 @@ class _SmsAmountAndFeeSheetBodyState extends State<_SmsAmountAndFeeSheetBody> {
                   autofocus: widget.focusFee,
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
-                  onChanged: (_) => setState(() {
+                  onChanged: (raw) => setState(() {
                     _submitError = null;
+                    final parsedFee = raw.trim().isEmpty
+                        ? 0
+                        : FinanceSmsParsers.parseSmsAmountToCents(raw.trim());
+                    if (_requiresExplicitFeeModeChoice &&
+                        !_principalManuallyEdited &&
+                        parsedFee != null &&
+                        parsedFee > 0) {
+                      _feeModeExplicitlyChosen = false;
+                    }
                     _syncDerivedPrincipalText();
                   }),
                 ),
@@ -1136,11 +1155,13 @@ class _SmsAmountAndFeeSheetBodyState extends State<_SmsAmountAndFeeSheetBody> {
                       label: 'Charged on top',
                     ),
                   ],
-                  selectedValue: _feeIncludedInSmsAmount,
+                  selectedValue:
+                      _feeModeExplicitlyChosen ? _feeIncludedInSmsAmount : null,
                   onChanged: (bool included) {
                     setState(() {
                       _feeIncludedInSmsAmount = included;
                       _feeModeExplicitlyChosen = true;
+                      _requiresExplicitFeeModeChoice = false;
                       _principalManuallyEdited = false;
                       _submitError = null;
                       _syncDerivedPrincipalText();
