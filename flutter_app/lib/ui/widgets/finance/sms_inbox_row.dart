@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 
 import '../../../core/date/shared_date.dart';
 import '../../../core/theme/daywell_theme.dart';
@@ -25,6 +26,8 @@ class SmsInboxRow extends StatelessWidget {
   final bool showChevron;
   final String? semanticLabel;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final Map<CustomSemanticsAction, VoidCallback>? customSemanticsActions;
 
   const SmsInboxRow({
     super.key,
@@ -40,6 +43,8 @@ class SmsInboxRow extends StatelessWidget {
     this.showChevron = true,
     this.semanticLabel,
     this.onTap,
+    this.onLongPress,
+    this.customSemanticsActions,
   });
 
   /// Formats a calm relative date label (`Today`, `Yesterday`, or `MMM d`)
@@ -151,14 +156,16 @@ class SmsInboxRow extends StatelessWidget {
     ].join(' · ');
 
     return Semantics(
-      button: onTap != null,
-      enabled: onTap != null,
+      button: onTap != null || onLongPress != null,
+      enabled: onTap != null || onLongPress != null,
       label: a11yLabel,
+      customSemanticsActions: customSemanticsActions,
       child: ExcludeSemantics(
         child: Material(
           color: Colors.transparent,
           child: InkWell(
             onTap: onTap,
+            onLongPress: onLongPress,
             focusColor: semantic.tint.withValues(alpha: 0.10),
             hoverColor: semantic.tint.withValues(alpha: 0.05),
             child: ConstrainedBox(

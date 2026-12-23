@@ -2,6 +2,7 @@ import 'dart:async' show unawaited;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 
 import '../../../application/finance/finance_controller.dart';
 import '../../../application/finance/finance_state.dart';
@@ -1466,6 +1467,22 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
           initialEntryId: vm.entryId,
         ),
       ),
+      onLongPress: () => unawaited(
+        FinanceTransactionDetailSheet.showContextActions(
+          context,
+          controller: widget.controller,
+          vm: vm,
+        ),
+      ),
+      customSemanticsActions: {
+        const CustomSemanticsAction(label: 'More actions'): () => unawaited(
+              FinanceTransactionDetailSheet.showContextActions(
+                context,
+                controller: widget.controller,
+                vm: vm,
+              ),
+            ),
+      },
     );
   }
 

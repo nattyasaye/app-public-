@@ -1,6 +1,7 @@
 import 'dart:async' show unawaited;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 
 import '../../../application/finance/finance_controller.dart';
 import '../../../core/date/shared_date.dart';
@@ -921,6 +922,30 @@ class _FinanceAccountTransactionHistoryState
         dateText,
       ].join(', '),
       onTap: () => unawaited(_openEntryDetail(vm.entryId)),
+      onLongPress: () => unawaited(
+        FinanceTransactionDetailSheet.showContextActions(
+          context,
+          controller: widget.controller,
+          vm: vm,
+          onViewDetails: () => unawaited(_openEntryDetail(vm.entryId)),
+          onOpenSmsDrafts: widget.onOpenSmsDrafts,
+          onInspectSmsDraft: widget.onInspectSmsDraft,
+          onOpenPeopleBalances: widget.onOpenPeopleBalances,
+        ),
+      ),
+      customSemanticsActions: {
+        const CustomSemanticsAction(label: 'More actions'): () => unawaited(
+              FinanceTransactionDetailSheet.showContextActions(
+                context,
+                controller: widget.controller,
+                vm: vm,
+                onViewDetails: () => unawaited(_openEntryDetail(vm.entryId)),
+                onOpenSmsDrafts: widget.onOpenSmsDrafts,
+                onInspectSmsDraft: widget.onInspectSmsDraft,
+                onOpenPeopleBalances: widget.onOpenPeopleBalances,
+              ),
+            ),
+      },
     );
   }
 

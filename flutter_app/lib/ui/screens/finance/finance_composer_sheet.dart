@@ -25,6 +25,12 @@ class FinanceComposerSheet extends StatefulWidget {
   final JournalEntryModel? editingEntry;
   final String? initialDescription;
   final String? initialAmountText;
+  final String? initialFeeText;
+  final String? initialPayee;
+  final String? initialAccountId;
+  final String? initialDestinationAccountId;
+  final String? initialCategoryId;
+  final String? initialFeeCategoryId;
   final ScrollController? scrollController;
   final bool hostedInDaywellSheet;
 
@@ -35,6 +41,12 @@ class FinanceComposerSheet extends StatefulWidget {
     this.editingEntry,
     this.initialDescription,
     this.initialAmountText,
+    this.initialFeeText,
+    this.initialPayee,
+    this.initialAccountId,
+    this.initialDestinationAccountId,
+    this.initialCategoryId,
+    this.initialFeeCategoryId,
     this.scrollController,
     this.hostedInDaywellSheet = false,
   });
@@ -46,6 +58,12 @@ class FinanceComposerSheet extends StatefulWidget {
     JournalEntryModel? editingEntry,
     String? initialDescription,
     String? initialAmountText,
+    String? initialFeeText,
+    String? initialPayee,
+    String? initialAccountId,
+    String? initialDestinationAccountId,
+    String? initialCategoryId,
+    String? initialFeeCategoryId,
   }) {
     final isEditing = editingEntry != null;
     final sheetKey = GlobalKey<FinanceComposerSheetState>();
@@ -77,6 +95,12 @@ class FinanceComposerSheet extends StatefulWidget {
           editingEntry: editingEntry,
           initialDescription: initialDescription,
           initialAmountText: initialAmountText,
+          initialFeeText: initialFeeText,
+          initialPayee: initialPayee,
+          initialAccountId: initialAccountId,
+          initialDestinationAccountId: initialDestinationAccountId,
+          initialCategoryId: initialCategoryId,
+          initialFeeCategoryId: initialFeeCategoryId,
           scrollController: scrollCtrl,
           hostedInDaywellSheet: true,
         );
@@ -263,7 +287,14 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     if (widget.editingEntry?.id != oldWidget.editingEntry?.id ||
         widget.initialMode != oldWidget.initialMode ||
         widget.initialDescription != oldWidget.initialDescription ||
-        widget.initialAmountText != oldWidget.initialAmountText) {
+        widget.initialAmountText != oldWidget.initialAmountText ||
+        widget.initialFeeText != oldWidget.initialFeeText ||
+        widget.initialPayee != oldWidget.initialPayee ||
+        widget.initialAccountId != oldWidget.initialAccountId ||
+        widget.initialDestinationAccountId !=
+            oldWidget.initialDestinationAccountId ||
+        widget.initialCategoryId != oldWidget.initialCategoryId ||
+        widget.initialFeeCategoryId != oldWidget.initialFeeCategoryId) {
       _applyWidgetConfiguration();
     }
   }
@@ -288,10 +319,12 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
       _lastHasUnsavedChanges = false;
 
       _amountCtrl.text = widget.initialAmountText ?? '';
-      _feeCtrl.text = '0';
+      _feeCtrl.text = (widget.initialFeeText?.trim().isNotEmpty ?? false)
+          ? widget.initialFeeText!.trim()
+          : '0';
       _theirShareCtrl.text = '';
       _descriptionCtrl.text = widget.initialDescription ?? '';
-      _payeeCtrl.text = '';
+      _payeeCtrl.text = widget.initialPayee ?? '';
       _correctionReasonCtrl.text = '';
       _newPartyCtrl.text = '';
 
@@ -306,8 +339,33 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
       if (_isEditing) {
         _prefillFromEditingEntry(widget.editingEntry!);
       } else {
+        if (widget.initialAccountId != null) {
+          _accountId = widget.initialAccountId;
+        }
+        if (widget.initialDestinationAccountId != null) {
+          _destinationAccountId = widget.initialDestinationAccountId;
+        }
+        if (widget.initialCategoryId != null && _modeUsesCategory) {
+          final catType =
+              _mode == FinanceComposerMode.income ? 'income' : 'expense';
+          _categoryId = FinanceUiFormatters.resolveCategorySelectionValue(
+            widget.initialCategoryId,
+            state.categories,
+            type: catType,
+            preserveUnmatchedHistorical: false,
+          );
+        }
+        if (widget.initialFeeCategoryId != null) {
+          _feeCategoryId = FinanceUiFormatters.resolveCategorySelectionValue(
+                widget.initialFeeCategoryId,
+                state.categories,
+                type: 'expense',
+                preserveUnmatchedHistorical: false,
+              ) ??
+              SystemControlAccounts.feeCategoryId;
+        }
         _syncAccountsForMode();
-        _syncDefaultCategory();
+        _syncDefaultCategory(onlyIfMissing: _categoryId != null);
       }
 
       _initialMode = _mode;

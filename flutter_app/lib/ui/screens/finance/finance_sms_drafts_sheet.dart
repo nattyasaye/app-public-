@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 
 import '../../../application/finance/finance_controller.dart';
 import '../../../application/finance/finance_state.dart';
@@ -1669,6 +1671,176 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     });
   }
 
+  Future<void> _showSmsDraftContextActions(
+    BuildContext context, {
+    required FinanceSmsDraftModel draft,
+    required List<FinanceSmsDraftModel> allDrafts,
+    UnifiedApprovedSmsResolution? approvedResolution,
+    bool isLinkedCounterpart = false,
+    String? linkedEntryId,
+  }) async {
+    final List<DaywellMenuAction<String>> actions;
+    final String title = draft.provider.displayName;
+    final String? resolvedEntryId = isLinkedCounterpart
+        ? ((linkedEntryId != null && linkedEntryId.isNotEmpty)
+            ? linkedEntryId
+            : null)
+        : (approvedResolution?.resolvedEntryId ?? draft.approvedEntryId);
+
+    if (isLinkedCounterpart) {
+      actions = [
+        if (resolvedEntryId != null && resolvedEntryId.isNotEmpty)
+          const DaywellMenuAction<String>(
+            value: 'view_entry',
+            label: 'View transaction',
+            icon: DaywellIcons.receipt,
+          ),
+        const DaywellMenuAction<String>(
+          value: 'view_sms',
+          label: 'View original SMS',
+          icon: DaywellIcons.sms,
+        ),
+      ];
+    } else {
+      switch (draft.status) {
+        case SmsDraftStatus.needsReview:
+          actions = const [
+            DaywellMenuAction<String>(
+              value: 'review',
+              label: 'Review draft',
+              icon: DaywellIcons.edit,
+            ),
+            DaywellMenuAction<String>(
+              value: 'ignore',
+              label: 'Ignore alert',
+              icon: DaywellIcons.close,
+              isDestructive: true,
+            ),
+          ];
+        case SmsDraftStatus.unrecognized:
+          actions = const [
+            DaywellMenuAction<String>(
+              value: 'review',
+              label: 'View notice',
+              icon: DaywellIcons.info,
+            ),
+            DaywellMenuAction<String>(
+              value: 'ignore',
+              label: 'Ignore notice',
+              icon: DaywellIcons.close,
+              isDestructive: true,
+            ),
+          ];
+        case SmsDraftStatus.dismissed:
+          actions = const [
+            DaywellMenuAction<String>(
+              value: 'review',
+              label: 'View message',
+              icon: DaywellIcons.sms,
+            ),
+            DaywellMenuAction<String>(
+              value: 'restore',
+              label: 'Restore to Inbox',
+              icon: DaywellIcons.restore,
+            ),
+          ];
+        case SmsDraftStatus.approved:
+          actions = [
+            if (resolvedEntryId != null && resolvedEntryId.isNotEmpty)
+              const DaywellMenuAction<String>(
+                value: 'view_entry',
+                label: 'View transaction',
+                icon: DaywellIcons.receipt,
+              ),
+            const DaywellMenuAction<String>(
+              value: 'view_sms',
+              label: 'View original SMS',
+              icon: DaywellIcons.sms,
+            ),
+          ];
+      }
+    }
+
+    if (actions.isEmpty) return;
+    unawaited(HapticFeedback.mediumImpact());
+    final selected = await showDaywellActionSheet<String>(
+      context: context,
+      useFinanceTheme: true,
+      title: title,
+      actions: actions,
+    );
+    if (selected == null || !mounted || !context.mounted) return;
+
+    switch (selected) {
+      case 'review':
+      case 'view_sms':
+        _openInboxDraft(context, draft);
+      case 'ignore':
+        if (draft.status == SmsDraftStatus.needsReview ||
+            draft.status == SmsDraftStatus.unrecognized) {
+          await _ignoreDraft(draft);
+        }
+      case 'restore':
+        if (draft.status == SmsDraftStatus.dismissed) {
+          await _restoreDraft(draft.id);
+        }
+      case 'view_entry':
+        if (resolvedEntryId != null && resolvedEntryId.isNotEmpty) {
+          await _inspectApprovedEntry(
+            context,
+            resolvedEntryId,
+            onInspectSmsDraft: (targetDraftId) {
+              if (!mounted) return;
+              final target = allDrafts
+                  .where((d) => d.id == targetDraftId)
+                  .firstOrNull;
+              if (target != null) {
+                _openInboxDraft(context, target);
+              }
+            },
+          );
+        }
+    }
+  }
+
+  Future<void> _showSmsPairContextActions(
+    BuildContext context, {
+    required MatchedPendingTransferPair pair,
+    required String pairTitle,
+  }) async {
+    unawaited(HapticFeedback.mediumImpact());
+    final selected = await showDaywellActionSheet<String>(
+      context: context,
+      useFinanceTheme: true,
+      title: pairTitle,
+      message: 'Matched transfer alerts',
+      actions: const [
+        DaywellMenuAction<String>(
+          value: 'review',
+          label: 'Review transfer',
+          icon: DaywellIcons.transfer,
+        ),
+        DaywellMenuAction<String>(
+          value: 'ignore_pair',
+          label: 'Ignore both alerts',
+          icon: DaywellIcons.close,
+          isDestructive: true,
+        ),
+      ],
+    );
+    if (selected == null || !mounted || !context.mounted) return;
+    switch (selected) {
+      case 'review':
+        _openInboxDraft(
+          context,
+          pair.primaryDraft,
+          counterpartDraftId: pair.counterpartDraft.id,
+        );
+      case 'ignore_pair':
+        await _ignoreDraftPair(pair.primaryDraft, pair.counterpartDraft);
+    }
+  }
+
   bool _hasActiveInboxFilters() =>
       _searchQuery.trim().isNotEmpty || _providerFilter != null;
 
@@ -2301,6 +2473,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
           String? subtitleOverride,
           String? amountOverride,
           VoidCallback? onTapOverride,
+          VoidCallback? onLongPressOverride,
           UnifiedApprovedSmsResolution? approvedResolution,
         }) {
           final vm = draftVmById[draft.id];
@@ -2324,6 +2497,15 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   : _readySubtitleForDraft(draft, vm));
           final amountText =
               amountOverride ?? _formatSignedInboxAmount(vm, draft);
+          final VoidCallback openActions = onLongPressOverride ??
+              () => unawaited(
+                    _showSmsDraftContextActions(
+                      context,
+                      draft: draft,
+                      allDrafts: state.smsDrafts,
+                      approvedResolution: approvedResolution,
+                    ),
+                  );
           return SmsInboxRow(
             key: ValueKey<String>('sms_inbox_row_${draft.id}'),
             title: _inboxRowTitle(draft, vm),
@@ -2338,6 +2520,10 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             attentionDotColor: semantic.warning,
             isMuted: isMuted,
             onTap: onTapOverride ?? () => _openInboxDraft(context, draft),
+            onLongPress: openActions,
+            customSemanticsActions: {
+              const CustomSemanticsAction(label: 'More actions'): openActions,
+            },
           );
         }
 
@@ -2561,6 +2747,28 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                         counterpartDraftId:
                                             pair.counterpartDraft.id,
                                       ),
+                                      onLongPress: () => unawaited(
+                                        _showSmsPairContextActions(
+                                          context,
+                                          pair: pair,
+                                          pairTitle:
+                                              _pairTitle(pair, state.accounts),
+                                        ),
+                                      ),
+                                      customSemanticsActions: {
+                                        const CustomSemanticsAction(
+                                          label: 'More actions',
+                                        ): () => unawaited(
+                                              _showSmsPairContextActions(
+                                                context,
+                                                pair: pair,
+                                                pairTitle: _pairTitle(
+                                                  pair,
+                                                  state.accounts,
+                                                ),
+                                              ),
+                                            ),
+                                      },
                                     ),
                                 ],
                               ),
@@ -2713,6 +2921,16 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                               _openInboxDraft(rowCtx, draft);
                                             }
                                           },
+                                          onLongPressOverride: () => unawaited(
+                                            _showSmsDraftContextActions(
+                                              rowCtx,
+                                              draft: draft,
+                                              allDrafts: state.smsDrafts,
+                                              isLinkedCounterpart: true,
+                                              linkedEntryId:
+                                                  linked.approvedEntryId,
+                                            ),
+                                          ),
                                         );
                                       },
                                     ),

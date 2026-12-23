@@ -658,6 +658,21 @@ void main() {
         });
         final draft = fixture.controller.state.smsDrafts.single;
 
+        // 393x852 with 1.0x text scale.
+        await tester.pumpWidget(
+          _wrap(
+            SmsTransactionReviewScreen(
+              controller: fixture.controller,
+              draftId: draft.id,
+            ),
+            size: const Size(393, 852),
+            textScale: 1.0,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(SmsVerticalSplitEditor), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
         // 360x800 + 1.3x text scale + keyboard inset inside allocation sheet.
         await tester.pumpWidget(
           _wrap(

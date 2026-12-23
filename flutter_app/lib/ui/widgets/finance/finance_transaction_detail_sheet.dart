@@ -1,4 +1,7 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../application/finance/finance_controller.dart';
 import '../../../core/date/shared_date.dart';
@@ -12,10 +15,239 @@ import '../shared_ui_widgets.dart';
 import 'finance_modal_theme.dart';
 import 'finance_shared_widgets.dart';
 
+/// Contextual long-press actions available on Finance ledger transaction rows.
+enum FinanceTransactionContextAction {
+  viewDetails,
+  edit,
+  duplicate,
+  voidEntry,
+}
+
 /// Reusable Stage 4.3 unified transaction detail sheet for all Finance entry
 /// points (Transactions, Dashboard, Accounts, SMS Approved, People & Balances).
 class FinanceTransactionDetailSheet {
   const FinanceTransactionDetailSheet._();
+
+  /// Returns whether a posted transaction can safely be duplicated into a new,
+  /// unapproved manual draft without breaking debt, repayment, commitment,
+  /// split, currency, or SMS provenance invariants.
+  static bool canDuplicate(
+    UnifiedTransactionViewModel vm,
+    JournalEntryModel? entry,
+  ) {
+    if (entry == null) return false;
+    if (vm.isVoided ||
+        vm.isSuperseded ||
+        vm.isLegacyReadOnly ||
+        vm.isMixedCurrency ||
+        !vm.isEtb) {
+      return false;
+    }
+    if (vm.isSettlement ||
+        vm.isRefundEntry ||
+        vm.isSplitPortion ||
+        vm.isManualSplit ||
+        vm.isSmsDerived ||
+        vm.splitGroup != null) {
+      return false;
+    }
+    if (vm.debtId != null ||
+        vm.linkedDebtIds.isNotEmpty ||
+        vm.commitmentId != null) {
+      return false;
+    }
+    return vm.transactionType == UnifiedTransactionType.expense ||
+        vm.transactionType == UnifiedTransactionType.income ||
+        vm.transactionType == UnifiedTransactionType.transfer;
+  }
+
+  /// Builds the exact status-gated contextual actions for a transaction row.
+  static List<DaywellMenuAction<FinanceTransactionContextAction>>
+      buildContextActions({
+    required UnifiedTransactionViewModel vm,
+    required JournalEntryModel? entry,
+  }) {
+    return [
+      const DaywellMenuAction<FinanceTransactionContextAction>(
+        value: FinanceTransactionContextAction.viewDetails,
+        label: 'View details',
+        icon: DaywellIcons.receipt,
+      ),
+      if (vm.canEdit && entry != null)
+        const DaywellMenuAction<FinanceTransactionContextAction>(
+          value: FinanceTransactionContextAction.edit,
+          label: 'Edit transaction',
+          icon: DaywellIcons.edit,
+        ),
+      if (canDuplicate(vm, entry))
+        const DaywellMenuAction<FinanceTransactionContextAction>(
+          value: FinanceTransactionContextAction.duplicate,
+          label: 'Duplicate as draft',
+          subtitle: 'Opens a new draft for today',
+          icon: DaywellIcons.copy,
+        ),
+      if (vm.canVoid && entry != null)
+        const DaywellMenuAction<FinanceTransactionContextAction>(
+          value: FinanceTransactionContextAction.voidEntry,
+          label: 'Void transaction',
+          icon: DaywellIcons.voided,
+          isDestructive: true,
+        ),
+    ];
+  }
+
+  /// Opens [FinanceComposerSheet] prefilled with safe everyday fields from [vm]
+  /// as a completely separate, unapproved draft (`editingEntry: null`) dated
+  /// today. Never silently posts or links back to [entry].
+  static Future<bool?> openDuplicateDraft(
+    BuildContext context, {
+    required FinanceController controller,
+    required UnifiedTransactionViewModel vm,
+    required JournalEntryModel entry,
+  }) {
+    final entryPostings = controller.state.postings
+        .where((p) => p.entryId == entry.id)
+        .toList(growable: false);
+    final resolvedDescription =
+        DoubleEntryEngine.resolveDescriptionPreservingLegacyNote(
+      description: entry.description,
+      legacyNote: DoubleEntryEngine.resolveUnambiguousHistoricalPostingNote(
+        entryPostings,
+      ),
+    );
+
+    if (vm.transactionType == UnifiedTransactionType.transfer) {
+      final cleanDesc = resolvedDescription
+          .replaceFirst(RegExp(r'\s*\(Fee:\s*[0-9.,]+\s*ETB\)\s*$'), '')
+          .trim();
+      return FinanceComposerSheet.show(
+        context,
+        controller: controller,
+        initialMode: FinanceComposerMode.transfer,
+        initialDescription: cleanDesc.isEmpty ? null : cleanDesc,
+        initialAmountText:
+            FinanceUiFormatters.formatCentsAsInput(vm.principalCents),
+        initialFeeText: vm.feeCents > 0
+            ? FinanceUiFormatters.formatCentsAsInput(vm.feeCents)
+            : '0',
+        initialAccountId: vm.sourceAccountId,
+        initialDestinationAccountId: vm.destinationAccountId,
+        initialFeeCategoryId: vm.feeCategoryId,
+      );
+    }
+
+    const payeeSep = ' — ';
+    String? payee;
+    var description = resolvedDescription.trim();
+    final sepIdx = description.indexOf(payeeSep);
+    if (sepIdx > 0) {
+      payee = description.substring(0, sepIdx).trim();
+      description = description.substring(sepIdx + payeeSep.length).trim();
+    }
+
+    final mode = vm.transactionType == UnifiedTransactionType.income
+        ? FinanceComposerMode.income
+        : FinanceComposerMode.expense;
+
+    return FinanceComposerSheet.show(
+      context,
+      controller: controller,
+      initialMode: mode,
+      initialDescription: description.isEmpty ? null : description,
+      initialPayee: (payee != null && payee.isNotEmpty) ? payee : null,
+      initialAmountText:
+          FinanceUiFormatters.formatCentsAsInput(vm.principalCents),
+      initialFeeText: mode == FinanceComposerMode.expense && vm.feeCents > 0
+          ? FinanceUiFormatters.formatCentsAsInput(vm.feeCents)
+          : '0',
+      initialAccountId: vm.primaryAccountId,
+      initialCategoryId: vm.categoryId,
+      initialFeeCategoryId:
+          mode == FinanceComposerMode.expense ? vm.feeCategoryId : null,
+    );
+  }
+
+  /// Presents a compact, native-feeling contextual action sheet for a Finance
+  /// ledger transaction row and executes the chosen safe action.
+  static Future<void> showContextActions(
+    BuildContext context, {
+    required FinanceController controller,
+    required UnifiedTransactionViewModel vm,
+    VoidCallback? onViewDetails,
+    VoidCallback? onOpenSmsDrafts,
+    void Function(String draftId)? onInspectSmsDraft,
+    void Function({String? partyId, String? debtId})? onOpenPeopleBalances,
+  }) async {
+    final entry = controller.state.journalEntries
+        .where((e) => e.id == vm.entryId)
+        .firstOrNull;
+    final actions = buildContextActions(vm: vm, entry: entry);
+    if (actions.isEmpty) return;
+
+    unawaited(HapticFeedback.mediumImpact());
+    final selected = await showDaywellActionSheet<FinanceTransactionContextAction>(
+      context: context,
+      useFinanceTheme: true,
+      title: vm.title,
+      message: '${vm.typeLabel} · ${formatVmSignedAmount(vm)}',
+      actions: actions,
+    );
+    if (selected == null || !context.mounted) return;
+
+    switch (selected) {
+      case FinanceTransactionContextAction.viewDetails:
+        if (onViewDetails != null) {
+          onViewDetails();
+        } else {
+          await show(
+            context,
+            controller: controller,
+            initialEntryId: vm.entryId,
+            onOpenSmsDrafts: onOpenSmsDrafts,
+            onInspectSmsDraft: onInspectSmsDraft,
+            onOpenPeopleBalances: onOpenPeopleBalances,
+          );
+        }
+      case FinanceTransactionContextAction.edit:
+        if (entry != null && vm.canEdit) {
+          await FinanceComposerSheet.show(
+            context,
+            controller: controller,
+            editingEntry: entry,
+          );
+        }
+      case FinanceTransactionContextAction.duplicate:
+        if (entry != null && canDuplicate(vm, entry)) {
+          await openDuplicateDraft(
+            context,
+            controller: controller,
+            vm: vm,
+            entry: entry,
+          );
+        }
+      case FinanceTransactionContextAction.voidEntry:
+        if (entry != null && vm.canVoid) {
+          await confirmVoidEntry(
+            context,
+            controller: controller,
+            entry: entry,
+          );
+        }
+    }
+  }
+
+  /// Opens the accounting-safe void confirmation sheet for [entry].
+  static Future<void> confirmVoidEntry(
+    BuildContext context, {
+    required FinanceController controller,
+    required JournalEntryModel entry,
+  }) {
+    return _promptVoidReason(
+      context,
+      controller: controller,
+      entry: entry,
+    );
+  }
 
   static String formatVmCents(UnifiedTransactionViewModel vm, int cents) {
     if (vm.isEtb) return FinanceUiFormatters.formatEtbCents(cents);

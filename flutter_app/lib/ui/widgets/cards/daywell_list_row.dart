@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 
 import '../../../core/theme/daywell_theme.dart';
 import '../constants/daywell_icon_size.dart';
@@ -41,6 +42,7 @@ class DaywellListRow extends StatelessWidget {
   final double? minHeight;
   final String? semanticLabel;
   final String? semanticHint;
+  final Map<CustomSemanticsAction, VoidCallback>? customSemanticsActions;
 
   const DaywellListRow({
     super.key,
@@ -73,6 +75,7 @@ class DaywellListRow extends StatelessWidget {
     this.minHeight,
     this.semanticLabel,
     this.semanticHint,
+    this.customSemanticsActions,
   }) : assert(
           title != null || titleWidget != null,
           'DaywellListRow requires either title or titleWidget.',
@@ -406,6 +409,8 @@ class DaywellListRow extends StatelessWidget {
       selected: selected,
       label: semanticLabel,
       hint: semanticHint,
+      customSemanticsActions:
+          enabled ? customSemanticsActions : null,
       child: interactiveBody,
     );
   }

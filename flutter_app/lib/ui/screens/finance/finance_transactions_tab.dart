@@ -1,6 +1,7 @@
 import 'dart:async' show unawaited;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 
 import '../../../application/daily_rhythm/daily_rhythm_controller.dart';
 import '../../../application/finance/finance_controller.dart';
@@ -1814,6 +1815,30 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
       showChevron: true,
       semanticLabel: '${vm.title}, ${vm.typeLabel}, $amountDisplay, $dateText',
       onTap: () => unawaited(_openEntryDetail(vm.entryId)),
+      onLongPress: () => unawaited(
+        FinanceTransactionDetailSheet.showContextActions(
+          context,
+          controller: widget.controller,
+          vm: vm,
+          onViewDetails: () => unawaited(_openEntryDetail(vm.entryId)),
+          onOpenSmsDrafts: widget.onOpenSmsDrafts,
+          onInspectSmsDraft: widget.onInspectSmsDraft,
+          onOpenPeopleBalances: widget.onOpenPeopleBalances,
+        ),
+      ),
+      customSemanticsActions: {
+        const CustomSemanticsAction(label: 'More actions'): () => unawaited(
+              FinanceTransactionDetailSheet.showContextActions(
+                context,
+                controller: widget.controller,
+                vm: vm,
+                onViewDetails: () => unawaited(_openEntryDetail(vm.entryId)),
+                onOpenSmsDrafts: widget.onOpenSmsDrafts,
+                onInspectSmsDraft: widget.onInspectSmsDraft,
+                onOpenPeopleBalances: widget.onOpenPeopleBalances,
+              ),
+            ),
+      },
     );
   }
 
