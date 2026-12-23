@@ -407,7 +407,11 @@ abstract class ISmsDraftRepositoryContract {
 
   Future<FinanceSmsDraftModel> dismissSmsDraft(String draftId);
 
+  Future<List<FinanceSmsDraftModel>> dismissSmsDrafts(List<String> draftIds);
+
   Future<FinanceSmsDraftModel> restoreSmsDraft(String draftId);
+
+  Future<List<FinanceSmsDraftModel>> restoreSmsDrafts(List<String> draftIds);
 
   Future<({FinanceSmsDraftModel draft, JournalEntryModel entry})>
       approveSmsDraft({

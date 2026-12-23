@@ -398,6 +398,15 @@ class SmsSplitAllocationModel {
   }
 }
 
+enum SmsFeeBasis {
+  includedInSmsTotal('included_in_sms_total'),
+  chargedOnTop('charged_on_top'),
+  ambiguous('ambiguous');
+
+  final String dbValue;
+  const SmsFeeBasis(this.dbValue);
+}
+
 class SmsSplitValidationResult {
   final bool isValid;
   final int originalCents;
@@ -408,6 +417,8 @@ class SmsSplitValidationResult {
   final int transferPrincipalCents;
   final int feeCents;
   final int totalPersonalExpenseCents;
+  final int feeAssignedCount;
+  final bool isFeeAssignmentValid;
   final List<String> errors;
 
   const SmsSplitValidationResult({
@@ -420,6 +431,8 @@ class SmsSplitValidationResult {
     this.transferPrincipalCents = 0,
     this.feeCents = 0,
     this.totalPersonalExpenseCents = 0,
+    this.feeAssignedCount = 0,
+    this.isFeeAssignmentValid = true,
     required this.errors,
   });
 }

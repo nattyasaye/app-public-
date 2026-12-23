@@ -886,6 +886,28 @@ class _FakeFinanceRepository implements IFinanceRepository {
   }
 
   @override
+  Future<List<FinanceSmsDraftModel>> dismissSmsDrafts(
+    List<String> draftIds,
+  ) async {
+    final results = <FinanceSmsDraftModel>[];
+    for (final id in draftIds) {
+      results.add(await dismissSmsDraft(id));
+    }
+    return results;
+  }
+
+  @override
+  Future<List<FinanceSmsDraftModel>> restoreSmsDrafts(
+    List<String> draftIds,
+  ) async {
+    final results = <FinanceSmsDraftModel>[];
+    for (final id in draftIds) {
+      results.add(await restoreSmsDraft(id));
+    }
+    return results;
+  }
+
+  @override
   Future<({FinanceSmsDraftModel draft, JournalEntryModel entry})>
       approveSmsDraft({
     required String draftId,

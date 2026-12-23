@@ -651,6 +651,7 @@ class _FinanceSmsSplitPortionSheetBody extends StatefulWidget {
 class _FinanceSmsSplitPortionSheetBodyState
     extends State<_FinanceSmsSplitPortionSheetBody> {
   late List<PartyModel> _parties;
+  String? _amountError;
 
   @override
   void initState() {
@@ -812,11 +813,24 @@ class _FinanceSmsSplitPortionSheetBodyState
                 key: ValueKey('sheet-split-amt-${widget.draftId}-${row.id}'),
                 initialValue: (row.amountCents / 100).toStringAsFixed(2),
                 label: amountFieldLabel,
+                errorText: _amountError,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
                 onChanged: (raw) {
-                  final parsed =
-                      FinanceSmsParsers.parseSmsAmountToCents(raw) ?? 0;
+                  final trimmed = raw.trim();
+                  final parsed = trimmed.isEmpty
+                      ? null
+                      : FinanceSmsParsers.parseSmsAmountToCents(trimmed);
+                  if (parsed == null || parsed <= 0) {
+                    setState(() {
+                      _amountError =
+                          'Enter a valid amount greater than zero in ETB.';
+                    });
+                    return;
+                  }
+                  if (_amountError != null) {
+                    _amountError = null;
+                  }
                   final currentRows = List<SmsSplitAllocationModel>.from(
                     widget.readAllocations(),
                   );
@@ -1188,7 +1202,9 @@ class _FinanceSmsSplitPortionSheetBodyState
                     label: 'Done',
                     variant: DaywellButtonVariant.primary,
                     size: DaywellButtonSize.compact,
-                    onPressed: () => Navigator.of(context).pop(),
+                    onPressed: _amountError != null
+                        ? null
+                        : () => Navigator.of(context).pop(),
                   ),
                 ],
               ),

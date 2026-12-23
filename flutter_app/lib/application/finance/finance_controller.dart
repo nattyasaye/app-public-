@@ -2070,10 +2070,40 @@ class FinanceController extends ChangeNotifier {
     }
   }
 
+  Future<List<FinanceSmsDraftModel>?> dismissSmsDrafts(
+    List<String> draftIds,
+  ) async {
+    _state = _state.copyWith(clearError: true);
+    try {
+      final updated = await _repository.dismissSmsDrafts(draftIds);
+      await _refreshAccountsAndLedger();
+      return updated;
+    } catch (e) {
+      _state = _state.copyWith(errorMessage: e.toString());
+      notifyListeners();
+      return null;
+    }
+  }
+
   Future<FinanceSmsDraftModel?> restoreSmsDraft(String draftId) async {
     _state = _state.copyWith(clearError: true);
     try {
       final updated = await _repository.restoreSmsDraft(draftId);
+      await _refreshAccountsAndLedger();
+      return updated;
+    } catch (e) {
+      _state = _state.copyWith(errorMessage: e.toString());
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<List<FinanceSmsDraftModel>?> restoreSmsDrafts(
+    List<String> draftIds,
+  ) async {
+    _state = _state.copyWith(clearError: true);
+    try {
+      final updated = await _repository.restoreSmsDrafts(draftIds);
       await _refreshAccountsAndLedger();
       return updated;
     } catch (e) {

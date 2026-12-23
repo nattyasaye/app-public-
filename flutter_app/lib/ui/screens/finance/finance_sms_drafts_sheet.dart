@@ -53,6 +53,7 @@ class _DraftEditState {
   String? debtId;
   String feeInput;
   bool feeIncludedInSmsAmount;
+  bool feeModeExplicitlyChosen;
   String principalInput;
   bool principalManuallyEdited;
   String feeCategoryId;
@@ -73,6 +74,7 @@ class _DraftEditState {
     this.debtId,
     required this.feeInput,
     required this.feeIncludedInSmsAmount,
+    this.feeModeExplicitlyChosen = true,
     required this.principalInput,
     this.principalManuallyEdited = false,
     required this.feeCategoryId,
@@ -115,6 +117,7 @@ class _DraftEditState {
     bool clearDebtId = false,
     String? feeInput,
     bool? feeIncludedInSmsAmount,
+    bool? feeModeExplicitlyChosen,
     String? principalInput,
     bool? principalManuallyEdited,
     String? feeCategoryId,
@@ -150,6 +153,8 @@ class _DraftEditState {
       feeInput: feeInput ?? this.feeInput,
       feeIncludedInSmsAmount:
           feeIncludedInSmsAmount ?? this.feeIncludedInSmsAmount,
+      feeModeExplicitlyChosen:
+          feeModeExplicitlyChosen ?? this.feeModeExplicitlyChosen,
       principalInput: principalInput ?? this.principalInput,
       principalManuallyEdited:
           principalManuallyEdited ?? this.principalManuallyEdited,
@@ -171,6 +176,7 @@ class _InSheetActionBanner {
   final DaywellStatusTone tone;
   final String message;
   final String? undoDraftId;
+  final List<String> undoDraftIds;
   final String? counterpartIgnoreDraftId;
   final String? counterpartIgnoreLabel;
 
@@ -178,9 +184,18 @@ class _InSheetActionBanner {
     required this.tone,
     required this.message,
     this.undoDraftId,
+    this.undoDraftIds = const <String>[],
     this.counterpartIgnoreDraftId,
     this.counterpartIgnoreLabel,
   });
+
+  List<String> get effectiveUndoDraftIds {
+    if (undoDraftIds.isNotEmpty) return undoDraftIds;
+    if (undoDraftId != null && undoDraftId!.trim().isNotEmpty) {
+      return <String>[undoDraftId!.trim()];
+    }
+    return const <String>[];
+  }
 }
 
 /// Presentation modes supported by [FinanceSmsDraftsSheet].
@@ -579,11 +594,19 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         : null;
 
     final effectiveFeeCents = draft.effectiveFeeCents;
-    final feeIncludedInSmsAmount = (finalClassification ==
-                SmsApprovalClassification.borrow ||
-            finalClassification == SmsApprovalClassification.collectRepayment)
+    final isCreditFeeOutside =
+        finalClassification == SmsApprovalClassification.borrow ||
+            finalClassification == SmsApprovalClassification.collectRepayment;
+    final feeIncludedInSmsAmount = isCreditFeeOutside
         ? false
         : FinanceSmsParsers.shouldInitialFeeIncludedInSmsAmount(draft);
+    final isManualFeeOnNoFeeDebit =
+        !isCreditFeeOutside &&
+            finalClassification != SmsApprovalClassification.income &&
+            effectiveFeeCents > 0 &&
+            draft.totalFeesCents == 0 &&
+            draft.reviewedPrincipalCents == null;
+    final feeModeExplicitlyChosen = !isManualFeeOnNoFeeDebit;
     final savedSplits =
         finalClassification == SmsApprovalClassification.expense &&
                 draft.reviewedSplitAllocations != null &&
@@ -609,6 +632,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       feeInput:
           effectiveFeeCents > 0 ? _formatCentsForInput(effectiveFeeCents) : '',
       feeIncludedInSmsAmount: feeIncludedInSmsAmount,
+      feeModeExplicitlyChosen: feeModeExplicitlyChosen,
       principalInput: draft.effectivePrincipalCents > 0
           ? _formatCentsForInput(draft.effectivePrincipalCents)
           : '',
@@ -666,11 +690,14 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     int principalCents,
     int feeCents,
     int totalOutflowCents,
+    bool differsFromSmsTotal,
+    int smsTotalCents,
   }) _resolveEditFeeAndPrincipal(
     FinanceSmsDraftModel draft,
     _DraftEditState state,
   ) {
     final classification = state.effectiveClassification;
+    final smsTotalCents = FinanceSmsParsers.resolveFeeIncludedBaseCents(draft);
     final int? manualPrincipal;
     if (state.principalManuallyEdited) {
       final rawPrincipal = state.principalInput.trim();
@@ -684,6 +711,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
           principalCents: draft.effectivePrincipalCents,
           feeCents: 0,
           totalOutflowCents: draft.effectivePrincipalCents,
+          differsFromSmsTotal: false,
+          smsTotalCents: smsTotalCents,
         );
       }
     } else {
@@ -698,6 +727,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         principalCents: p,
         feeCents: 0,
         totalOutflowCents: p,
+        differsFromSmsTotal: p != smsTotalCents,
+        smsTotalCents: smsTotalCents,
       );
     }
     final rawFee = state.feeInput.trim();
@@ -710,6 +741,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         principalCents: manualPrincipal ?? draft.principalCents,
         feeCents: 0,
         totalOutflowCents: manualPrincipal ?? draft.principalCents,
+        differsFromSmsTotal: false,
+        smsTotalCents: smsTotalCents,
       );
     }
     if (classification == SmsApprovalClassification.borrow ||
@@ -721,21 +754,16 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         principalCents: p,
         feeCents: parsedFee,
         totalOutflowCents: parsedFee,
-      );
-    }
-    if (manualPrincipal != null) {
-      return (
-        valid: true,
-        error: null,
-        principalCents: manualPrincipal,
-        feeCents: parsedFee,
-        totalOutflowCents: manualPrincipal + parsedFee,
+        differsFromSmsTotal: false,
+        smsTotalCents: smsTotalCents,
       );
     }
     final resolved = FinanceSmsParsers.resolveReviewedFeeAndPrincipal(
       draft: draft,
       reviewedFeeCents: parsedFee,
+      reviewedPrincipalCents: manualPrincipal,
       feeIncludedInSmsAmount: state.feeIncludedInSmsAmount,
+      feeModeExplicitlyChosen: state.feeModeExplicitlyChosen,
     );
     return (
       valid: resolved.valid,
@@ -743,6 +771,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       principalCents: resolved.principalCents,
       feeCents: resolved.feeCents,
       totalOutflowCents: resolved.totalOutflowCents,
+      differsFromSmsTotal: resolved.differsFromSmsTotal,
+      smsTotalCents: resolved.smsTotalCents,
     );
   }
 
@@ -1251,6 +1281,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     _DraftEditState values, {
     FinanceSmsDraftModel? counterpart,
     bool saveEditsFirst = false,
+    bool duplicateConfirmed = false,
   }) async {
     final selectedClass = values.effectiveClassification;
     if (selectedClass == SmsApprovalClassification.unknown ||
@@ -1418,6 +1449,65 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
       return;
     }
 
+    final isConfirmedPendingPairTransfer =
+        counterpart != null &&
+            selectedClass == SmsApprovalClassification.transfer;
+    if (!duplicateConfirmed && !isConfirmedPendingPairTransfer) {
+      final issueCheck = FinanceReconciliationHelper.classifyDraftIssues(
+        draft: draft,
+        allDrafts: liveState.smsDrafts,
+        selectedType: selectedType,
+        selectedClassification: selectedClass,
+        selectedAccountId: values.accountId,
+        selectedDestinationAccountId: values.destinationAccountId,
+        selectedPartyId: cleanPartyId,
+        selectedDebtId: cleanDebtId,
+        selectedPrincipalCentsOverride: resolvedAmounts.principalCents,
+        accounts: liveState.accounts,
+        parties: liveState.parties,
+        debts: liveState.debts,
+        entries: liveState.journalEntries,
+        postings: liveState.postings,
+        nowUtc: DateTime.now().toUtc(),
+      );
+      if (issueCheck.severity == SmsDraftReviewSeverity.duplicateOrPair) {
+        final pairMessage = issueCheck.possiblePair != null
+            ? 'This alert may match ${issueCheck.possiblePair!.provider.displayName} alert (${issueCheck.possiblePair!.transactionReference ?? issueCheck.possiblePair!.id}). Approving separately can create a duplicate transaction.'
+            : 'This alert looks like a possible duplicate or matching transfer. Approve anyway?';
+        final confirmed = await showFinanceDialog<bool>(
+          context: context,
+          builder: (dialogCtx) => AlertDialog(
+            title: const Text('Possible duplicate or match'),
+            content: Text(pairMessage),
+            actions: [
+              DaywellButton(
+                label: 'Cancel',
+                variant: DaywellButtonVariant.text,
+                size: DaywellButtonSize.compact,
+                onPressed: () => Navigator.of(dialogCtx).pop(false),
+              ),
+              DaywellButton(
+                label: 'Ignore Instead',
+                variant: DaywellButtonVariant.outlined,
+                size: DaywellButtonSize.compact,
+                onPressed: () {
+                  Navigator.of(dialogCtx).pop(false);
+                  _ignoreDraft(draft);
+                },
+              ),
+              DaywellButton(
+                label: 'Confirm Approve',
+                variant: DaywellButtonVariant.primary,
+                size: DaywellButtonSize.compact,
+                onPressed: () => Navigator.of(dialogCtx).pop(true),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true || !mounted) return;
+      }
+    }
+
     setState(() {
       _isBusy = true;
       _draftErrors.remove(draft.id);
@@ -1547,9 +1637,46 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     });
   }
 
-  Future<void> _restoreDraft(String draftId) async {
+  Future<void> _ignoreDraftPair(
+    FinanceSmsDraftModel primary,
+    FinanceSmsDraftModel counterpart,
+  ) async {
     setState(() => _isBusy = true);
-    final restored = await widget.controller.restoreSmsDraft(draftId);
+    final dismissed =
+        await widget.controller.dismissSmsDrafts([primary.id, counterpart.id]);
+    if (!mounted) return;
+    setState(() {
+      _isBusy = false;
+      if (dismissed == null || dismissed.length < 2) {
+        _draftErrors[primary.id] = widget.controller.state.errorMessage ??
+            'Could not ignore both transfer alerts.';
+        return;
+      }
+      _confirmDuplicateDraftId = null;
+      if (_editingDraftId == primary.id || _editingDraftId == counterpart.id) {
+        _editingDraftId = null;
+        _workingEdit = null;
+      }
+      _actionBanner = _InSheetActionBanner(
+        tone: DaywellStatusTone.info,
+        message: 'Ignored both transfer alerts.',
+        undoDraftIds: [primary.id, counterpart.id],
+      );
+    });
+  }
+
+  Future<void> _restoreDraft(String draftId) => _restoreDrafts([draftId]);
+
+  Future<void> _restoreDrafts(List<String> draftIds) async {
+    if (draftIds.isEmpty) return;
+    setState(() => _isBusy = true);
+    final restored = draftIds.length == 1
+        ? (await widget.controller.restoreSmsDraft(draftIds.first) != null
+            ? [draftIds.first]
+            : null)
+        : (await widget.controller.restoreSmsDrafts(draftIds)
+            ?.map((d) => d.id)
+            .toList(growable: false));
     if (!mounted) return;
     setState(() {
       _isBusy = false;
@@ -1558,9 +1685,11 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             widget.controller.state.errorMessage ?? 'Could not restore draft.';
         return;
       }
-      _actionBanner = const _InSheetActionBanner(
+      _actionBanner = _InSheetActionBanner(
         tone: DaywellStatusTone.success,
-        message: 'Moved back to Inbox for review.',
+        message: draftIds.length > 1
+            ? 'Moved both alerts back to Inbox for review.'
+            : 'Moved back to Inbox for review.',
       );
     });
   }
@@ -2626,7 +2755,11 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                     ? null
                     : () async {
                         setState(() => _confirmDuplicateInFullScreen = false);
-                        await _executeApprove(draft, values);
+                        await _executeApprove(
+                          draft,
+                          values,
+                          duplicateConfirmed: true,
+                        );
                       },
               ),
             ],
@@ -2917,7 +3050,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                     color: palette.foreground,
                   ),
                 ),
-                if (canIgnoreCounterpart || banner.undoDraftId != null) ...[
+                if (canIgnoreCounterpart ||
+                    banner.effectiveUndoDraftIds.isNotEmpty) ...[
                   const SizedBox(height: SharedDesignTokens.spacingXs),
                   Wrap(
                     spacing: SharedDesignTokens.spacingSm,
@@ -2932,14 +3066,15 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                               ? null
                               : () => _ignoreDraft(counterpartDraft),
                         ),
-                      if (banner.undoDraftId != null)
+                      if (banner.effectiveUndoDraftIds.isNotEmpty)
                         DaywellButton(
                           label: 'Undo',
                           variant: DaywellButtonVariant.text,
                           size: DaywellButtonSize.compact,
                           onPressed: _isBusy
                               ? null
-                              : () => _restoreDraft(banner.undoDraftId!),
+                              : () =>
+                                  _restoreDrafts(banner.effectiveUndoDraftIds),
                         ),
                     ],
                   ),
@@ -2968,7 +3103,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final isExpanded = _expandedDetailsIds.contains(draft.id);
     final effPrincipalCents = draft.effectivePrincipalCents;
     final feesCents = draft.effectiveFeeCents;
-    final smsOriginalTotalCents = draft.smsOriginalDeductionCents;
+    final smsOriginalTotalCents =
+        FinanceSmsParsers.resolveFeeIncludedBaseCents(draft);
     final effTotalOutflowCents = draft.effectiveTotalOutflowCents;
 
     return Column(
@@ -3278,7 +3414,6 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   latest.copyWith(
                     principalInput: val,
                     principalManuallyEdited: true,
-                    feeIncludedInSmsAmount: false,
                   ),
                 );
                 _draftErrors.remove(draft.id);
@@ -3299,11 +3434,20 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               !isIncomeEdit) ...[
             const SizedBox(height: SharedDesignTokens.spacingXxs),
             Text(
-              'Your fee stays at $feeText (your personal expense). Toggle '
-              '"Fee is included in SMS total" below to recalculate principal '
-              'from the SMS.',
+              working.feeIncludedInSmsAmount &&
+                      resolvedAmounts.differsFromSmsTotal
+                  ? 'Principal ($principalText) + fee ($feeText) = '
+                      '$totalDeductedText differs from original SMS total '
+                      '(${FinanceUiFormatters.formatEtbCents(resolvedAmounts.smsTotalCents)}). '
+                      'Keep this total or toggle "Fee is included in SMS total" '
+                      'to recalculate from the SMS.'
+                  : 'Your fee stays at $feeText (your personal expense). '
+                      '${working.feeIncludedInSmsAmount ? 'Fee-inclusive mode stays on.' : 'Fee-on-top mode stays on.'}',
               style: textTheme.labelSmall?.copyWith(
-                color: semantic.textSecondary,
+                color: working.feeIncludedInSmsAmount &&
+                        resolvedAmounts.differsFromSmsTotal
+                    ? semantic.warning
+                    : semantic.textSecondary,
               ),
             ),
           ],
@@ -3394,6 +3538,13 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                     SmsApprovalClassification.collectRepayment)
                             ? false
                             : latest.feeIncludedInSmsAmount,
+                        feeModeExplicitlyChosen: (choice ==
+                                    SmsApprovalClassification.borrow ||
+                                choice ==
+                                    SmsApprovalClassification.collectRepayment ||
+                                choice == SmsApprovalClassification.income)
+                            ? true
+                            : latest.feeModeExplicitlyChosen,
                         clearSplitAllocations:
                             choice != SmsApprovalClassification.expense,
                       );
@@ -3734,13 +3885,34 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               onChanged: (val) {
                 setState(() {
                   final latest = _workingEdit ?? working;
-                  final updatedFeeState = latest.copyWith(feeInput: val);
+                  final prevRaw = latest.feeInput.trim();
+                  final prevFeeCents = prevRaw.isEmpty
+                      ? 0
+                      : (FinanceSmsParsers.parseSmsAmountToCents(prevRaw) ?? 0);
+                  final nextRaw = val.trim();
+                  final nextFeeCents = nextRaw.isEmpty
+                      ? 0
+                      : (FinanceSmsParsers.parseSmsAmountToCents(nextRaw) ?? -1);
+                  final nextFeeModeExplicit =
+                      (isCreditFeeOutsideEdit ||
+                              isIncomeEdit ||
+                              draft.totalFeesCents > 0 ||
+                              nextFeeCents == 0)
+                          ? true
+                          : (prevFeeCents == 0 && nextFeeCents > 0)
+                              ? false
+                              : latest.feeModeExplicitlyChosen;
+                  final updatedFeeState = latest.copyWith(
+                    feeInput: val,
+                    feeModeExplicitlyChosen: nextFeeModeExplicit,
+                  );
                   final feeSynced = _syncSplitWithDraftAmounts(
                     draft,
                     updatedFeeState,
                   );
                   if (!feeSynced.principalManuallyEdited &&
-                      feeSynced.feeIncludedInSmsAmount) {
+                      feeSynced.feeIncludedInSmsAmount &&
+                      feeSynced.feeModeExplicitlyChosen) {
                     final recalculated =
                         _resolveEditFeeAndPrincipal(draft, feeSynced);
                     if (recalculated.valid) {
@@ -3822,7 +3994,73 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               const SizedBox(height: SharedDesignTokens.spacingXs),
             ],
             if (feesCents > 0) ...[
-              if (!isCreditFeeOutsideEdit)
+              if (!isCreditFeeOutsideEdit) ...[
+                if (!working.feeModeExplicitlyChosen) ...[
+                  DaywellStatusBanner(
+                    tone: DaywellStatusTone.warning,
+                    message:
+                        'Confirm whether the $feeText fee is included in '
+                        '${FinanceUiFormatters.formatEtbCents(smsOriginalTotalCents)} '
+                        'or charged on top before approving.',
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingXs),
+                  Wrap(
+                    spacing: SharedDesignTokens.spacingXs,
+                    runSpacing: SharedDesignTokens.spacingXs,
+                    children: [
+                      DaywellButton(
+                        label: 'Included in SMS total',
+                        variant: DaywellButtonVariant.outlined,
+                        size: DaywellButtonSize.compact,
+                        onPressed: () {
+                          setState(() {
+                            final latest = _workingEdit ?? working;
+                            var nextState = latest.copyWith(
+                              feeIncludedInSmsAmount: true,
+                              feeModeExplicitlyChosen: true,
+                              principalManuallyEdited: false,
+                            );
+                            final recalculated =
+                                _resolveEditFeeAndPrincipal(draft, nextState);
+                            if (recalculated.valid) {
+                              nextState = nextState.copyWith(
+                                principalInput: _formatCentsForInput(
+                                  recalculated.principalCents,
+                                ),
+                              );
+                              _principalSyncNonce++;
+                            }
+                            _workingEdit = _syncSplitWithDraftAmounts(
+                              draft,
+                              nextState,
+                            );
+                            _draftErrors.remove(draft.id);
+                          });
+                        },
+                      ),
+                      DaywellButton(
+                        label: 'Charged on top',
+                        variant: DaywellButtonVariant.outlined,
+                        size: DaywellButtonSize.compact,
+                        onPressed: () {
+                          setState(() {
+                            final latest = _workingEdit ?? working;
+                            final nextState = latest.copyWith(
+                              feeIncludedInSmsAmount: false,
+                              feeModeExplicitlyChosen: true,
+                            );
+                            _workingEdit = _syncSplitWithDraftAmounts(
+                              draft,
+                              nextState,
+                            );
+                            _draftErrors.remove(draft.id);
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: SharedDesignTokens.spacingXs),
+                ],
                 CheckboxListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
@@ -3852,6 +4090,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                       final isChecked = checked ?? false;
                       var nextState = latest.copyWith(
                         feeIncludedInSmsAmount: isChecked,
+                        feeModeExplicitlyChosen: true,
                         principalManuallyEdited:
                             isChecked ? false : latest.principalManuallyEdited,
                       );
@@ -3874,7 +4113,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                       _draftErrors.remove(draft.id);
                     });
                   },
-                )
+                ),
+              ]
               else
                 Padding(
                   padding: const EdgeInsets.only(
@@ -4373,9 +4613,12 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                         _detailRow(
                           context,
                           'Principal allocated (personal)',
-                          FinanceUiFormatters.formatEtbCents(
-                            splitValidation.personalPrincipalCents,
-                          ),
+                          (feesCents > 0 &&
+                                  !splitValidation.isFeeAssignmentValid)
+                              ? 'Assign fee first'
+                              : FinanceUiFormatters.formatEtbCents(
+                                  splitValidation.personalPrincipalCents,
+                                ),
                         ),
                         if (feesCents > 0)
                           _detailRow(
@@ -4386,18 +4629,25 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                         _detailRow(
                           context,
                           'Total personal expense',
-                          FinanceUiFormatters.formatEtbCents(
-                            splitValidation.totalPersonalExpenseCents,
-                          ),
+                          (feesCents > 0 &&
+                                  !splitValidation.isFeeAssignmentValid)
+                              ? 'Assign fee first'
+                              : FinanceUiFormatters.formatEtbCents(
+                                  splitValidation.totalPersonalExpenseCents,
+                                ),
                         ),
                         _detailRow(
                           context,
                           'Receivables (zero fee added)',
-                          FinanceUiFormatters.formatEtbCents(
-                            splitValidation.receivablePrincipalCents,
-                          ),
+                          (feesCents > 0 &&
+                                  !splitValidation.isFeeAssignmentValid)
+                              ? 'Assign fee first'
+                              : FinanceUiFormatters.formatEtbCents(
+                                  splitValidation.receivablePrincipalCents,
+                                ),
                         ),
-                        if (splitValidation.transferPrincipalCents > 0)
+                        if (splitValidation.isFeeAssignmentValid &&
+                            splitValidation.transferPrincipalCents > 0)
                           _detailRow(
                             context,
                             'Account transfers',
@@ -4819,13 +5069,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   size: DaywellButtonSize.compact,
                   onPressed: _isBusy
                       ? null
-                      : () async {
-                          await widget.controller.dismissSmsDraft(primary.id);
-                          await _ignoreDraft(
-                            counterpart,
-                            customMessage: 'Ignored both transfer alerts.',
-                          );
-                        },
+                      : () => _ignoreDraftPair(primary, counterpart),
                 ),
                 DaywellButton(
                   label: 'Approve Transfer',
@@ -5210,8 +5454,13 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   label: 'Confirm Approve',
                   variant: DaywellButtonVariant.primary,
                   size: DaywellButtonSize.compact,
-                  onPressed:
-                      _isBusy ? null : () => _executeApprove(draft, values),
+                  onPressed: _isBusy
+                      ? null
+                      : () => _executeApprove(
+                            draft,
+                            values,
+                            duplicateConfirmed: true,
+                          ),
                 ),
               ],
             ),
@@ -5955,7 +6204,11 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                             () => confirmDuplicateInDetail =
                                                 false,
                                           );
-                                          await _executeApprove(draft, values);
+                                          await _executeApprove(
+                                            draft,
+                                            values,
+                                            duplicateConfirmed: true,
+                                          );
                                         },
                                 ),
                               ],

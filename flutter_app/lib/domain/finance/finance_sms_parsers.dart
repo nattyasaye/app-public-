@@ -1452,44 +1452,11 @@ class FinanceSmsParsers {
         );
       }
 
-      final serviceRaw = RegExp(
-        r'(?:the\s+)?(?:service|transfer)\s+(?:fee|charge)(?:\s*:\s*|\s+(?:(?:is|of)\s+)?)(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
-        caseSensitive: false,
-      ).firstMatch(trimmed)?.group(1);
-      final vatRaw = RegExp(
-        r'(?:\d+(?:\.\d+)?%\s+)?VAT(?:\s*\(\s*\d+(?:\.\d+)?%\s*\))?(?:\s+on\s+(?:the\s+)?(?:service|transfer)\s+(?:fee|charge))?\s*(?::|is|of)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
-        caseSensitive: false,
-      ).firstMatch(trimmed)?.group(1);
-      final totalPaidRaw = RegExp(
-        r'(?:with\s+(?:(?:the|a)\s+)?)?(?:the\s+)?total(?:\s+(?:paid|deducted|amount))?\s*(?::|is|of)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
-        caseSensitive: false,
-      ).firstMatch(trimmed)?.group(1);
       final balanceRaw = RegExp(
         r'(?:(?:your\s+)?(?:current|available|remaining)\s+(?:(?:E-Money|Telebirr)(?:\s+Account)?\s+)?balance|(?:E-Money|Telebirr)(?:\s+Account)?\s+balance)\s*(?::|is)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)(?:\s*ETB)?',
         caseSensitive: false,
       ).firstMatch(trimmed)?.group(1);
-
-      final serviceFeeCents =
-          serviceRaw != null ? (parseSmsAmountToCents(serviceRaw) ?? 0) : 0;
-      final vatCents =
-          vatRaw != null ? (parseSmsAmountToCents(vatRaw) ?? 0) : 0;
-      final feeTotalCents = serviceFeeCents + vatCents;
-      final reportedTotal =
-          totalPaidRaw != null ? parseSmsAmountToCents(totalPaidRaw) : null;
-      final hasFeeInclusiveCue = RegExp(
-        r'(?:including\s+(?:a\s+)?(?:(?:service|transfer)\s+)?(?:charge|fee)|(?:service|transfer)\s+(?:charge|fee)\s+included)',
-        caseSensitive: false,
-      ).hasMatch(trimmed);
-      final isFeeIncludedInHeadline = feeTotalCents > 0 &&
-          headlineCents > feeTotalCents &&
-          (hasFeeInclusiveCue || reportedTotal == headlineCents);
-      final principalCents = isFeeIncludedInHeadline
-          ? headlineCents - feeTotalCents
-          : headlineCents;
-      final computedTotal = principalCents + feeTotalCents;
-      final hasAmountMismatch =
-          reportedTotal != null && reportedTotal != computedTotal;
-      final totalAmountCents = reportedTotal ?? computedTotal;
+      final debitTotals = _resolveDebitFeesAndPrincipal(trimmed, headlineCents);
       final reportedBalance =
           balanceRaw != null ? parseSmsAmountToCents(balanceRaw) : null;
 
@@ -1506,11 +1473,12 @@ class FinanceSmsParsers {
           receiptUrl: receipt.receiptUrl,
           suggestedType: SmsSuggestedTransactionType.expense,
           direction: SmsDirection.outgoing,
-          principalCents: principalCents,
-          serviceFeeCents: serviceFeeCents,
-          vatCents: vatCents,
-          totalAmountCents: totalAmountCents,
-          hasAmountMismatch: hasAmountMismatch,
+          principalCents: debitTotals.principalCents,
+          serviceFeeCents: debitTotals.serviceFeeCents,
+          vatCents: debitTotals.vatCents,
+          otherChargesCents: debitTotals.otherChargesCents,
+          totalAmountCents: debitTotals.totalAmountCents,
+          hasAmountMismatch: debitTotals.hasAmountMismatch,
           accountHint: 'Telebirr',
           counterpartyName: counterpartyName,
           counterpartyHint: counterpartyHint,
@@ -1519,16 +1487,14 @@ class FinanceSmsParsers {
           transactionDateIso: parsedDt?.dateIso,
           receivedAtUtc: nowUtc,
           isDateEstimated: isDateEstimated,
-          confidence: hasAmountMismatch
+          confidence: debitTotals.hasAmountMismatch
               ? SmsParseConfidence.medium
               : (txRef != null && parsedDt != null)
                   ? SmsParseConfidence.high
                   : SmsParseConfidence.medium,
           status: SmsDraftStatus.needsReview,
           isNonLedgerNotice: false,
-          parseNotes: hasAmountMismatch
-              ? 'Amount mismatch: principal + fees (${(computedTotal / 100).toStringAsFixed(2)} ETB) differs from reported total (${(reportedTotal / 100).toStringAsFixed(2)} ETB). Verify before approving.'
-              : null,
+          parseNotes: debitTotals.mismatchNote,
           suggestedAccountId: matchedAccountId,
           suggestedCategoryId: suggestCategoryForDraft(
             SmsSuggestedTransactionType.expense,
@@ -1859,7 +1825,7 @@ class FinanceSmsParsers {
   }
 
   static final RegExp _looseReportedTotalRe = RegExp(
-    r'(?:the\s+)?total\s+(?:paid|deducted|amount)\s*(?:(?::|is|of)\s*)?(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
+    r'(?:the\s+)?total\s+(?:paid|deducted|debited|debit|amount)\s*(?:(?::|is|of)\s*)?(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
     caseSensitive: false,
   );
 
@@ -1878,8 +1844,7 @@ class FinanceSmsParsers {
         looseTotalCents == headlineCents) {
       return headlineCents;
     }
-    if (draft.provider != SmsProvider.telebirr &&
-        parsedFees > 0 &&
+    if (parsedFees > 0 &&
         explicitTotal == null &&
         !hasCue &&
         headlineCents != null &&
@@ -1901,6 +1866,28 @@ class FinanceSmsParsers {
         headlineCents != null &&
         explicitTotal == headlineCents &&
         draft.principalCents == headlineCents - parsedFees;
+  }
+
+  /// Classifies whether the source SMS explicitly states if bank fees are
+  /// included inside the SMS total, charged on top, or ambiguous.
+  static SmsFeeBasis classifySourceSmsFeeBasis(FinanceSmsDraftModel draft) {
+    if (draft.direction == SmsDirection.incoming) {
+      return SmsFeeBasis.chargedOnTop;
+    }
+    final parsedFees = draft.totalFeesCents;
+    if (parsedFees <= 0) {
+      return SmsFeeBasis.ambiguous;
+    }
+    if (wasParsedFeeIncluded(draft)) {
+      return SmsFeeBasis.includedInSmsTotal;
+    }
+    final explicitTotal =
+        extractExplicitSmsReportedTotalCents(draft.rawSmsText);
+    if (explicitTotal != null &&
+        explicitTotal == draft.principalCents + parsedFees) {
+      return SmsFeeBasis.chargedOnTop;
+    }
+    return SmsFeeBasis.ambiguous;
   }
 
   static bool shouldInitialFeeIncludedInSmsAmount(FinanceSmsDraftModel draft) {
@@ -1981,53 +1968,108 @@ class FinanceSmsParsers {
     int totalOutflowCents,
     bool valid,
     String? error,
+    bool differsFromSmsTotal,
+    int smsTotalCents,
   }) resolveReviewedFeeAndPrincipal({
     required FinanceSmsDraftModel draft,
     int? reviewedFeeCents,
+    int? reviewedPrincipalCents,
     bool feeIncludedInSmsAmount = false,
+    bool feeModeExplicitlyChosen = true,
   }) {
     final feeCents = reviewedFeeCents ?? draft.effectiveFeeCents;
+    final smsTotalCents = resolveFeeIncludedBaseCents(draft);
     if (feeCents < 0) {
       return (
-        principalCents: draft.effectivePrincipalCents,
+        principalCents: reviewedPrincipalCents ?? draft.effectivePrincipalCents,
         feeCents: 0,
-        totalOutflowCents: draft.effectivePrincipalCents,
+        totalOutflowCents:
+            reviewedPrincipalCents ?? draft.effectivePrincipalCents,
         valid: false,
         error: 'Transfer fee cannot be negative.',
+        differsFromSmsTotal: false,
+        smsTotalCents: smsTotalCents,
+      );
+    }
+
+    if (!feeModeExplicitlyChosen &&
+        feeCents > 0 &&
+        draft.direction != SmsDirection.incoming) {
+      final fallbackPrincipal =
+          reviewedPrincipalCents ?? draft.effectivePrincipalCents;
+      return (
+        principalCents: fallbackPrincipal,
+        feeCents: feeCents,
+        totalOutflowCents: smsTotalCents,
+        valid: false,
+        error:
+            'Confirm whether the ETB ${_formatCentsFixed(feeCents)} fee is included in the SMS total (ETB ${_formatCentsFixed(smsTotalCents)}) or charged on top.',
+        differsFromSmsTotal: false,
+        smsTotalCents: smsTotalCents,
+      );
+    }
+
+    if (reviewedPrincipalCents != null) {
+      if (reviewedPrincipalCents <= 0) {
+        return (
+          principalCents: draft.effectivePrincipalCents,
+          feeCents: feeCents,
+          totalOutflowCents: draft.effectivePrincipalCents + feeCents,
+          valid: false,
+          error: 'Enter a valid amount greater than zero in ETB.',
+          differsFromSmsTotal: false,
+          smsTotalCents: smsTotalCents,
+        );
+      }
+      final totalOutflowCents = reviewedPrincipalCents + feeCents;
+      return (
+        principalCents: reviewedPrincipalCents,
+        feeCents: feeCents,
+        totalOutflowCents: totalOutflowCents,
+        valid: true,
+        error: null,
+        differsFromSmsTotal: totalOutflowCents != smsTotalCents,
+        smsTotalCents: smsTotalCents,
       );
     }
 
     if (feeIncludedInSmsAmount) {
-      final originalDeductionCents = resolveFeeIncludedBaseCents(draft);
-      if (originalDeductionCents <= feeCents) {
+      if (smsTotalCents <= feeCents) {
         return (
           principalCents: 0,
           feeCents: feeCents,
-          totalOutflowCents: originalDeductionCents,
+          totalOutflowCents: smsTotalCents,
           valid: false,
           error:
               'Transfer fee must be less than the original SMS bank deduction.',
+          differsFromSmsTotal: false,
+          smsTotalCents: smsTotalCents,
         );
       }
-      final principalCents = originalDeductionCents - feeCents;
+      final principalCents = smsTotalCents - feeCents;
       return (
         principalCents: principalCents,
         feeCents: feeCents,
-        totalOutflowCents: originalDeductionCents,
+        totalOutflowCents: smsTotalCents,
         valid: true,
         error: null,
+        differsFromSmsTotal: false,
+        smsTotalCents: smsTotalCents,
       );
     }
 
     final principalCents = draft.principalCents;
+    final totalOutflowCents = principalCents + feeCents;
     return (
       principalCents: principalCents,
       feeCents: feeCents,
-      totalOutflowCents: principalCents + feeCents,
+      totalOutflowCents: totalOutflowCents,
       valid: principalCents > 0,
       error: principalCents <= 0
           ? 'Draft principal amount must be greater than zero ETB.'
           : null,
+      differsFromSmsTotal: totalOutflowCents != smsTotalCents,
+      smsTotalCents: smsTotalCents,
     );
   }
 
@@ -2710,6 +2752,8 @@ class FinanceSmsParsers {
     var receivablePrincipalCents = 0;
     var transferPrincipalCents = 0;
     var feeAssignedCount = 0;
+    var hasFeeExceedsSplitError = false;
+    final safeFeeCents = feeCents < 0 ? 0 : feeCents;
 
     for (var i = 0; i < allocations.length; i++) {
       final item = allocations[i];
@@ -2728,17 +2772,19 @@ class FinanceSmsParsers {
         errors.add('$label: date must be YYYY-MM-DD.');
       }
 
-      final carriesFee = feeCents > 0 && item.feeAssigned;
+      final carriesFee = safeFeeCents > 0 && item.feeAssigned;
       if (carriesFee) {
         feeAssignedCount += 1;
-        if (validAmount && item.amountCents <= feeCents) {
+        if (validAmount && item.amountCents <= safeFeeCents) {
+          hasFeeExceedsSplitError = true;
           errors.add(
-            '$label: carries the ETB ${(feeCents / 100).toStringAsFixed(2)} fee and must exceed the fee amount.',
+            '$label: carries the ETB ${(safeFeeCents / 100).toStringAsFixed(2)} fee and must exceed the fee amount.',
           );
         }
       }
-      final netAmt =
-          validAmount ? (item.amountCents - (carriesFee ? feeCents : 0)) : 0;
+      final netAmt = validAmount
+          ? (item.amountCents - (carriesFee ? safeFeeCents : 0))
+          : 0;
       final safeNetAmt = netAmt < 0 ? 0 : netAmt;
 
       if (item.type == SmsSplitAllocationType.personalExpense) {
@@ -2804,7 +2850,9 @@ class FinanceSmsParsers {
       }
     }
 
-    if (feeCents > 0 && allocations.isNotEmpty) {
+    final isFeeAssignmentValid =
+        safeFeeCents == 0 || (allocations.isNotEmpty && feeAssignedCount == 1);
+    if (safeFeeCents > 0 && allocations.isNotEmpty) {
       if (feeAssignedCount == 0) {
         errors.add('Select which portion covers the bank transfer fee.');
       } else if (feeAssignedCount > 1) {
@@ -2825,6 +2873,11 @@ class FinanceSmsParsers {
       }
     }
 
+    // Never emit double-counted or fabricated net principal/expense totals when
+    // the fee assignment is missing, duplicated, or exceeds its split portion.
+    final hasResolvedFeeBreakdown =
+        isFeeAssignmentValid && !hasFeeExceedsSplitError;
+
     return SmsSplitValidationResult(
       isValid: errors.isEmpty &&
           allocations.isNotEmpty &&
@@ -2834,12 +2887,17 @@ class FinanceSmsParsers {
       originalCents: originalCents,
       allocatedCents: allocatedCents,
       remainingCents: remainingCents,
-      personalPrincipalCents: personalPrincipalCents,
-      receivablePrincipalCents: receivablePrincipalCents,
-      transferPrincipalCents: transferPrincipalCents,
-      feeCents: feeCents < 0 ? 0 : feeCents,
+      personalPrincipalCents:
+          hasResolvedFeeBreakdown ? personalPrincipalCents : 0,
+      receivablePrincipalCents:
+          hasResolvedFeeBreakdown ? receivablePrincipalCents : 0,
+      transferPrincipalCents:
+          hasResolvedFeeBreakdown ? transferPrincipalCents : 0,
+      feeCents: safeFeeCents,
       totalPersonalExpenseCents:
-          personalPrincipalCents + (feeCents < 0 ? 0 : feeCents),
+          hasResolvedFeeBreakdown ? (personalPrincipalCents + safeFeeCents) : 0,
+      feeAssignedCount: feeAssignedCount,
+      isFeeAssignmentValid: isFeeAssignmentValid,
       errors: errors,
     );
   }

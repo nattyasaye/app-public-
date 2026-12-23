@@ -5813,6 +5813,133 @@ class DriftFinanceRepository implements IFinanceRepository {
   }
 
   @override
+  Future<List<FinanceSmsDraftModel>> dismissSmsDrafts(
+    List<String> draftIds,
+  ) async {
+    final uniqueIds = <String>[];
+    for (final raw in draftIds) {
+      final id = raw.trim();
+      if (id.isNotEmpty && !uniqueIds.contains(id)) uniqueIds.add(id);
+    }
+    if (uniqueIds.isEmpty) {
+      throw DoubleEntryValidationError('No SMS draft IDs provided to dismiss.');
+    }
+    final nowUtc = EthiopiaClock.nowUtc();
+    return _db.transaction(() async {
+      final rows = <SmsDraftsTableData>[];
+      for (final id in uniqueIds) {
+        final existing = await (_db.select(_db.smsDraftsTable)
+              ..where((tbl) => tbl.id.equals(id)))
+            .getSingleOrNull();
+        if (existing == null) {
+          throw DoubleEntryValidationError('SMS draft "$id" not found.');
+        }
+        if (existing.status == SmsDraftStatus.approved.dbValue) {
+          throw DoubleEntryValidationError(
+            'Approved SMS drafts cannot be dismissed.',
+          );
+        }
+        rows.add(existing);
+      }
+
+      for (final id in uniqueIds) {
+        await (_db.update(_db.smsDraftsTable)
+              ..where((tbl) => tbl.id.equals(id)))
+            .write(
+          SmsDraftsTableCompanion(
+            status: Value(SmsDraftStatus.dismissed.dbValue),
+            updatedAt: Value(nowUtc),
+          ),
+        );
+      }
+
+      final estimatedIds = await _readEstimatedDateDraftIds();
+      final reviewEdits = await _readDraftReviewEdits();
+      final updatedList = <FinanceSmsDraftModel>[];
+      for (final id in uniqueIds) {
+        final updated = await (_db.select(_db.smsDraftsTable)
+              ..where((tbl) => tbl.id.equals(id)))
+            .getSingle();
+        updatedList.add(
+          _mapSmsDraftRow(
+            updated,
+            isDateEstimated: estimatedIds.contains(updated.id),
+            reviewEdit: reviewEdits[updated.id],
+          ),
+        );
+      }
+      return updatedList;
+    });
+  }
+
+  @override
+  Future<List<FinanceSmsDraftModel>> restoreSmsDrafts(
+    List<String> draftIds,
+  ) async {
+    final uniqueIds = <String>[];
+    for (final raw in draftIds) {
+      final id = raw.trim();
+      if (id.isNotEmpty && !uniqueIds.contains(id)) uniqueIds.add(id);
+    }
+    if (uniqueIds.isEmpty) {
+      throw DoubleEntryValidationError('No SMS draft IDs provided to restore.');
+    }
+    final nowUtc = EthiopiaClock.nowUtc();
+    return _db.transaction(() async {
+      final existingRows = <SmsDraftsTableData>[];
+      for (final id in uniqueIds) {
+        final existing = await (_db.select(_db.smsDraftsTable)
+              ..where((tbl) => tbl.id.equals(id)))
+            .getSingleOrNull();
+        if (existing == null) {
+          throw DoubleEntryValidationError('SMS draft "$id" not found.');
+        }
+        if (existing.status == SmsDraftStatus.approved.dbValue) {
+          throw DoubleEntryValidationError(
+            'Approved SMS drafts cannot be restored to review.',
+          );
+        }
+        existingRows.add(existing);
+      }
+
+      for (final existing in existingRows) {
+        if (existing.status != SmsDraftStatus.dismissed.dbValue) continue;
+        final restoredStatus = (existing.isNonLedgerNotice ||
+                SmsParseConfidence.fromDbValue(existing.confidence) ==
+                    SmsParseConfidence.unrecognized ||
+                existing.principalCents <= 0)
+            ? SmsDraftStatus.unrecognized
+            : SmsDraftStatus.needsReview;
+        await (_db.update(_db.smsDraftsTable)
+              ..where((tbl) => tbl.id.equals(existing.id)))
+            .write(
+          SmsDraftsTableCompanion(
+            status: Value(restoredStatus.dbValue),
+            updatedAt: Value(nowUtc),
+          ),
+        );
+      }
+
+      final estimatedIds = await _readEstimatedDateDraftIds();
+      final reviewEdits = await _readDraftReviewEdits();
+      final updatedList = <FinanceSmsDraftModel>[];
+      for (final id in uniqueIds) {
+        final updated = await (_db.select(_db.smsDraftsTable)
+              ..where((tbl) => tbl.id.equals(id)))
+            .getSingle();
+        updatedList.add(
+          _mapSmsDraftRow(
+            updated,
+            isDateEstimated: estimatedIds.contains(updated.id),
+            reviewEdit: reviewEdits[updated.id],
+          ),
+        );
+      }
+      return updatedList;
+    });
+  }
+
+  @override
   Future<({FinanceSmsDraftModel draft, JournalEntryModel entry})>
       approveSmsDraft({
     required String draftId,
@@ -5858,7 +5985,10 @@ class DriftFinanceRepository implements IFinanceRepository {
 
       final effectivePrincipalCents =
           principalCentsOverride ?? draft.effectivePrincipalCents;
-      final feesCents = feeCentsOverride ?? draft.effectiveFeeCents;
+      final feesCents =
+          effectiveClassification == SmsApprovalClassification.income
+              ? 0
+              : (feeCentsOverride ?? draft.effectiveFeeCents);
       if (effectivePrincipalCents <= 0) {
         throw DoubleEntryValidationError(
           'Draft principal amount must be greater than zero ETB.',
