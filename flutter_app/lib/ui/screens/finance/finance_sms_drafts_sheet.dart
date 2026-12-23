@@ -20,6 +20,7 @@ import '../../widgets/finance/sms_inbox_row.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'finance_formatters.dart';
 import 'people_balances_sheets.dart';
+import 'sms_transaction_review_screen.dart';
 
 enum _SmsInboxSegment {
   needsReview('Needs Review'),
@@ -269,14 +270,21 @@ class FinanceSmsDraftsSheet extends StatefulWidget {
     bool startInSingleDraftReview = true,
     void Function({String? partyId, String? debtId})? onOpenPeopleBalances,
   }) {
+    if (startInSingleDraftReview && initialInspectDraftId != null) {
+      return SmsTransactionReviewScreen.open(
+        context,
+        controller: controller,
+        draftId: initialInspectDraftId,
+        onOpenPeopleBalances: onOpenPeopleBalances,
+      );
+    }
     return pushFinanceRoute<void>(
       context: context,
       builder: (routeContext) => FinanceSmsDraftsSheet(
         controller: controller,
         presentationMode: FinanceSmsDraftsPresentationMode.fullScreen,
         initialInspectDraftId: initialInspectDraftId,
-        startInSingleDraftReview:
-            startInSingleDraftReview && initialInspectDraftId != null,
+        startInSingleDraftReview: false,
         onBack: () => Navigator.of(routeContext).maybePop(),
         onOpenPeopleBalances: onOpenPeopleBalances,
       ),
@@ -311,6 +319,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
   String? _fullScreenReviewDraftId;
   bool _showFullScreenRawSms = false;
   bool _confirmDuplicateInFullScreen = false;
+  String? _embeddedReviewDraftId;
+  String? _embeddedReviewCounterpartId;
 
   bool get _isFullScreenMode =>
       widget.presentationMode == FinanceSmsDraftsPresentationMode.fullScreen;
@@ -2028,17 +2038,30 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     );
   }
 
-  void _openInboxDraft(BuildContext context, FinanceSmsDraftModel draft) {
-    if (_isFullScreenMode) {
+  void _openInboxDraft(
+    BuildContext context,
+    FinanceSmsDraftModel draft, {
+    String? counterpartDraftId,
+  }) {
+    final isWideEmbedded = widget.presentationMode ==
+            FinanceSmsDraftsPresentationMode.embedded &&
+        MediaQuery.sizeOf(context).width >= 840;
+    if (isWideEmbedded) {
       setState(() {
-        _openedReviewFromInbox = true;
-        _fullScreenReviewDraftId = draft.id;
-        _showFullScreenRawSms = false;
-        _confirmDuplicateInFullScreen = false;
+        _embeddedReviewDraftId = draft.id;
+        _embeddedReviewCounterpartId = counterpartDraftId;
       });
       return;
     }
-    unawaited(_openDraftDetail(context, draft.id));
+    unawaited(
+      SmsTransactionReviewScreen.open(
+        context,
+        controller: widget.controller,
+        draftId: draft.id,
+        counterpartDraftId: counterpartDraftId,
+        onOpenPeopleBalances: widget.onOpenPeopleBalances,
+      ),
+    );
   }
 
   List<Widget> _buildInboxToolbarActions(
@@ -2343,7 +2366,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                           Expanded(
                             child: Text(
                               'SMS Inbox',
-                              style: DaywellTypography.title2(context),
+                              style: DaywellTypography.title2(
+                                color: semantic.labelPrimary,
+                              ),
                             ),
                           ),
                           ..._buildInboxToolbarActions(context, state),
@@ -2530,18 +2555,11 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                       amountColor: semantic.transfer,
                                       dateLabel:
                                           _shortDateForDraft(pair.primaryDraft),
-                                      onTap: () => unawaited(
-                                        _openMatchedPairSheet(
-                                          context,
-                                          pair: pair,
-                                          draftVm:
-                                              draftVmById[pair.primaryDraft.id],
-                                          allAccounts: state.accounts,
-                                          spendableAccounts: spendableAccounts,
-                                          transferableAccounts:
-                                              transferableAccounts,
-                                          categories: state.categories,
-                                        ),
+                                      onTap: () => _openInboxDraft(
+                                        context,
+                                        pair.primaryDraft,
+                                        counterpartDraftId:
+                                            pair.counterpartDraft.id,
                                       ),
                                     ),
                                 ],
@@ -2676,12 +2694,18 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                                   onInspectSmsDraft:
                                                       (targetDraftId) {
                                                     if (!mounted) return;
-                                                    unawaited(
-                                                      _openDraftDetail(
-                                                        context,
-                                                        targetDraftId,
-                                                      ),
-                                                    );
+                                                      final target = state
+                                                          .smsDrafts
+                                                          .where((d) =>
+                                                              d.id ==
+                                                              targetDraftId)
+                                                          .firstOrNull;
+                                                      if (target != null) {
+                                                        _openInboxDraft(
+                                                          context,
+                                                          target,
+                                                        );
+                                                      }
                                                   },
                                                 ),
                                               );
@@ -2723,11 +2747,35 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
 
         if (widget.presentationMode ==
             FinanceSmsDraftsPresentationMode.embedded) {
-          return buildContent(
+          final inboxView = buildContent(
             scrollController: null,
             bottomPadding: metrics.spacingLg,
             showHeaderRow: true,
             showCloseButton: false,
+          );
+          final embeddedId = _embeddedReviewDraftId;
+          if (embeddedId == null) {
+            return inboxView;
+          }
+          return IndexedStack(
+            index: 1,
+            children: [
+              inboxView,
+              SmsTransactionReviewScreen(
+                key: ValueKey<String>(
+                  'sms_embedded_review_${embeddedId}_${_embeddedReviewCounterpartId ?? ''}',
+                ),
+                controller: widget.controller,
+                draftId: embeddedId,
+                counterpartDraftId: _embeddedReviewCounterpartId,
+                embedded: true,
+                onClose: () => setState(() {
+                  _embeddedReviewDraftId = null;
+                  _embeddedReviewCounterpartId = null;
+                }),
+                onOpenPeopleBalances: widget.onOpenPeopleBalances,
+              ),
+            ],
           );
         }
 
@@ -2796,23 +2844,17 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final bottomInset =
         MediaQuery.viewInsetsOf(context).bottom + metrics.spacingLg;
     final reviewDraftId = _fullScreenReviewDraftId;
-    final reviewDraft = reviewDraftId == null
-        ? null
-        : state.smsDrafts.where((d) => d.id == reviewDraftId).firstOrNull;
-    final isEditingReviewDraft =
-        reviewDraft != null && _editingDraftId == reviewDraft.id;
-    final String navTitle = reviewDraftId == null
-        ? 'SMS Inbox'
-        : isEditingReviewDraft
-            ? 'Edit SMS Draft'
-            : switch (reviewDraft?.status) {
-                SmsDraftStatus.approved => 'Approved SMS',
-                SmsDraftStatus.dismissed => 'Ignored SMS',
-                SmsDraftStatus.unrecognized => 'SMS Notice',
-                SmsDraftStatus.needsReview || null => 'Review SMS Draft',
-              };
-    final canPopRoute = !isEditingReviewDraft &&
-        !(_openedReviewFromInbox && reviewDraftId != null);
+    if (reviewDraftId != null) {
+      return SmsTransactionReviewScreen(
+        controller: widget.controller,
+        draftId: reviewDraftId,
+        embedded: false,
+        onClose: () => _handleFullScreenBack(context),
+        onOpenPeopleBalances: widget.onOpenPeopleBalances,
+      );
+    }
+    final String navTitle = 'SMS Inbox';
+    const bool canPopRoute = true;
 
     return FinanceThemeScope(
       child: PopScope<Object?>(
@@ -2833,35 +2875,15 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   leading: DaywellIconButton(
                     key: const ValueKey<String>('sms_review_back_btn'),
                     icon: DaywellIcons.back,
-                    tooltip: isEditingReviewDraft
-                        ? 'Back to draft details'
-                        : (_openedReviewFromInbox && reviewDraftId != null
-                            ? 'Back to SMS Inbox'
-                            : 'Back'),
-                    semanticLabel: isEditingReviewDraft
-                        ? 'Back to draft details'
-                        : (_openedReviewFromInbox && reviewDraftId != null
-                            ? 'Back to SMS Inbox'
-                            : 'Back'),
+                    tooltip: 'Back',
+                    semanticLabel: 'Back',
                     onPressed: () => _handleFullScreenBack(context),
                   ),
                   title: navTitle,
-                  actions: reviewDraftId == null
-                      ? _buildInboxToolbarActions(context, state)
-                      : const <Widget>[],
+                  actions: _buildInboxToolbarActions(context, state),
                 ),
                 Expanded(
-                  child: reviewDraftId != null
-                      ? _buildFullScreenSingleDraftReview(
-                          context,
-                          draftId: reviewDraftId,
-                          draft: reviewDraft,
-                          state: state,
-                          spendableAccounts: spendableAccounts,
-                          transferableAccounts: transferableAccounts,
-                          bottomPadding: bottomInset,
-                        )
-                      : listContentBuilder(bottomInset),
+                  child: listContentBuilder(bottomInset),
                 ),
               ],
             ),

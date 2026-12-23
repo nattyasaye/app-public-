@@ -30,6 +30,7 @@
       "flutter_app/lib/ui/screens/finance/finance_reports_tab.dart",
       "flutter_app/lib/ui/screens/finance/finance_setup_wizard.dart",
       "flutter_app/lib/ui/screens/finance/finance_transactions_tab.dart",
+      "flutter_app/lib/ui/screens/finance/sms_transaction_review_screen.dart",
       "flutter_app/lib/ui/screens/finance_view.dart",
       "flutter_app/lib/ui/widgets/finance/finance_account_carousel.dart",
       "flutter_app/lib/ui/widgets/finance/finance_account_sheets.dart",
@@ -39,6 +40,8 @@
       "flutter_app/lib/ui/widgets/finance/finance_transaction_detail_sheet.dart",
       "flutter_app/lib/ui/widgets/finance/finance_workspace_content_host.dart",
       "flutter_app/lib/ui/widgets/finance/finance_workspace_nav_panel.dart",
+      "flutter_app/lib/ui/widgets/finance/sms_review_edit_sheets.dart",
+      "flutter_app/lib/ui/widgets/finance/sms_vertical_split_editor.dart",
       "flutter_app/lib/ui/widgets/patterns/daywell_nav_bar.dart"
     ],
     "iosMigratedExemptions": {}

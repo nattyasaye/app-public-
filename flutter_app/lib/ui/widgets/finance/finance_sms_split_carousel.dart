@@ -9,6 +9,13 @@ import '../../screens/finance/finance_formatters.dart';
 import '../shared_ui_widgets.dart';
 import 'finance_modal_theme.dart';
 
+/// **Legacy compatibility widget (Stage 2D):** The canonical full-screen and
+/// embedded SMS review screen (`SmsTransactionReviewScreen`) now uses
+/// `SmsVerticalSplitEditor` (`sms_vertical_split_editor.dart`). This file is
+/// retained solely for the legacy `modalSheet` inline editor in
+/// `finance_sms_drafts_sheet.dart` and existing Stage 1 / carousel regression
+/// tests (`showFinanceSmsSplitPortionSheet`, `FinanceSmsSplitCarousel`).
+///
 /// Accessible swipeable card carousel for reviewing and inspecting SMS split
 /// allocations without rendering every expanded form vertically.
 ///
