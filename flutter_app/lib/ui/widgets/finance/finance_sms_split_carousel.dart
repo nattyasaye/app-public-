@@ -130,9 +130,8 @@ class _FinanceSmsSplitCarouselState extends State<FinanceSmsSplitCarousel> {
 
   String _contextLabel(SmsSplitAllocationModel row) {
     if (row.type == SmsSplitAllocationType.personalExpense) {
-      final cat = widget.categories
-          .where((c) => c.id == row.categoryId)
-          .firstOrNull;
+      final cat =
+          widget.categories.where((c) => c.id == row.categoryId).firstOrNull;
       return cat?.name ?? 'Uncategorized expense';
     }
     if (row.type == SmsSplitAllocationType.transfer) {
@@ -161,9 +160,8 @@ class _FinanceSmsSplitCarouselState extends State<FinanceSmsSplitCarousel> {
   }
 
   double _estimateCardHeight(BuildContext context) {
-    final textScale = MediaQuery.textScalerOf(context)
-        .scale(1.0)
-        .clamp(1.0, 2.0);
+    final textScale =
+        MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 2.0);
     final width = MediaQuery.sizeOf(context).width;
     final isNarrow = width < 380;
     final hasFee = widget.feeCents > 0;
@@ -183,19 +181,17 @@ class _FinanceSmsSplitCarouselState extends State<FinanceSmsSplitCarousel> {
     final row = widget.allocations[index];
     final totalCount = widget.allocations.length;
     final isFinalRow = index == totalCount - 1;
-    final showAutoTag = isFinalRow &&
-        totalCount >= 2 &&
-        !widget.finalPortionManualOverride;
+    final showAutoTag =
+        isFinalRow && totalCount >= 2 && !widget.finalPortionManualOverride;
     final carriesFee = widget.feeCents > 0 && row.feeAssigned;
-    final netPrincipalCents = carriesFee
-        ? row.amountCents - widget.feeCents
-        : row.amountCents;
+    final netPrincipalCents =
+        carriesFee ? row.amountCents - widget.feeCents : row.amountCents;
     final feeExceedsSplit =
         carriesFee && row.amountCents > 0 && netPrincipalCents <= 0;
-    final rowDateParsed = (row.occurrenceDate != null &&
-            row.occurrenceDate!.trim().isNotEmpty)
-        ? CalendarDate.tryParse(row.occurrenceDate!.trim())
-        : null;
+    final rowDateParsed =
+        (row.occurrenceDate != null && row.occurrenceDate!.trim().isNotEmpty)
+            ? CalendarDate.tryParse(row.occurrenceDate!.trim())
+            : null;
     final rowDate = rowDateParsed ?? widget.defaultOccurrenceDate;
     final hasCustomDate = rowDate != widget.defaultOccurrenceDate;
     final ctxLabel = _contextLabel(row);
@@ -648,16 +644,15 @@ class _FinanceSmsSplitPortionSheetBodyState
         !widget.readFinalPortionManualOverride();
     final carriesFee = widget.feeCents > 0 && row.feeAssigned;
     final netRowCents = row.amountCents - widget.feeCents;
-    final rowDateParsed = (row.occurrenceDate != null &&
-            row.occurrenceDate!.trim().isNotEmpty)
-        ? CalendarDate.tryParse(row.occurrenceDate!.trim())
-        : null;
+    final rowDateParsed =
+        (row.occurrenceDate != null && row.occurrenceDate!.trim().isNotEmpty)
+            ? CalendarDate.tryParse(row.occurrenceDate!.trim())
+            : null;
     final rowDate = rowDateParsed ?? widget.defaultOccurrenceDate;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
-    final amountFieldLabel = carriesFee
-        ? 'Split total incl. your fee (ETB)'
-        : 'Split amount (ETB)';
+    final amountFieldLabel =
+        carriesFee ? 'Split total incl. your fee (ETB)' : 'Split amount (ETB)';
 
     return SafeArea(
       top: false,
@@ -727,8 +722,7 @@ class _FinanceSmsSplitPortionSheetBodyState
                 ],
                 onChanged: (nextType) {
                   if (nextType == null) return;
-                  final currentRows =
-                      List<SmsSplitAllocationModel>.from(
+                  final currentRows = List<SmsSplitAllocationModel>.from(
                     widget.readAllocations(),
                   );
                   const fallbackCatId =
@@ -781,8 +775,7 @@ class _FinanceSmsSplitPortionSheetBodyState
                 onChanged: (raw) {
                   final parsed =
                       FinanceSmsParsers.parseSmsAmountToCents(raw) ?? 0;
-                  final currentRows =
-                      List<SmsSplitAllocationModel>.from(
+                  final currentRows = List<SmsSplitAllocationModel>.from(
                     widget.readAllocations(),
                   );
                   final res =
@@ -808,29 +801,29 @@ class _FinanceSmsSplitPortionSheetBodyState
                           '${FinanceUiFormatters.formatEtbCents(netRowCents)} '
                           '· your fee '
                           '${FinanceUiFormatters.formatEtbCents(
-                            widget.feeCents,
-                          )} is never added to their balance'
+                          widget.feeCents,
+                        )} is never added to their balance'
                       : row.type == SmsSplitAllocationType.transfer
                           ? 'Transfer '
                               '${FinanceUiFormatters.formatEtbCents(
-                                netRowCents,
-                              )} + your fee '
+                              netRowCents,
+                            )} + your fee '
                               '${FinanceUiFormatters.formatEtbCents(
-                                widget.feeCents,
-                              )} = '
+                              widget.feeCents,
+                            )} = '
                               '${FinanceUiFormatters.formatEtbCents(
-                                row.amountCents,
-                              )}'
+                              row.amountCents,
+                            )}'
                           : 'Principal '
                               '${FinanceUiFormatters.formatEtbCents(
-                                netRowCents,
-                              )} + fee '
+                              netRowCents,
+                            )} + fee '
                               '${FinanceUiFormatters.formatEtbCents(
-                                widget.feeCents,
-                              )} = '
+                              widget.feeCents,
+                            )} = '
                               '${FinanceUiFormatters.formatEtbCents(
-                                row.amountCents,
-                              )}',
+                              row.amountCents,
+                            )}',
                   style: textTheme.labelSmall?.copyWith(
                     color: semantic.textSecondary,
                     fontFeatures: const [FontFeature.tabularFigures()],
@@ -873,8 +866,7 @@ class _FinanceSmsSplitPortionSheetBodyState
                         initialDate: rowDate,
                       );
                       if (picked != null && mounted) {
-                        final currentRows =
-                            List<SmsSplitAllocationModel>.from(
+                        final currentRows = List<SmsSplitAllocationModel>.from(
                           widget.readAllocations(),
                         );
                         currentRows[idx] = currentRows[idx].copyWith(
@@ -897,8 +889,7 @@ class _FinanceSmsSplitPortionSheetBodyState
                       : null,
                   items: widget.categoryItems,
                   onChanged: (catId) {
-                    final currentRows =
-                        List<SmsSplitAllocationModel>.from(
+                    final currentRows = List<SmsSplitAllocationModel>.from(
                       widget.readAllocations(),
                     );
                     currentRows[idx] = currentRows[idx].copyWith(
@@ -928,8 +919,7 @@ class _FinanceSmsSplitPortionSheetBodyState
                       ),
                   ],
                   onChanged: (destId) {
-                    final currentRows =
-                        List<SmsSplitAllocationModel>.from(
+                    final currentRows = List<SmsSplitAllocationModel>.from(
                       widget.readAllocations(),
                     );
                     currentRows[idx] = currentRows[idx].copyWith(
@@ -960,8 +950,7 @@ class _FinanceSmsSplitPortionSheetBodyState
                       ),
                   ],
                   onChanged: (partyId) {
-                    final currentRows =
-                        List<SmsSplitAllocationModel>.from(
+                    final currentRows = List<SmsSplitAllocationModel>.from(
                       widget.readAllocations(),
                     );
                     final clean =
@@ -1037,8 +1026,7 @@ class _FinanceSmsSplitPortionSheetBodyState
                 initialValue: row.description ?? '',
                 label: 'Description (optional)',
                 onChanged: (val) {
-                  final currentRows =
-                      List<SmsSplitAllocationModel>.from(
+                  final currentRows = List<SmsSplitAllocationModel>.from(
                     widget.readAllocations(),
                   );
                   currentRows[idx] = currentRows[idx].copyWith(
@@ -1065,8 +1053,7 @@ class _FinanceSmsSplitPortionSheetBodyState
                     borderRadius:
                         BorderRadius.circular(SharedDesignTokens.radiusSm),
                     onTap: () {
-                      final currentRows =
-                          List<SmsSplitAllocationModel>.from(
+                      final currentRows = List<SmsSplitAllocationModel>.from(
                         widget.readAllocations(),
                       );
                       final updated = [
@@ -1135,8 +1122,7 @@ class _FinanceSmsSplitPortionSheetBodyState
                       size: DaywellButtonSize.compact,
                       leadingIcon: Icons.delete_outline,
                       onPressed: () {
-                        final currentRows =
-                            List<SmsSplitAllocationModel>.from(
+                        final currentRows = List<SmsSplitAllocationModel>.from(
                           widget.readAllocations(),
                         );
                         final res = FinanceSmsParsers.removeSmsSplitPortion(

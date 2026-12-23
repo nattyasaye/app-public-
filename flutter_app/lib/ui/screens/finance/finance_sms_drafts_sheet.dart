@@ -3249,12 +3249,12 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   isCreditFeeOutsideEdit
                       ? 'Original SMS credit: '
                           '${FinanceUiFormatters.formatEtbCents(
-                            smsOriginalTotalCents,
-                          )}'
+                          smsOriginalTotalCents,
+                        )}'
                       : 'Original SMS total: '
                           '${FinanceUiFormatters.formatEtbCents(
-                            smsOriginalTotalCents,
-                          )}',
+                          smsOriginalTotalCents,
+                        )}',
                   style: textTheme.labelSmall?.copyWith(
                     color: semantic.textMuted,
                     fontFeatures: const [FontFeature.tabularFigures()],
@@ -3785,18 +3785,18 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                         if (draft.serviceFeeCents > 0)
                           'Service '
                               '${FinanceUiFormatters.formatEtbCents(
-                                draft.serviceFeeCents,
-                              )}',
+                            draft.serviceFeeCents,
+                          )}',
                         if (draft.vatCents > 0)
                           'VAT '
                               '${FinanceUiFormatters.formatEtbCents(
-                                draft.vatCents,
-                              )}',
+                            draft.vatCents,
+                          )}',
                         if (draft.otherChargesCents > 0)
                           'Other '
                               '${FinanceUiFormatters.formatEtbCents(
-                                draft.otherChargesCents,
-                              )}',
+                            draft.otherChargesCents,
+                          )}',
                       ].join(' · '),
                       style: textTheme.labelSmall?.copyWith(
                         color: semantic.textMuted,
@@ -4136,16 +4136,16 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                       DaywellStatusBadge(
                         label: 'Total: '
                             '${FinanceUiFormatters.formatEtbCents(
-                              splitValidation.originalCents,
-                            )}',
+                          splitValidation.originalCents,
+                        )}',
                         tone: DaywellStatusTone.info,
                         showIcon: false,
                       ),
                       DaywellStatusBadge(
                         label: 'Allocated: '
                             '${FinanceUiFormatters.formatEtbCents(
-                              splitValidation.allocatedCents,
-                            )}',
+                          splitValidation.allocatedCents,
+                        )}',
                         tone: splitValidation.remainingCents == 0
                             ? DaywellStatusTone.success
                             : DaywellStatusTone.warning,
@@ -4155,12 +4155,12 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                         label: splitValidation.remainingCents < 0
                             ? 'Excess: '
                                 '${FinanceUiFormatters.formatEtbCents(
-                                  -splitValidation.remainingCents,
-                                )}'
+                                -splitValidation.remainingCents,
+                              )}'
                             : 'Remaining: '
                                 '${FinanceUiFormatters.formatEtbCents(
-                                  splitValidation.remainingCents,
-                                )}',
+                                splitValidation.remainingCents,
+                              )}',
                         tone: splitValidation.remainingCents == 0
                             ? DaywellStatusTone.success
                             : DaywellStatusTone.error,
@@ -4170,8 +4170,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                         DaywellStatusBadge(
                           label: 'Fee: '
                               '${FinanceUiFormatters.formatEtbCents(
-                                feesCents,
-                              )}',
+                            feesCents,
+                          )}',
                           tone: DaywellStatusTone.info,
                           showIcon: false,
                         ),
@@ -4193,19 +4193,19 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                         final message = assignedIndices.length == 1
                             ? 'Transaction fee: '
                                 '${FinanceUiFormatters.formatEtbCents(
-                                  feesCents,
-                                )} (your personal fee) reconciled on Split '
+                                feesCents,
+                              )} (your personal fee) reconciled on Split '
                                 '${assignedIndices.first + 1}.'
                             : assignedIndices.length > 1
                                 ? 'Transaction fee: '
                                     '${FinanceUiFormatters.formatEtbCents(
-                                      feesCents,
-                                    )} — Select exactly one split (currently '
+                                    feesCents,
+                                  )} — Select exactly one split (currently '
                                     '${assignedIndices.length} selected).'
                                 : 'Transaction fee: '
                                     '${FinanceUiFormatters.formatEtbCents(
-                                      feesCents,
-                                    )} (your personal fee) — Select which '
+                                    feesCents,
+                                  )} (your personal fee) — Select which '
                                     'single split carries this fee before '
                                     'approving.';
                         return DaywellStatusBanner(

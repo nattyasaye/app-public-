@@ -1185,7 +1185,8 @@ void main() {
 
         Future<void> openSplitEditor(int splitNumber) async {
           await scrollToAndTap(find.text('Edit split').first, delta: 200);
-          if (find.textContaining(RegExp('^Edit split $splitNumber of '))
+          if (find
+              .textContaining(RegExp('^Edit split $splitNumber of '))
               .evaluate()
               .isEmpty) {
             await tester.tap(find.byTooltip('Close').last);
