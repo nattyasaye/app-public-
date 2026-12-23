@@ -167,11 +167,16 @@ void main() {
         expect(find.byKey(const ValueKey<String>('sms_review_fee_row')),
             findsOneWidget);
         // Original SMS is one tap from the toolbar without scrolling.
-        expect(find.byKey(const ValueKey<String>('sms_review_original_sms_btn')), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('sms_review_ignore_btn')), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('sms_review_approve_btn')), findsOneWidget);
+        expect(
+            find.byKey(const ValueKey<String>('sms_review_original_sms_btn')),
+            findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_review_ignore_btn')),
+            findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_review_approve_btn')),
+            findsOneWidget);
 
-        await tester.tap(find.byKey(const ValueKey<String>('sms_review_back_btn')));
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_review_back_btn')));
         await tester.pumpAndSettle();
         expect(find.byType(SmsTransactionReviewScreen), findsNothing);
         expect(find.text('SMS Inbox'), findsOneWidget);
@@ -205,24 +210,37 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const ValueKey<String>('sms_review_type_trigger')));
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_review_type_trigger')));
         await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey<String>('sms_type_option_expense')), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('sms_type_option_transfer')), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('sms_type_option_lend')), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('sms_type_option_repayDebt')), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('sms_type_option_income')), findsNothing);
-        expect(find.byKey(const ValueKey<String>('sms_type_option_borrow')), findsNothing);
+        expect(find.byKey(const ValueKey<String>('sms_type_option_expense')),
+            findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_type_option_transfer')),
+            findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_type_option_lend')),
+            findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_type_option_repayDebt')),
+            findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_type_option_income')),
+            findsNothing);
+        expect(find.byKey(const ValueKey<String>('sms_type_option_borrow')),
+            findsNothing);
 
         // Select Lend -> hides Category, shows Person, hides empty optional Due date until More details.
-        await tester.tap(find.byKey(const ValueKey<String>('sms_type_option_lend')));
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_type_option_lend')));
         await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey<String>('sms_review_category_row')), findsNothing);
-        expect(find.byKey(const ValueKey<String>('sms_review_person_row')), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('sms_review_due_date_row')), findsNothing);
-        await tester.tap(find.byKey(const ValueKey<String>('sms_review_more_details_toggle')));
+        expect(find.byKey(const ValueKey<String>('sms_review_category_row')),
+            findsNothing);
+        expect(find.byKey(const ValueKey<String>('sms_review_person_row')),
+            findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_review_due_date_row')),
+            findsNothing);
+        await tester.tap(find
+            .byKey(const ValueKey<String>('sms_review_more_details_toggle')));
         await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey<String>('sms_review_due_date_row')), findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_review_due_date_row')),
+            findsOneWidget);
 
         // Incoming types: Income, Transfer, Borrow, Collect repayment.
         await tester.pumpWidget(
@@ -235,13 +253,21 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const ValueKey<String>('sms_review_type_trigger')));
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_review_type_trigger')));
         await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey<String>('sms_type_option_income')), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('sms_type_option_transfer')), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('sms_type_option_borrow')), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('sms_type_option_collectRepayment')), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('sms_type_option_expense')), findsNothing);
+        expect(find.byKey(const ValueKey<String>('sms_type_option_income')),
+            findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_type_option_transfer')),
+            findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_type_option_borrow')),
+            findsOneWidget);
+        expect(
+            find.byKey(
+                const ValueKey<String>('sms_type_option_collectRepayment')),
+            findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_type_option_expense')),
+            findsNothing);
       },
     );
 
@@ -267,16 +293,21 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const ValueKey<String>('sms_review_amount_trigger')));
+        await tester.tap(
+            find.byKey(const ValueKey<String>('sms_review_amount_trigger')));
         await tester.pumpAndSettle();
 
         expect(find.text('Amount & Fee'), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('sms_fee_sheet_pinned_footer')), findsOneWidget);
+        expect(
+            find.byKey(const ValueKey<String>('sms_fee_sheet_pinned_footer')),
+            findsOneWidget);
         expect(find.text('Detected SMS breakdown'), findsOneWidget);
         expect(find.text('Service charge'), findsOneWidget);
         expect(find.text('VAT'), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('sms_fee_mode_included')), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('sms_fee_mode_on_top')), findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_fee_mode_included')),
+            findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_fee_mode_on_top')),
+            findsOneWidget);
         // Cancel and Done are outside the scrollable ListView.
         expect(
           find.ancestor(
@@ -292,7 +323,8 @@ void main() {
           '-5',
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey<String>('sms_fee_sheet_done_btn')));
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_fee_sheet_done_btn')));
         await tester.pumpAndSettle();
         expect(find.text('Amount & Fee'), findsOneWidget);
         expect(find.text('-5'), findsOneWidget);
@@ -303,9 +335,11 @@ void main() {
           '2.30',
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey<String>('sms_fee_mode_on_top')));
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_fee_mode_on_top')));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey<String>('sms_fee_sheet_done_btn')));
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_fee_sheet_done_btn')));
         await tester.pumpAndSettle();
         expect(find.text('Charged on top'), findsOneWidget);
       },
@@ -334,7 +368,8 @@ void main() {
         await tester.pumpAndSettle();
 
         // Original SMS opens directly from the toolbar without scrolling.
-        await tester.tap(find.byKey(const ValueKey<String>('sms_review_original_sms_btn')));
+        await tester.tap(
+            find.byKey(const ValueKey<String>('sms_review_original_sms_btn')));
         await tester.pumpAndSettle();
 
         expect(find.text('Original SMS'), findsWidgets);
@@ -382,9 +417,11 @@ void main() {
         expect(find.text('Approve Transfer'), findsOneWidget);
 
         final entriesBefore = fixture.controller.state.journalEntries.length;
-        await tester.tap(find.byKey(const ValueKey<String>('sms_review_approve_btn')));
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_review_approve_btn')));
         await tester.pumpAndSettle();
-        expect(fixture.controller.state.journalEntries.length, entriesBefore + 1);
+        expect(
+            fixture.controller.state.journalEntries.length, entriesBefore + 1);
       },
     );
 
@@ -394,7 +431,11 @@ void main() {
         final fixture = await _createFixture(tester);
         await tester.runAsync(() async {
           await fixture.controller.importSmsMessages(
-            rawMessages: const [_kNoticeSms, _kExpenseWithFeeSms, _kDupExpenseSms],
+            rawMessages: const [
+              _kNoticeSms,
+              _kExpenseWithFeeSms,
+              _kDupExpenseSms
+            ],
             receivedAtUtc: DateTime.utc(2026, 11, 22, 10, 20),
           );
         });
@@ -426,15 +467,21 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey<String>('sms_review_approve_btn')));
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_review_approve_btn')));
         await tester.pumpAndSettle();
         expect(find.text('Possible duplicate or match'), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('sms_dup_cancel_btn')), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('sms_dup_ignore_btn')), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('sms_dup_confirm_approve_btn')), findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_dup_cancel_btn')),
+            findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_dup_ignore_btn')),
+            findsOneWidget);
+        expect(
+            find.byKey(const ValueKey<String>('sms_dup_confirm_approve_btn')),
+            findsOneWidget);
 
         // Cancel leaves draft pending.
-        await tester.tap(find.byKey(const ValueKey<String>('sms_dup_cancel_btn')));
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_dup_cancel_btn')));
         await tester.pumpAndSettle();
         final afterCancel = fixture.controller.state.smsDrafts
             .firstWhere((d) => d.id == dupDraft.id);
@@ -465,7 +512,8 @@ void main() {
         await tester.pumpAndSettle();
 
         // Edit description directly from hero -> dirty state exposes Cancel & Save.
-        await tester.tap(find.byKey(const ValueKey<String>('sms_review_description_trigger')));
+        await tester.tap(find
+            .byKey(const ValueKey<String>('sms_review_description_trigger')));
         await tester.pumpAndSettle();
         await tester.enterText(
           find.byKey(const ValueKey<String>('sms_text_edit_field')),
@@ -474,16 +522,21 @@ void main() {
         await tester.tap(find.text('Done'));
         await tester.pumpAndSettle();
 
-        expect(find.byKey(const ValueKey<String>('sms_review_save_btn')), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('sms_review_cancel_edits_btn')), findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_review_save_btn')),
+            findsOneWidget);
+        expect(
+            find.byKey(const ValueKey<String>('sms_review_cancel_edits_btn')),
+            findsOneWidget);
 
         // Cancel genuinely discards edits.
-        await tester.tap(find.byKey(const ValueKey<String>('sms_review_cancel_edits_btn')));
+        await tester.tap(
+            find.byKey(const ValueKey<String>('sms_review_cancel_edits_btn')));
         await tester.pumpAndSettle();
         expect(find.text('Updated Cafe Visit'), findsNothing);
 
         // Edit again and trigger Back -> unsaved-changes prompt appears.
-        await tester.tap(find.byKey(const ValueKey<String>('sms_review_description_trigger')));
+        await tester.tap(find
+            .byKey(const ValueKey<String>('sms_review_description_trigger')));
         await tester.pumpAndSettle();
         await tester.enterText(
           find.byKey(const ValueKey<String>('sms_text_edit_field')),
@@ -492,7 +545,8 @@ void main() {
         await tester.tap(find.text('Done'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const ValueKey<String>('sms_review_back_btn')));
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_review_back_btn')));
         await tester.pumpAndSettle();
         expect(find.text('Unsaved Changes'), findsOneWidget);
         expect(find.text('Save'), findsWidgets);
@@ -505,7 +559,8 @@ void main() {
         expect(find.text('Saved Draft Title'), findsWidgets);
 
         // Tap Save -> persists edit WITHOUT approving.
-        await tester.tap(find.byKey(const ValueKey<String>('sms_review_save_btn')));
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_review_save_btn')));
         await tester.pumpAndSettle();
         final reloaded = fixture.controller.state.smsDrafts
             .firstWhere((d) => d.id == draft.id);
@@ -580,7 +635,8 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(ValueKey<String>('sms_inbox_row_${draft.id}')));
+        await tester
+            .tap(find.byKey(ValueKey<String>('sms_inbox_row_${draft.id}')));
         await tester.pumpAndSettle();
         expect(find.byType(SmsTransactionReviewScreen), findsOneWidget);
         expect(tester.takeException(), isNull);
@@ -614,20 +670,31 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.byKey(const ValueKey<String>('sms_review_fee_row')), findsNothing);
-        expect(find.byKey(const ValueKey<String>('sms_review_payee_row')), findsNothing);
-        expect(find.byKey(const ValueKey<String>('sms_review_more_details_toggle')), findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_review_fee_row')),
+            findsNothing);
+        expect(find.byKey(const ValueKey<String>('sms_review_payee_row')),
+            findsNothing);
+        expect(
+            find.byKey(
+                const ValueKey<String>('sms_review_more_details_toggle')),
+            findsOneWidget);
 
-        await tester.tap(find.byKey(const ValueKey<String>('sms_review_more_details_toggle')));
+        await tester.tap(find
+            .byKey(const ValueKey<String>('sms_review_more_details_toggle')));
         await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey<String>('sms_review_fee_row')), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('sms_review_payee_row')), findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_review_fee_row')),
+            findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_review_payee_row')),
+            findsOneWidget);
 
         // Open Amount & Fee sheet under keyboard insets -> Cancel/Done stay visible.
-        await tester.tap(find.byKey(const ValueKey<String>('sms_review_amount_trigger')));
+        await tester.tap(
+            find.byKey(const ValueKey<String>('sms_review_amount_trigger')));
         await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey<String>('sms_fee_sheet_cancel_btn')), findsOneWidget);
-        expect(find.byKey(const ValueKey<String>('sms_fee_sheet_done_btn')), findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_fee_sheet_cancel_btn')),
+            findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('sms_fee_sheet_done_btn')),
+            findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
@@ -654,17 +721,22 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const ValueKey<String>('sms_review_type_trigger')));
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_review_type_trigger')));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey<String>('sms_type_option_lend')));
-        await tester.pumpAndSettle();
-
-        await tester.tap(find.byKey(const ValueKey<String>('sms_review_person_row')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(ValueKey<String>('sms_person_option_${fixture.sara.id}')));
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_type_option_lend')));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const ValueKey<String>('sms_review_approve_btn')));
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_review_person_row')));
+        await tester.pumpAndSettle();
+        await tester.tap(find
+            .byKey(ValueKey<String>('sms_person_option_${fixture.sara.id}')));
+        await tester.pumpAndSettle();
+
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_review_approve_btn')));
         await tester.pumpAndSettle();
 
         final createdDebt = fixture.controller.state.debts.single;

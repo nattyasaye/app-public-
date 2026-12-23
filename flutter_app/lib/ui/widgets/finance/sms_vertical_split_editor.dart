@@ -211,14 +211,14 @@ class SmsVerticalSplitEditor extends StatelessWidget {
         allocations.first.type != SmsSplitAllocationType.personalExpense;
 
     final feeAssignedCount = allocations.where((a) => a.feeAssigned).length;
-    final principalAllocated =
-        validation.personalPrincipalCents +
-            validation.receivablePrincipalCents +
-            validation.transferPrincipalCents;
-    final displayAllocatedPrincipal =
-        validation.isFeeAssignmentValid && feeCents > 0 && principalAllocated > 0
-            ? principalAllocated
-            : validation.allocatedCents;
+    final principalAllocated = validation.personalPrincipalCents +
+        validation.receivablePrincipalCents +
+        validation.transferPrincipalCents;
+    final displayAllocatedPrincipal = validation.isFeeAssignmentValid &&
+            feeCents > 0 &&
+            principalAllocated > 0
+        ? principalAllocated
+        : validation.allocatedCents;
 
     final compactRowPadding = EdgeInsets.symmetric(
       horizontal: metrics.spacingMd,
@@ -440,9 +440,7 @@ class _SmsSplitReconciliationCardState
     final String statusValue = remaining == 0
         ? 'Balanced'
         : FinanceUiFormatters.formatEtbCents(remaining.abs());
-    final Color statusColor = remaining == 0
-        ? semantic.income
-        : semantic.error;
+    final Color statusColor = remaining == 0 ? semantic.income : semantic.error;
 
     return DaywellGroupedSection.finance(
       key: const ValueKey<String>('sms_split_reconciliation_section'),
@@ -1207,9 +1205,8 @@ class _SmsSplitAllocationSheetBodyState
                         key: const ValueKey<String>(
                           'sms_split_sheet_save_btn',
                         ),
-                        label: widget.isNew
-                            ? 'Add allocation'
-                            : 'Save allocation',
+                        label:
+                            widget.isNew ? 'Add allocation' : 'Save allocation',
                         variant: DaywellFinanceButtonVariant.filled,
                         onPressed: _handleSave,
                       ),

@@ -553,7 +553,8 @@ void main() {
         await tester.pumpAndSettle();
 
         // Notice row offers View notice & Ignore notice.
-        await tester.tap(find.byKey(const ValueKey<String>('sms_segment_notices')));
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_segment_notices')));
         await tester.pumpAndSettle();
         await tester.longPress(
           find.byKey(ValueKey<String>('sms_inbox_row_$noticeId')),
@@ -565,7 +566,8 @@ void main() {
         await tester.pumpAndSettle();
 
         // Approved row in History offers View transaction & View original SMS only.
-        await tester.tap(find.byKey(const ValueKey<String>('sms_segment_history')));
+        await tester
+            .tap(find.byKey(const ValueKey<String>('sms_segment_history')));
         await tester.pumpAndSettle();
         await tester.longPress(
           find.byKey(ValueKey<String>('sms_inbox_row_$approvedId')),

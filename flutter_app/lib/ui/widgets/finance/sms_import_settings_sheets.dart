@@ -462,10 +462,9 @@ class _SmsSettingsSheetBodyState extends State<_SmsSettingsSheetBody> {
             permission == DeviceSmsPermissionStatus.permanentlyDenied;
         final isReceiveNotRequested =
             receivePermission == DeviceSmsPermissionStatus.notRequested;
-        final isReceiveDenied =
-            receivePermission == DeviceSmsPermissionStatus.denied ||
-                receivePermission ==
-                    DeviceSmsPermissionStatus.permanentlyDenied;
+        final isReceiveDenied = receivePermission ==
+                DeviceSmsPermissionStatus.denied ||
+            receivePermission == DeviceSmsPermissionStatus.permanentlyDenied;
         final isReceiveGranted =
             receivePermission == DeviceSmsPermissionStatus.granted;
 
@@ -788,7 +787,8 @@ class _SmsSettingsSheetBodyState extends State<_SmsSettingsSheetBody> {
                           else if (lastScan.skippedBecauseLocked)
                             const DaywellStatusBanner.financeCompact(
                               tone: DaywellStatusTone.info,
-                              message: 'Another SMS inbox scan is already running.',
+                              message:
+                                  'Another SMS inbox scan is already running.',
                             ),
                         ],
                       ],

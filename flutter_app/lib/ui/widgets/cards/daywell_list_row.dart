@@ -409,8 +409,7 @@ class DaywellListRow extends StatelessWidget {
       selected: selected,
       label: semanticLabel,
       hint: semanticHint,
-      customSemanticsActions:
-          enabled ? customSemanticsActions : null,
+      customSemanticsActions: enabled ? customSemanticsActions : null,
       child: interactiveBody,
     );
   }

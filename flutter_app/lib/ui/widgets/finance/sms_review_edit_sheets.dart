@@ -494,13 +494,12 @@ Future<String?> showSmsCategoryPickerSheet({
   bool includeFeeFallback = false,
 }) {
   final options = <({String id, String label, bool isArchived})>[];
-  final filtered = categories
-      .where((c) => c.type == type && !c.isArchived)
-      .toList()
-    ..sort((a, b) {
-      final cmp = a.sortOrder.compareTo(b.sortOrder);
-      return cmp != 0 ? cmp : a.name.compareTo(b.name);
-    });
+  final filtered =
+      categories.where((c) => c.type == type && !c.isArchived).toList()
+        ..sort((a, b) {
+          final cmp = a.sortOrder.compareTo(b.sortOrder);
+          return cmp != 0 ? cmp : a.name.compareTo(b.name);
+        });
 
   if (includeFeeFallback &&
       !filtered.any((c) => c.id == SystemControlAccounts.feeCategoryId)) {
@@ -512,8 +511,8 @@ Future<String?> showSmsCategoryPickerSheet({
   }
 
   final parents = filtered
-      .where((c) =>
-          c.parentId == null || !filtered.any((p) => p.id == c.parentId))
+      .where(
+          (c) => c.parentId == null || !filtered.any((p) => p.id == c.parentId))
       .toList(growable: false);
   for (final parent in parents) {
     options.add((id: parent.id, label: parent.name, isArchived: false));
@@ -983,9 +982,8 @@ class _SmsAmountAndFeeSheetBodyState extends State<_SmsAmountAndFeeSheetBody> {
         principalInput: _principalCtrl.text,
         principalManuallyEdited: _principalManuallyEdited,
         feeInput: _isIncome ? '' : _feeCtrl.text,
-        feeIncludedInSmsAmount: _isCreditFeeOutside
-            ? false
-            : _feeIncludedInSmsAmount,
+        feeIncludedInSmsAmount:
+            _isCreditFeeOutside ? false : _feeIncludedInSmsAmount,
         feeModeExplicitlyChosen: _feeModeExplicitlyChosen,
         feeCategoryId: _feeCategoryId,
       );
@@ -1009,9 +1007,8 @@ class _SmsAmountAndFeeSheetBodyState extends State<_SmsAmountAndFeeSheetBody> {
   }
 
   String _feeCategoryName() {
-    final exact = widget.categories
-        .where((c) => c.id == _feeCategoryId)
-        .firstOrNull;
+    final exact =
+        widget.categories.where((c) => c.id == _feeCategoryId).firstOrNull;
     if (exact != null) {
       return exact.isArchived ? '${exact.name} (Archived)' : exact.name;
     }
@@ -1062,9 +1059,7 @@ class _SmsAmountAndFeeSheetBodyState extends State<_SmsAmountAndFeeSheetBody> {
         !_isIncome && !_isCreditFeeOutside && resolved.feeCents > 0;
     final totalLabel = _isIncome
         ? 'Total received'
-        : (_isCreditFeeOutside
-            ? 'Your bank fee'
-            : 'Total deducted');
+        : (_isCreditFeeOutside ? 'Your bank fee' : 'Total deducted');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

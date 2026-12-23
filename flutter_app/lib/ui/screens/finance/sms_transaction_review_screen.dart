@@ -1945,11 +1945,12 @@ class _SmsTransactionReviewScreenState
                 DaywellListRow(
                   key: const ValueKey<String>('sms_review_more_details_toggle'),
                   contentPadding: compactRowPadding,
-                  title: _moreDetailsExpanded ? 'Fewer details' : 'More details',
-                  trailingValue: !_moreDetailsExpanded &&
-                          optionalLabels.isNotEmpty
-                      ? optionalLabels.join(', ')
-                      : null,
+                  title:
+                      _moreDetailsExpanded ? 'Fewer details' : 'More details',
+                  trailingValue:
+                      !_moreDetailsExpanded && optionalLabels.isNotEmpty
+                          ? optionalLabels.join(', ')
+                          : null,
                   trailingValueColor: semantic.labelTertiary,
                   trailing: Icon(
                     _moreDetailsExpanded
@@ -2000,9 +2001,10 @@ class _SmsTransactionReviewScreenState
                 key: const ValueKey<String>('sms_review_more_details_toggle'),
                 contentPadding: compactRowPadding,
                 title: _moreDetailsExpanded ? 'Fewer details' : 'More details',
-                trailingValue: !_moreDetailsExpanded && optionalLabels.isNotEmpty
-                    ? optionalLabels.join(', ')
-                    : null,
+                trailingValue:
+                    !_moreDetailsExpanded && optionalLabels.isNotEmpty
+                        ? optionalLabels.join(', ')
+                        : null,
                 trailingValueColor: semantic.labelTertiary,
                 trailing: Icon(
                   _moreDetailsExpanded
@@ -2067,7 +2069,8 @@ class _SmsTransactionReviewScreenState
               label: 'Ignore ${counterpart.provider.displayName} alert only',
               variant: DaywellFinanceButtonVariant.plain,
               size: DaywellFinanceButtonSize.small,
-              onPressed: _isBusy ? null : () => unawaited(_ignoreDraft(counterpart)),
+              onPressed:
+                  _isBusy ? null : () => unawaited(_ignoreDraft(counterpart)),
             ),
           ),
         ],
@@ -2153,8 +2156,9 @@ class _SmsTransactionReviewScreenState
         amountCents: firstAmount,
         occurrenceDate: values.occurrenceDate.toIsoString(),
         categoryId: defaultCat,
-        description:
-            values.description.trim().isEmpty ? null : values.description.trim(),
+        description: values.description.trim().isEmpty
+            ? null
+            : values.description.trim(),
         feeAssigned: assignFeeToFirst,
       );
       final secondRow = added.copyWith(
@@ -2263,13 +2267,13 @@ class _SmsTransactionReviewScreenState
         final preservedPrincipalCents = carriesFee
             ? (single.amountCents - resolved.feeCents)
             : single.amountCents;
-        final safePrincipalCents =
-            preservedPrincipalCents > 0 ? preservedPrincipalCents : single.amountCents;
-        final parsedDate =
-            (single.occurrenceDate != null &&
-                    single.occurrenceDate!.trim().isNotEmpty)
-                ? CalendarDate.tryParse(single.occurrenceDate!.trim())
-                : null;
+        final safePrincipalCents = preservedPrincipalCents > 0
+            ? preservedPrincipalCents
+            : single.amountCents;
+        final parsedDate = (single.occurrenceDate != null &&
+                single.occurrenceDate!.trim().isNotEmpty)
+            ? CalendarDate.tryParse(single.occurrenceDate!.trim())
+            : null;
         final preservedDesc = (single.description?.trim().isNotEmpty ?? false)
             ? single.description!.trim()
             : latest.description;
@@ -2370,8 +2374,9 @@ class _SmsTransactionReviewScreenState
     Future<void> openAddAllocationSheet() async {
       final defaultCat = values.categoryId ??
           SystemControlAccounts.canonicalDefaultExpenseCategoryId;
-      final prefillAmount =
-          splitValidation.remainingCents > 0 ? splitValidation.remainingCents : 0;
+      final prefillAmount = splitValidation.remainingCents > 0
+          ? splitValidation.remainingCents
+          : 0;
       final res = await showSmsSplitAllocationSheet(
         context,
         controller: widget.controller,
@@ -2670,7 +2675,9 @@ class _SmsTransactionReviewScreenState
           ),
           SizedBox(height: metrics.spacingMd),
         ],
-        if (isApproved && resolution != null && resolution.hasAnyEntryReference) ...[
+        if (isApproved &&
+            resolution != null &&
+            resolution.hasAnyEntryReference) ...[
           DaywellGroupedSection.finance(
             title: resolution.isSplit
                 ? 'Created transactions (${resolution.portions.length})'
@@ -2690,7 +2697,8 @@ class _SmsTransactionReviewScreenState
                           portion.vm!,
                         )
                       : null,
-                  showChevron: portion.available && portion.resolvedEntryId != null,
+                  showChevron:
+                      portion.available && portion.resolvedEntryId != null,
                   onTap: portion.available && portion.resolvedEntryId != null
                       ? () => unawaited(
                             _inspectApprovedEntry(portion.resolvedEntryId!),
@@ -2739,7 +2747,8 @@ class _SmsTransactionReviewScreenState
     }
 
     Widget barContent;
-    if (draft.status == SmsDraftStatus.unrecognized || draft.isNonLedgerNotice) {
+    if (draft.status == SmsDraftStatus.unrecognized ||
+        draft.isNonLedgerNotice) {
       barContent = DaywellButton.finance(
         key: const ValueKey<String>('sms_review_ignore_btn'),
         label: 'Ignore Notice',

@@ -185,7 +185,8 @@ class FinanceTransactionDetailSheet {
     if (actions.isEmpty) return;
 
     unawaited(HapticFeedback.mediumImpact());
-    final selected = await showDaywellActionSheet<FinanceTransactionContextAction>(
+    final selected =
+        await showDaywellActionSheet<FinanceTransactionContextAction>(
       context: context,
       useFinanceTheme: true,
       title: vm.title,

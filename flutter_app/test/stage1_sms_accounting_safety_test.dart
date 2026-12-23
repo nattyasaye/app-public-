@@ -80,7 +80,8 @@ Future<
     );
   }
 
-  final fixture = tester != null ? (await tester.runAsync(build))! : await build();
+  final fixture =
+      tester != null ? (await tester.runAsync(build))! : await build();
   addTearDown(() async {
     if (tester != null) {
       await tester.pumpWidget(const SizedBox.shrink());
@@ -147,8 +148,7 @@ void main() {
 
   group('Stage 1 — Principal, Fee Basis & Parser Correctness', () {
     test('1. ETB 70 principal + ETB 1 fee = ETB 71 total (fee-inclusive)', () {
-      const sms =
-          'You have transferred ETB 71.00 to Cafe Corner (0911000011) '
+      const sms = 'You have transferred ETB 71.00 to Cafe Corner (0911000011) '
           'on 15/11/2026 09:00:00. The service fee is ETB 1.00. '
           'Total paid is ETB 71.00. Your transaction number is SYNTB71INC.';
 
@@ -179,9 +179,10 @@ void main() {
       expect(resolved.smsTotalCents, 7100);
     });
 
-    test('2. ETB 71 principal + ETB 1 additional fee = ETB 72 total (charged on top)', () {
-      const sms =
-          'You have transferred ETB 71.00 to Cafe Corner (0911000011) '
+    test(
+        '2. ETB 71 principal + ETB 1 additional fee = ETB 72 total (charged on top)',
+        () {
+      const sms = 'You have transferred ETB 71.00 to Cafe Corner (0911000011) '
           'on 15/11/2026 09:05:00. The service fee is ETB 1.00. '
           'Total paid is ETB 72.00. Your transaction number is SYNTB72TOP.';
 
@@ -364,7 +365,9 @@ void main() {
       },
     );
 
-    test('10. Telebirr extracts service fee, VAT, and Disaster Recovery without double-counting; BOA & CBE preserved', () {
+    test(
+        '10. Telebirr extracts service fee, VAT, and Disaster Recovery without double-counting; BOA & CBE preserved',
+        () {
       const telebirrSms =
           'You have transferred ETB 1,012.00 to Test Merchant (0911000033) '
           'on 15/11/2026 09:30:00. Service charge of ETB 10.00, '
@@ -408,7 +411,9 @@ void main() {
       expect(boa.provider, SmsProvider.boa);
     });
 
-    test('11. Telebirr supports inclusive of / incl. and Total debited / total debit wording', () {
+    test(
+        '11. Telebirr supports inclusive of / incl. and Total debited / total debit wording',
+        () {
       const inclusiveSms =
           'You have transferred ETB 71.00 incl. service fee of ETB 1.00 '
           'to Mini Mart (0911000044) on 15/11/2026 09:40:00. '
@@ -438,7 +443,9 @@ void main() {
   });
 
   group('Stage 1 — Split Reconciliation & Input Validation', () {
-    test('5, 6, 7, 8. Split fee assignment never double-counts 71 + 1 = 72, tracks moves/removals, rejects fee >= split', () {
+    test(
+        '5, 6, 7, 8. Split fee assignment never double-counts 71 + 1 = 72, tracks moves/removals, rejects fee >= split',
+        () {
       final initial = FinanceSmsParsers.initializeSmsSplitAllocations(
         totalAmountCents: 7100,
         defaultCategoryId: 'cat-food',
@@ -628,11 +635,13 @@ void main() {
                       defaultOccurrenceDate:
                           CalendarDate(year: 2026, month: 11, day: 15),
                       categoryItems: const [
-                        DropdownMenuItem(value: 'cat-food', child: Text('Food')),
+                        DropdownMenuItem(
+                            value: 'cat-food', child: Text('Food')),
                       ],
                       destAccounts: const [],
                       activeParties: const [],
-                      onUpdateAllocations: (next, {finalPortionManualOverride}) {
+                      onUpdateAllocations: (next,
+                          {finalPortionManualOverride}) {
                         rows = next;
                       },
                       onCreateParty: () async => null,
@@ -674,7 +683,8 @@ void main() {
     );
   });
 
-  group('Stage 1 — Approval Safety, Atomic Pair Dismiss & Accounting Integrity', () {
+  group('Stage 1 — Approval Safety, Atomic Pair Dismiss & Accounting Integrity',
+      () {
     testWidgets(
       '12. Inline Save & Approve enforces duplicate/pair confirmation dialog without losing edits on Cancel',
       (WidgetTester tester) async {
@@ -746,7 +756,9 @@ void main() {
       },
     );
 
-    test('13. Matched transfer pair cannot be posted twice via repository guard', () async {
+    test(
+        '13. Matched transfer pair cannot be posted twice via repository guard',
+        () async {
       final fixture = await _createDbFixture();
       const cbeMsg =
           'Dear Customer, your account 1****2345 has been debited with ETB 1,000.00. '
