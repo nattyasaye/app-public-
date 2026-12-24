@@ -358,8 +358,7 @@ void main() {
         expect(find.text('Open Transfer'), findsOneWidget);
         expect(
           find.byWidgetPredicate(
-            (w) =>
-                w is DaywellStatusBanner && w.actionLabel == 'Open Transfer',
+            (w) => w is DaywellStatusBanner && w.actionLabel == 'Open Transfer',
           ),
           findsOneWidget,
         );
