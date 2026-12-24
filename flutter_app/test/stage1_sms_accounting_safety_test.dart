@@ -84,6 +84,10 @@ Future<
     if (tester != null) {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
+      for (var i = 0; i < 6; i++) {
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump();
+      }
       fixture.controller.dispose();
       await tester.runAsync(
         () => fixture.db.close().timeout(const Duration(seconds: 10)),
