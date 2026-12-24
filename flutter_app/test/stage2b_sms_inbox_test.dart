@@ -642,8 +642,13 @@ void main() {
         expect(find.text('No SMS history yet'), findsOneWidget);
 
         // 320dp width & 1.6x text scale without overflow.
+        // Use a fresh fixture so importSmsMessages runs before the sheet's
+        // initState schedules refreshSmsInboxStatus inside FakeAsync.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        final narrowFixture = await _createFixture(tester);
         await tester.runAsync(() async {
-          await fixture.controller.importSmsMessages(
+          await narrowFixture.controller.importSmsMessages(
             rawMessages: const [
               _kCbeReadyExpenseSms,
               _kBoaNeedsAttentionSms,
@@ -654,7 +659,8 @@ void main() {
         await tester.pumpWidget(
           _wrap(
             FinanceSmsDraftsSheet(
-              controller: fixture.controller,
+              key: const ValueKey<String>('sms_inbox_narrow_320'),
+              controller: narrowFixture.controller,
               presentationMode: FinanceSmsDraftsPresentationMode.fullScreen,
             ),
             size: const Size(320, 740),
