@@ -346,9 +346,14 @@ void main() {
         expect(find.text('Split Expense'), findsOneWidget);
         expect(find.text('Lend'), findsOneWidget);
         expect(find.text('Borrow'), findsOneWidget);
-        await tester.ensureVisible(find.text('SMS Import'));
-        await _settle(tester);
-        await tester.tap(find.text('SMS Import'));
+        expect(find.text('SMS Import'), findsNothing);
+        final smsInboxButton = find.byTooltip('SMS Inbox');
+        expect(smsInboxButton, findsOneWidget);
+        expect(
+          tester.getSize(smsInboxButton).height,
+          greaterThanOrEqualTo(48.0),
+        );
+        await tester.tap(smsInboxButton);
         await _settle(tester);
         expect(smsOpened, 1);
       },

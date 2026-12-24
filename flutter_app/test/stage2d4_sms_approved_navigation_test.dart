@@ -79,6 +79,8 @@ void main() {
       '1, 2, 6 & 7. Approved single and multi-portion split SMS drafts resolve SmsDraftsTable.approvedEntryId + device_sms_draft_review_edits_json, open exact FinanceTransactionDetailSheet sequentially, and Close returns to SMS Approved',
       (WidgetTester tester) async {
         final fixture = await _createFixture(tester);
+        late String singleDraftId;
+        late String splitDraftId;
         late String singleEntryId;
         late String splitPortion1Id;
         late String splitPortion2Id;
@@ -103,6 +105,8 @@ void main() {
           final splitDraft = drafts.firstWhere(
             (d) => d.rawSmsText.contains('TB2D4SPLIT'),
           );
+          singleDraftId = singleDraft.id;
+          splitDraftId = splitDraft.id;
 
           final singleEntry = await fixture.controller.approveSmsDraft(
             draftId: singleDraft.id,
@@ -198,55 +202,46 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Switch to Approved tab
-        await tester.ensureVisible(find.text('Approved (2)'));
+        // Switch to History segment (Stage 2B/2C inbox UI)
+        final historyTab = find.byKey(
+          const ValueKey<String>('sms_segment_history'),
+        );
+        await tester.ensureVisible(historyTab);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Approved (2)'));
+        expect(find.text('History (2)'), findsOneWidget);
+        await tester.tap(historyTab);
         await tester.pumpAndSettle();
 
-        Future<void> scrollApprovedTargetVisible(Finder target) async {
-          final listScrollable = find.byType(Scrollable).first;
-          if (target.evaluate().isEmpty) {
-            tester.state<ScrollableState>(listScrollable).position.jumpTo(0);
-            await tester.pumpAndSettle();
-            if (target.evaluate().isEmpty) {
-              await tester.scrollUntilVisible(
-                target,
-                150,
-                scrollable: listScrollable,
-              );
-            }
+        Future<void> openHistoryDraft(String draftId) async {
+          final row = find.byKey(ValueKey<String>('sms_inbox_row_$draftId'));
+          if (row.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(
+              row,
+              150,
+              scrollable: find.byType(Scrollable).first,
+            );
           }
-          await tester.ensureVisible(target);
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          await tester.tap(row);
           await tester.pumpAndSettle();
         }
 
-        await scrollApprovedTargetVisible(
-          find.text('Created 2 split transactions'),
-        );
-        expect(find.text('Created 2 split transactions'), findsOneWidget);
-        await scrollApprovedTargetVisible(find.text('Bole Bakery breakfast'));
+        // 1. Open single approved SMS -> inspect linked entry detail + context
+        await openHistoryDraft(singleDraftId);
+        expect(find.text('Ledger transaction'), findsOneWidget);
         expect(find.text('Bole Bakery breakfast'), findsWidgets);
-        await scrollApprovedTargetVisible(find.text('My Tomoca coffee'));
-        expect(find.text('My Tomoca coffee'), findsWidgets);
-        await scrollApprovedTargetVisible(find.text('Sara Tomoca coffee'));
-        expect(find.text('Sara Tomoca coffee'), findsWidgets);
-        // Raw internal IDs must never appear in the calm Approved cards
         expect(find.textContaining(singleEntryId), findsNothing);
-        expect(find.textContaining(splitPortion1Id), findsNothing);
-        expect(find.textContaining(splitPortion2Id), findsNothing);
         expect(
           find.textContaining('device_sms_draft_review_edits_json'),
           findsNothing,
         );
 
-        // 1. Open single approved SMS -> verify detail + SMS context, then Close -> back on SMS Approved
-        final singleTile = find.ancestor(
-          of: find.text('Bole Bakery breakfast'),
-          matching: find.byType(InkWell),
+        final singleEntryRow = find.byKey(
+          ValueKey<String>('sms_review_approved_entry_$singleEntryId'),
         );
-        await scrollApprovedTargetVisible(singleTile);
-        await tester.tap(singleTile);
+        await tester.ensureVisible(singleEntryRow);
+        await tester.tap(singleEntryRow);
         await tester.pumpAndSettle();
         expect(find.text('Transaction information'), findsOneWidget);
         expect(find.text('Original payment & split context'), findsOneWidget);
@@ -261,18 +256,26 @@ void main() {
         await tester.tap(find.byTooltip('Close'));
         await tester.pumpAndSettle();
         expect(find.text('Transaction information'), findsNothing);
-        await scrollApprovedTargetVisible(
-          find.text('Created 2 split transactions'),
-        );
-        expect(find.text('Created 2 split transactions'), findsOneWidget);
+        expect(find.text('Ledger transaction'), findsOneWidget);
 
-        // 2 & 6. Sequentially open Split Portion 1 then Split Portion 2
-        final p1Tile = find.ancestor(
-          of: find.text('My Tomoca coffee'),
-          matching: find.byType(InkWell),
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_back_btn')),
         );
-        await scrollApprovedTargetVisible(p1Tile);
-        await tester.tap(p1Tile);
+        await tester.pumpAndSettle();
+
+        // 2 & 6. Open split approved SMS -> open portion 1 then portion 2
+        await openHistoryDraft(splitDraftId);
+        expect(find.text('Created transactions (2)'), findsOneWidget);
+        expect(find.text('My Tomoca coffee'), findsWidgets);
+        expect(find.text('Sara Tomoca coffee'), findsWidgets);
+        expect(find.textContaining(splitPortion1Id), findsNothing);
+        expect(find.textContaining(splitPortion2Id), findsNothing);
+
+        final p1Row = find.byKey(
+          ValueKey<String>('sms_review_approved_entry_$splitPortion1Id'),
+        );
+        await tester.ensureVisible(p1Row);
+        await tester.tap(p1Row);
         await tester.pumpAndSettle();
         expect(
           find.descendant(
@@ -287,12 +290,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Transaction information'), findsNothing);
 
-        final p2Tile = find.ancestor(
-          of: find.text('Sara Tomoca coffee'),
-          matching: find.byType(InkWell),
+        final p2Row = find.byKey(
+          ValueKey<String>('sms_review_approved_entry_$splitPortion2Id'),
         );
-        await scrollApprovedTargetVisible(p2Tile);
-        await tester.tap(p2Tile);
+        await tester.ensureVisible(p2Row);
+        await tester.tap(p2Row);
         await tester.pumpAndSettle();
         expect(
           find.descendant(
@@ -304,14 +306,10 @@ void main() {
         expect(find.text('Original payment & split context'), findsOneWidget);
         expect(find.text('Sara Tadesse'), findsWidgets);
 
-        // Dismiss -> back cleanly on SMS Approved
         await tester.tap(find.byTooltip('Close'));
         await tester.pumpAndSettle();
         expect(find.text('Transaction information'), findsNothing);
-        await scrollApprovedTargetVisible(
-          find.text('Created 2 split transactions'),
-        );
-        expect(find.text('Created 2 split transactions'), findsOneWidget);
+        expect(find.text('Created transactions (2)'), findsOneWidget);
       },
     );
 
@@ -319,6 +317,10 @@ void main() {
       '3, 4, 5 & 8. Corrected entries resolve via lineage, missing/stale and empty references produce safe fallbacks, and modalSheet mode returns cleanly',
       (WidgetTester tester) async {
         final fixture = await _createFixture(tester);
+        late String corrDraftId;
+        late String missingDraftId;
+        late String emptyDraftId;
+        late String inboxDraftId;
         late String originalSingleId;
         late String replacementSingleId;
 
@@ -351,6 +353,13 @@ void main() {
           final draftEmpty = drafts.firstWhere(
             (d) => d.rawSmsText.contains('TB2D4EMPTY'),
           );
+          final draftInbox = drafts.firstWhere(
+            (d) => d.rawSmsText.contains('TB2D4INBOX'),
+          );
+          corrDraftId = draftCorr.id;
+          missingDraftId = draftMissing.id;
+          emptyDraftId = draftEmpty.id;
+          inboxDraftId = draftInbox.id;
 
           final orig = await fixture.controller.approveSmsDraft(
             draftId: draftCorr.id,
@@ -456,63 +465,41 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 8. Verify remaining Inbox draft can still be approved cleanly
+        // 8. Verify Stage 2B/2C Inbox & History segments inside modalSheet
         await tester.tap(find.text('Launch SMS Drafts'));
         await tester.pumpAndSettle();
-        expect(find.text('Inbox (1)'), findsOneWidget);
-        expect(find.text('Approved (3)'), findsOneWidget);
+        expect(find.text('Needs Review (1)'), findsOneWidget);
+        expect(find.text('History (3)'), findsOneWidget);
 
-        // Switch to Approved (3) inside modalSheet
-        await tester.tap(find.text('Approved (3)'));
+        // Switch to History (3) inside modalSheet
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_segment_history')),
+        );
         await tester.pumpAndSettle();
 
-        // 3. Corrected entry row renders replacement title & 'Edited' badge and opens detail with SMS context
-        final corrTile = find.ancestor(
-          of: find.text('Corrected taxi ride'),
-          matching: find.byType(InkWell),
+        Future<void> openDraftRow(String draftId) async {
+          final row = find.byKey(ValueKey<String>('sms_inbox_row_$draftId'));
+          if (row.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(
+              row,
+              150,
+              scrollable: find.byType(Scrollable).last,
+            );
+          }
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          await tester.tap(row);
+          await tester.pumpAndSettle();
+        }
+
+        // 3. Corrected entry resolves via lineage and opens detail with context
+        await openDraftRow(corrDraftId);
+        final corrRow = find.byKey(
+          ValueKey<String>('sms_review_approved_entry_$replacementSingleId'),
         );
-        await tester.scrollUntilVisible(
-          corrTile,
-          150,
-          scrollable: find.byType(Scrollable).last,
-        );
+        expect(corrRow, findsOneWidget);
         expect(find.text('Corrected taxi ride'), findsOneWidget);
-        expect(find.text('Edited'), findsOneWidget);
-
-        // 4. Stale/missing entry renders safe non-navigable fallback
-        await tester.scrollUntilVisible(
-          find.text('Transaction unavailable'),
-          150,
-          scrollable: find.byType(Scrollable).last,
-        );
-        expect(find.text('Transaction unavailable'), findsOneWidget);
-        expect(
-          find.text('This approved ledger entry is no longer available.'),
-          findsOneWidget,
-        );
-
-        // 5. Empty approved references render calm non-navigable text
-        await tester.scrollUntilVisible(
-          find.text(
-              'Saved to ledger — linked transaction reference unavailable.'),
-          150,
-          scrollable: find.byType(Scrollable).last,
-        );
-        expect(
-          find.text(
-              'Saved to ledger — linked transaction reference unavailable.'),
-          findsOneWidget,
-        );
-
-        // Tap Corrected taxi ride -> opens detail modal over modalSheet, preserves SMS context, Close returns to Approved
-        await tester.scrollUntilVisible(
-          corrTile,
-          -150,
-          scrollable: find.byType(Scrollable).last,
-        );
-        await tester.ensureVisible(corrTile);
-        await tester.pumpAndSettle();
-        await tester.tap(corrTile);
+        await tester.tap(corrRow);
         await tester.pumpAndSettle();
         expect(find.text('Transaction information'), findsOneWidget);
         expect(
@@ -529,8 +516,37 @@ void main() {
         expect(find.text('Transaction information'), findsNothing);
         expect(find.text('Corrected taxi ride'), findsOneWidget);
 
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_back_btn')),
+        );
+        await tester.pumpAndSettle();
+
+        // 4. Stale/missing entry renders safe non-navigable fallback
+        await openDraftRow(missingDraftId);
+        expect(find.text('Transaction unavailable'), findsOneWidget);
+        expect(
+          find.text('This ledger entry is no longer available.'),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_back_btn')),
+        );
+        await tester.pumpAndSettle();
+
+        // 5. Empty approved references omit ledger section safely
+        await openDraftRow(emptyDraftId);
+        expect(find.text('Ledger transaction'), findsNothing);
+        expect(
+          find.byKey(const ValueKey<String>('sms_review_original_sms_row')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_back_btn')),
+        );
+        await tester.pumpAndSettle();
+
         // Close FinanceSmsDraftsSheet itself -> back to caller
-        await tester.tap(find.byTooltip('Close SMS drafts'));
+        await tester.tap(find.byTooltip('Close SMS Inbox'));
         await tester.pumpAndSettle();
         expect(find.byType(FinanceSmsDraftsSheet), findsNothing);
 
@@ -554,14 +570,10 @@ void main() {
 
         await tester.tap(find.text('Launch SMS Drafts'));
         await tester.pumpAndSettle();
-        await tester.scrollUntilVisible(
-          find.text('Approve'),
-          150,
-          scrollable: find.byType(Scrollable).first,
+        await openDraftRow(inboxDraftId);
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_approve_btn')),
         );
-        await tester.ensureVisible(find.text('Approve'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Approve'));
         await pumpUntil(
           () {
             final approvedCount = fixture.controller.state.smsDrafts
@@ -571,9 +583,9 @@ void main() {
           },
           reason: 'Approving inbox SMS draft did not persist.',
         );
-        await tester.ensureVisible(find.text('Approved (4)'));
+        await tester.ensureVisible(find.text('History (4)'));
         await tester.pumpAndSettle();
-        expect(find.text('Approved (4)'), findsOneWidget);
+        expect(find.text('History (4)'), findsOneWidget);
       },
     );
   });

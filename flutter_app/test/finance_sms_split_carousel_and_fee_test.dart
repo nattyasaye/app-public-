@@ -324,7 +324,7 @@ void main() {
         expect(feeRowFinder, findsOneWidget);
         expect(
           find.text(
-            'Fee 2.00 ETB (Included in SMS total) · Total deducted 12.00 ETB',
+            'Fee 2.00 ETB (Charged on top) · Total deducted 12.00 ETB',
           ),
           findsOneWidget,
         );
@@ -339,10 +339,12 @@ void main() {
               matching: find.byType(Scrollable),
             )
             .first;
-        expect(
-          find.byKey(const ValueKey<String>('sms_fee_mode_included')),
-          findsOneWidget,
+        final includedModeOption = find.byKey(
+          const ValueKey<String>('sms_fee_mode_included'),
         );
+        expect(includedModeOption, findsOneWidget);
+        await tester.tap(includedModeOption);
+        await tester.pumpAndSettle();
 
         final breakdownHeader = find.text('Detected SMS breakdown');
         await tester.scrollUntilVisible(

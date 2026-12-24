@@ -1126,124 +1126,86 @@ void main() {
           await tester.pumpAndSettle();
         }
 
+        final draftId = controller.state.smsDrafts.single.id;
+
         Future<void> scrollToAndTap(
           Finder finder, {
           double delta = 200,
+          Finder? scrollable,
         }) async {
-          await tester.scrollUntilVisible(
-            finder,
-            delta,
-            scrollable: find.byType(Scrollable).first,
-          );
+          final targetScrollable = scrollable ?? find.byType(Scrollable).first;
+          if (finder.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(
+              finder,
+              delta,
+              scrollable: targetScrollable,
+            );
+          }
           await tester.ensureVisible(finder);
           await tester.pumpAndSettle();
           await tester.tap(finder);
           await tester.pumpAndSettle();
         }
 
-        final nextSplitBtn = find.byWidgetPredicate(
-          (w) => w is IconButton && w.tooltip == 'Next split',
-        );
-        final prevSplitBtn = find.byWidgetPredicate(
-          (w) => w is IconButton && w.tooltip == 'Previous split',
-        );
+        Finder sheetScrollable() => find
+            .descendant(
+              of: find.byType(ListView).last,
+              matching: find.byType(Scrollable),
+            )
+            .first;
 
-        Future<void> goToSplit(int splitNumber) async {
-          final headerPattern = RegExp(r'^Split (\d+) of (\d+)$');
-          for (var guard = 0; guard < 10; guard++) {
-            final headerFinder = find.textContaining(headerPattern);
-            if (headerFinder.evaluate().isEmpty) break;
-            final headerText =
-                tester.widget<Text>(headerFinder.first).data ?? '';
-            final match = headerPattern.firstMatch(headerText);
-            final current =
-                match != null ? int.tryParse(match.group(1)!) : null;
-            if (current == splitNumber) return;
-            if (current != null &&
-                current < splitNumber &&
-                nextSplitBtn.evaluate().isNotEmpty) {
-              final nextWidget = tester.widget<IconButton>(nextSplitBtn);
-              if (nextWidget.onPressed != null) {
-                await tester.ensureVisible(nextSplitBtn);
-                await tester.pumpAndSettle();
-                await tester.tap(nextSplitBtn);
-                await tester.pumpAndSettle();
-                continue;
-              }
-            }
-            if (current != null &&
-                current > splitNumber &&
-                prevSplitBtn.evaluate().isNotEmpty) {
-              final prevWidget = tester.widget<IconButton>(prevSplitBtn);
-              if (prevWidget.onPressed != null) {
-                await tester.ensureVisible(prevSplitBtn);
-                await tester.pumpAndSettle();
-                await tester.tap(prevSplitBtn);
-                await tester.pumpAndSettle();
-                continue;
-              }
-            }
-            break;
-          }
-          fail('Could not navigate carousel to split $splitNumber.');
-        }
-
-        Finder activeSplitCard() => find.byWidgetPredicate(
-              (w) =>
-                  w is DaywellCard &&
-                  w.key is ValueKey<String> &&
-                  (w.key as ValueKey<String>)
-                      .value
-                      .startsWith('sms-split-card-'),
-            );
-
-        Future<void> openSplitEditor(int splitNumber) async {
-          await scrollToAndTap(find.text('Edit split').first, delta: 200);
-          if (find
-              .textContaining(RegExp('^Edit split $splitNumber of '))
-              .evaluate()
-              .isEmpty) {
-            await tester.tap(find.byTooltip('Close').last);
-            await tester.pumpAndSettle();
-            await goToSplit(splitNumber);
-            await scrollToAndTap(find.text('Edit split').first, delta: 200);
-          }
-          expect(
-            find.textContaining(RegExp('^Edit split $splitNumber of ')),
-            findsOneWidget,
+        Future<void> enterSheetField(String keyName, String value) async {
+          final field = find.descendant(
+            of: find.byKey(ValueKey<String>(keyName)),
+            matching: find.byType(TextFormField),
           );
-        }
-
-        Future<void> closeSplitEditor() async {
-          final doneBtn = find.text('Done').last;
-          await tester.ensureVisible(doneBtn);
-          await tester.tap(doneBtn);
-          await tester.pumpAndSettle();
-        }
-
-        Future<void> enterSheetField(String label, String value) async {
-          final field = find.widgetWithText(DaywellTextField, label).last;
+          if (field.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(
+              field,
+              200,
+              scrollable: sheetScrollable(),
+            );
+          }
           await tester.ensureVisible(field);
           await tester.pumpAndSettle();
-          final input = find
-              .descendant(of: field, matching: find.byType(TextFormField))
-              .first;
-          await tester.enterText(input, value);
+          await tester.enterText(field, value);
           await tester.pumpAndSettle();
         }
 
-        Future<void> selectSheetDropdown<T>(
-          String label,
-          String optionText,
-        ) async {
-          final dropdown =
-              find.widgetWithText(DaywellDropdownField<T>, label).last;
-          await tester.ensureVisible(dropdown);
+        Future<void> selectSheetRow(String rowKey, String optionText) async {
+          final row = find.byKey(ValueKey<String>(rowKey));
+          if (row.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(
+              row,
+              200,
+              scrollable: sheetScrollable(),
+            );
+          }
+          await tester.ensureVisible(row);
           await tester.pumpAndSettle();
-          await tester.tap(dropdown);
+          await tester.tap(row);
           await tester.pumpAndSettle();
-          await tester.tap(find.text(optionText).last);
+          final option = find.text(optionText).last;
+          await tester.ensureVisible(option);
           await tester.pumpAndSettle();
+          await tester.tap(option);
+          await tester.pumpAndSettle();
+        }
+
+        Future<void> saveAllocationSheet() async {
+          final saveBtn = find.byKey(
+            const ValueKey<String>('sms_split_sheet_save_btn'),
+          );
+          await tester.ensureVisible(saveBtn);
+          await tester.tap(saveBtn);
+          await tester.pumpAndSettle();
+        }
+
+        Future<void> openSplitRow(String splitId) async {
+          final row = find.byKey(
+            ValueKey<String>('sms_split_row_${draftId}_$splitId'),
+          );
+          await scrollToAndTap(row);
         }
 
         final baselineEntryCount = controller.state.journalEntries.length;
@@ -1258,97 +1220,64 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Open editor and enable Split transaction.
-        await scrollToAndTap(find.text('Edit'));
-        await scrollToAndTap(find.text('Split transaction'));
+        // Open Stage 2C review screen for the draft.
+        await scrollToAndTap(
+          find.byKey(ValueKey<String>('sms_inbox_row_$draftId')),
+        );
 
-        expect(find.text('Split transactions (2)'), findsOneWidget);
-        expect(find.text('Split 1 of 2'), findsWidgets);
-        expect(find.text('Total: 3,005.75 ETB'), findsOneWidget);
-        expect(find.text('Allocated: 3,005.75 ETB'), findsOneWidget);
-        expect(find.text('Remaining: 0.00 ETB'), findsOneWidget);
+        // Enable split via the Stage 2D vertical split sheet.
+        await scrollToAndTap(
+          find.byKey(const ValueKey<String>('sms_review_split_toggle_row')),
+        );
+        await enterSheetField('sms_split_sheet_amount_field', '300.00');
+        await selectSheetRow('sms_split_sheet_category_row', 'Transport');
+        await enterSheetField('sms_split_sheet_desc_field', 'Taxi');
+        await saveAllocationSheet();
+
+        expect(find.text('Split transaction · 2 allocations'), findsOneWidget);
+        expect(find.text('Balanced'), findsOneWidget);
+
+        // Add allocation 3 and verify Remove with Undo banner.
+        await scrollToAndTap(
+          find.byKey(const ValueKey<String>('sms_split_add_allocation_btn')),
+        );
+        await enterSheetField('sms_split_sheet_amount_field', '100.00');
+        await enterSheetField('sms_split_sheet_desc_field', 'Temp split');
+        await saveAllocationSheet();
+        expect(find.text('Split transaction · 3 allocations'), findsOneWidget);
+
+        await openSplitRow('split-3');
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_split_sheet_remove_btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Split transaction · 2 allocations'), findsOneWidget);
         expect(
-          find.textContaining(
-            'Transaction fee: 5.75 ETB (your personal fee) — Select which single split carries this fee before approving.',
-          ),
+          find.byKey(const ValueKey<String>('sms_split_undo_banner')),
           findsOneWidget,
         );
-        final initialUnselectedApproveBtn = tester.widget<FilledButton>(
-          find.ancestor(
-            of: find.text('Save & Approve'),
-            matching: find.byType(FilledButton),
-          ),
-        );
-        expect(initialUnselectedApproveBtn.onPressed, isNull);
 
-        // Editing Split 1 automatically recalculates Split 2 remainder.
-        await openSplitEditor(1);
-        await enterSheetField('Split amount (ETB)', '705.75');
-        await closeSplitEditor();
-        expect(find.text('Allocated: 3,005.75 ETB'), findsOneWidget);
-        expect(find.text('Remaining: 0.00 ETB'), findsOneWidget);
-        await goToSplit(2);
-        expect(find.text('Auto remainder'), findsOneWidget);
-        await openSplitEditor(2);
-        final autoRemainderField = tester.widget<TextFormField>(
-          find
-              .descendant(
-                of: find.widgetWithText(
-                  DaywellTextField,
-                  'Split amount (ETB)',
-                ),
-                matching: find.byType(TextFormField),
-              )
-              .last,
-        );
-        expect(
-          autoRemainderField.controller?.text ??
-              autoRemainderField.initialValue,
-          '2300.00',
-        );
-        await closeSplitEditor();
+        // Edit split-1: Food expense (705.75 ETB incl. 5.75 fee).
+        await openSplitRow('split-1');
+        await enterSheetField('sms_split_sheet_amount_field', '705.75');
+        await selectSheetRow('sms_split_sheet_category_row', 'Food');
+        await enterSheetField('sms_split_sheet_desc_field', 'Groceries');
+        await saveAllocationSheet();
 
-        // Add split and verify Remove control inside focused sheet.
-        await scrollToAndTap(find.text('+ Add split'));
-        expect(find.text('Split transactions (3)'), findsOneWidget);
-        await openSplitEditor(3);
-        await tester.ensureVisible(find.text('Remove split'));
-        await tester.tap(find.text('Remove split'));
+        // Add split-3: Receivable -> Sara + Due date 2026-04-18 (800.00 ETB).
+        await scrollToAndTap(
+          find.byKey(const ValueKey<String>('sms_split_add_allocation_btn')),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_split_type_receivable')),
+        );
         await tester.pumpAndSettle();
-        expect(find.text('Split transactions (2)'), findsOneWidget);
-
-        // Add splits 3..5 to cover personal categories + receivables.
-        await scrollToAndTap(find.text('+ Add split'));
-        await scrollToAndTap(find.text('+ Add split'));
-        await scrollToAndTap(find.text('+ Add split'));
-        expect(find.text('Split transactions (5)'), findsOneWidget);
-
-        // Split 1: Personal expense -> Food (705.75 ETB incl. 5.75 fee).
-        await goToSplit(1);
-        await openSplitEditor(1);
-        await selectSheetDropdown<String>('Category', 'Food');
-        await enterSheetField('Description (optional)', 'Groceries');
-        await closeSplitEditor();
-
-        // Split 2: Personal expense -> Transport (300.00 ETB).
-        await goToSplit(2);
-        await openSplitEditor(2);
-        await enterSheetField('Split amount (ETB)', '300.00');
-        await selectSheetDropdown<String>('Category', 'Transport');
-        await enterSheetField('Description (optional)', 'Taxi');
-        await closeSplitEditor();
-
-        // Split 3: Receivable -> Sara + Due date 2026-04-18 (800.00 ETB).
-        await goToSplit(3);
-        await openSplitEditor(3);
-        await selectSheetDropdown<SmsSplitAllocationType>(
-          'Type',
-          'Money to collect',
+        await enterSheetField('sms_split_sheet_amount_field', '800.00');
+        await enterSheetField('sms_split_sheet_desc_field', 'Sara lunch');
+        await selectSheetRow('sms_split_sheet_person_row', 'Sara');
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_split_sheet_due_date_row')),
         );
-        await enterSheetField('Split amount (ETB)', '800.00');
-        await selectSheetDropdown<String>('Person (optional)', 'Sara');
-        await tester.ensureVisible(find.text('Set due date'));
-        await tester.tap(find.text('Set due date'));
         await tester.pumpAndSettle();
         await tester.tap(
           find.descendant(
@@ -1364,165 +1293,102 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Due: 2026-04-18'), findsOneWidget);
-        await enterSheetField('Description (optional)', 'Sara lunch');
-        await closeSplitEditor();
+        expect(find.text('2026-04-18'), findsOneWidget);
+        await saveAllocationSheet();
 
-        // Split 4: Receivable -> Inline "+ New person" creating Mekdes.
-        await goToSplit(4);
-        await openSplitEditor(4);
-        await selectSheetDropdown<SmsSplitAllocationType>(
-          'Type',
-          'Money to collect',
+        // Add split-4: Receivable -> inline New person creating Mekdes (700.00).
+        await scrollToAndTap(
+          find.byKey(const ValueKey<String>('sms_split_add_allocation_btn')),
         );
-        await enterSheetField('Split amount (ETB)', '700.00');
-        await tester.ensureVisible(find.text('+ New person'));
-        await tester.tap(find.text('+ New person'));
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_split_type_receivable')),
+        );
         await tester.pumpAndSettle();
-        expect(find.text('New person'), findsOneWidget);
-        await tester.enterText(
-          find.descendant(
-            of: find.byType(AlertDialog),
-            matching: find.byType(TextFormField),
-          ),
-          'Mekdes',
+        await enterSheetField('sms_split_sheet_amount_field', '700.00');
+        await enterSheetField('sms_split_sheet_desc_field', 'Mekdes coffee');
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_split_sheet_person_row')),
         );
         await tester.pumpAndSettle();
         await tester.tap(
-          find.descendant(
-            of: find.byType(AlertDialog),
-            matching: find.text('Add'),
-          ),
+          find.byKey(const ValueKey<String>('sms_person_create_new')),
+        );
+        await tester.pumpAndSettle();
+        await enterSheetField('pb_party_name_field', 'Mekdes');
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pb_party_save_btn')),
         );
         await pumpUntil(
           () => controller.state.parties.any((p) => p.name == 'Mekdes'),
-          reason: 'Inline + New person dialog did not create Mekdes.',
+          reason: 'Inline New person sheet did not create Mekdes.',
         );
         expect(find.text('Mekdes'), findsWidgets);
-        await enterSheetField('Description (optional)', 'Mekdes coffee');
-        await closeSplitEditor();
+        await saveAllocationSheet();
 
-        // Split 5: Unassigned receivable with short amount (400.00 ETB).
-        await goToSplit(5);
-        await openSplitEditor(5);
-        await selectSheetDropdown<SmsSplitAllocationType>(
-          'Type',
-          'Money to collect',
-        );
-        await enterSheetField('Split amount (ETB)', '400.00');
-        await enterSheetField(
-          'Description (optional)',
-          'Office supplies (TBD)',
-        );
-        expect(
-          find.text('Leave unassigned (identify later)'),
-          findsOneWidget,
-        );
-        await closeSplitEditor();
-
-        // Verify Total/Allocated/Remaining badges and disabled Save & Approve.
-        await tester.scrollUntilVisible(
-          find.text('Allocated: 2,905.75 ETB'),
-          -200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        expect(find.text('Total: 3,005.75 ETB'), findsOneWidget);
-        expect(find.text('Allocated: 2,905.75 ETB'), findsOneWidget);
-        expect(find.text('Remaining: 100.00 ETB'), findsOneWidget);
-
-        await tester.scrollUntilVisible(
-          find.text('Save & Approve'),
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        expect(
-          find.textContaining('Remaining ETB 100.00 must be allocated'),
-          findsOneWidget,
-        );
-        final disabledApproveBtn = tester.widget<FilledButton>(
-          find.ancestor(
-            of: find.text('Save & Approve'),
-            matching: find.byType(FilledButton),
-          ),
-        );
-        expect(disabledApproveBtn.onPressed, isNull);
-
-        // Fix sum to 3,005.75; approval stays blocked without fee selection.
-        await openSplitEditor(5);
-        await enterSheetField('Split amount (ETB)', '500.00');
-        await closeSplitEditor();
-        await tester.scrollUntilVisible(
-          find.text('Allocated: 3,005.75 ETB'),
-          -200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        expect(find.text('Allocated: 3,005.75 ETB'), findsOneWidget);
-        expect(find.text('Remaining: 0.00 ETB'), findsOneWidget);
-        expect(
-          find.text('Select which portion covers the bank transfer fee.'),
-          findsOneWidget,
-        );
-        final feeMissingApproveBtn = tester.widget<FilledButton>(
-          find.ancestor(
-            of: find.text('Save & Approve'),
-            matching: find.byType(FilledButton),
-          ),
-        );
-        expect(feeMissingApproveBtn.onPressed, isNull);
-
-        // Quick-assign fee on Split 2 and verify net principal card update.
-        await goToSplit(2);
+        // Add split-5: Unassigned receivable short by 100.00 (400.00 ETB).
         await scrollToAndTap(
-          find.descendant(
-            of: activeSplitCard().first,
-            matching: find.text('Assign 5.75 ETB fee here'),
-          ),
-        );
-        expect(
-          find.text(
-            'Transaction fee: 5.75 ETB (your personal fee) reconciled on Split 2.',
-          ),
-          findsOneWidget,
-        );
-        expect(find.text('294.25 ETB'), findsWidgets);
-
-        // Switch fee to Split 1 inside focused editor and verify principal.
-        await goToSplit(1);
-        await openSplitEditor(1);
-        await tester.ensureVisible(
-          find.text('Assign transaction fee (5.75 ETB) to this split'),
+          find.byKey(const ValueKey<String>('sms_split_add_allocation_btn')),
         );
         await tester.tap(
-          find.text('Assign transaction fee (5.75 ETB) to this split'),
+          find.byKey(const ValueKey<String>('sms_split_type_receivable')),
         );
         await tester.pumpAndSettle();
+        await enterSheetField('sms_split_sheet_amount_field', '400.00');
+        await enterSheetField(
+          'sms_split_sheet_desc_field',
+          'Office supplies (TBD)',
+        );
+        expect(find.text('Leave unassigned'), findsOneWidget);
+        await saveAllocationSheet();
+
+        // Verify reconciliation banner blocks approval while short by 100.00.
+        expect(find.text('Split transaction · 5 allocations'), findsOneWidget);
         expect(
-          find.text('Principal 700.00 ETB + fee 5.75 ETB = 705.75 ETB'),
+          find.byKey(const ValueKey<String>('sms_split_remaining_row')),
           findsOneWidget,
         );
-        await closeSplitEditor();
         expect(
-          find.text(
-            'Transaction fee: 5.75 ETB (your personal fee) reconciled on Split 1.',
-          ),
+          find.byKey(const ValueKey<String>('sms_split_validation_banner')),
           findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_approve_btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(controller.state.journalEntries.length, baselineEntryCount);
+
+        // Fix split-5 to 500.00 ETB so total balances at 3,005.75 ETB.
+        await openSplitRow('split-5');
+        await enterSheetField('sms_split_sheet_amount_field', '500.00');
+        await saveAllocationSheet();
+        expect(find.text('Balanced'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('sms_split_validation_banner')),
+          findsNothing,
         );
 
-        await tester.scrollUntilVisible(
-          find.text('Save & Approve'),
-          200,
-          scrollable: find.byType(Scrollable).first,
+        // Move fee to split-2 then back to split-1 via focused sheet toggle.
+        await openSplitRow('split-2');
+        final feeToggle = find.byKey(
+          const ValueKey<String>('sms_split_sheet_fee_toggle'),
         );
-        final enabledApproveBtn = tester.widget<FilledButton>(
-          find.ancestor(
-            of: find.text('Save & Approve'),
-            matching: find.byType(FilledButton),
-          ),
-        );
-        expect(enabledApproveBtn.onPressed, isNotNull);
+        await tester.ensureVisible(feeToggle);
+        await tester.tap(feeToggle);
+        await tester.pumpAndSettle();
+        await saveAllocationSheet();
+        expect(find.text('294.25 ETB'), findsWidgets);
+
+        await openSplitRow('split-1');
+        await tester.ensureVisible(feeToggle);
+        await tester.tap(feeToggle);
+        await tester.pumpAndSettle();
+        await saveAllocationSheet();
+        expect(find.text('700.00 ETB'), findsWidgets);
 
         // Save preserves edits without creating ledger entries or debts.
-        await scrollToAndTap(find.text('Save'));
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_save_btn')),
+        );
         await pumpUntil(
           () =>
               controller
@@ -1542,18 +1408,25 @@ void main() {
         expect(savedSplit[4].partyId, isNull);
         expect(savedSplit[4].description, 'Office supplies (TBD)');
 
-        // Reopen Edit and Save & Approve to post 5 transactions once.
-        await scrollToAndTap(find.text('Edit'));
-        expect(find.text('Split transactions (5)'), findsOneWidget);
-        await scrollToAndTap(find.text('Save & Approve'));
+        // Back to inbox, reopen review screen, and Approve once.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_back_btn')),
+        );
+        await tester.pumpAndSettle();
+        await scrollToAndTap(
+          find.byKey(ValueKey<String>('sms_inbox_row_$draftId')),
+        );
+        expect(find.text('Split transaction · 5 allocations'), findsOneWidget);
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_approve_btn')),
+        );
         await pumpUntil(
           () =>
               controller.state.journalEntries.length ==
                   baselineEntryCount + 5 &&
               controller.state.smsDrafts.single.status ==
                   SmsDraftStatus.approved,
-          reason:
-              'Save & Approve did not post the 5 independent split entries.',
+          reason: 'Approve did not post the 5 independent split entries.',
         );
 
         expect(controller.state.journalEntries.length, baselineEntryCount + 5);
