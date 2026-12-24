@@ -138,15 +138,14 @@ void main() {
           draftId: draftId,
         );
 
-        await tester.scrollUntilVisible(
-          find.text('Edit'),
-          200,
-          scrollable: find.byType(Scrollable).first,
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_amount_trigger')),
         );
-        await tester.tap(find.text('Edit'));
         await tester.pumpAndSettle();
 
-        final field = find.widgetWithText(DaywellTextField, 'Principal (ETB)');
+        final field = find.byKey(
+          const ValueKey<String>('sms_fee_sheet_principal_field'),
+        );
         expect(field, findsOneWidget);
         final amountField = find.descendant(
           of: field,
@@ -154,7 +153,7 @@ void main() {
         );
         expect(amountField, findsOneWidget);
         expect(
-          tester.widget<TextFormField>(amountField).initialValue,
+          tester.widget<TextFormField>(amountField).controller?.text,
           '250.00',
         );
 
@@ -163,28 +162,45 @@ void main() {
         await tester.pumpAndSettle();
         await tester.enterText(amountField, '0.00');
         await tester.pumpAndSettle();
-        expect(
-          find.text('Enter a valid amount greater than zero in ETB.'),
-          findsOneWidget,
+        final errorFinder = find.text(
+          'Enter a valid amount greater than zero in ETB.',
         );
+        await tester.scrollUntilVisible(
+          errorFinder,
+          150,
+          scrollable: find
+              .descendant(
+                of: find.byType(BottomSheet).last,
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await tester.pumpAndSettle();
+        expect(errorFinder, findsOneWidget);
 
-        // Enter corrected principal amount and save edits without posting.
+        // Enter corrected principal amount, apply, and save without posting.
         await tester.ensureVisible(amountField);
         await tester.pumpAndSettle();
         await tester.enterText(amountField, '300.50');
         await tester.pumpAndSettle();
-        final saveButton = find.text('Save');
-        final editView = find.byKey(
-          ValueKey<String>('sms_review_edit_$draftId'),
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_fee_sheet_done_btn')),
         );
-        await tester.ensureVisible(saveButton);
         await tester.pumpAndSettle();
+
+        final saveButton = find.byKey(
+          const ValueKey<String>('sms_review_save_btn'),
+        );
+        expect(saveButton, findsOneWidget);
         await tester.tap(saveButton);
         await _pumpUntilAsyncDone(
           tester,
-          isDone: () =>
-              editView.evaluate().isEmpty ||
-              fixture.controller.state.errorMessage != null,
+          isDone: () {
+            final current = fixture.controller.state.smsDrafts
+                .firstWhere((d) => d.id == draftId);
+            return current.reviewedPrincipalCents == 30050 ||
+                fixture.controller.state.errorMessage != null;
+          },
         );
 
         expect(
@@ -243,7 +259,7 @@ void main() {
                 amountCents: 50000,
                 partyId: fixture.sara.id,
                 description: 'Sara dinner share',
-                feeAssigned: true,
+                feeAssigned: false,
               ),
             ],
           );
@@ -255,13 +271,13 @@ void main() {
           draftId: draftId,
         );
 
-        expect(find.text('Split Portions (2)'), findsOneWidget);
+        expect(find.text('Split transaction · 2 allocations'), findsOneWidget);
         expect(find.text('My dinner share'), findsOneWidget);
         expect(find.text('Sara dinner share'), findsOneWidget);
         expect(find.textContaining('Sara Tadesse'), findsWidgets);
         // User-only fee note appears exactly once (on personal share only).
         expect(
-          find.text('Includes your bank fee (10.00 ETB)'),
+          find.textContaining('Includes 10.00 ETB fee (yours)'),
           findsOneWidget,
         );
       },
@@ -333,32 +349,26 @@ void main() {
           await fixture.controller.loadAll();
         });
 
-        // Counterpart shows full warning banner with Open Approved Transfer.
+        // Counterpart shows warning banner with Open Transfer action.
         await _pumpReviewScreen(
           tester,
           controller: fixture.controller,
           draftId: tbCounterpartId,
         );
-        expect(find.text('Open Approved Transfer'), findsOneWidget);
+        expect(find.text('Open Transfer'), findsOneWidget);
         expect(
           find.byWidgetPredicate(
             (w) =>
-                w is DaywellStatusBanner &&
-                w.actionLabel == 'Open Approved Transfer',
+                w is DaywellStatusBanner && w.actionLabel == 'Open Transfer',
           ),
           findsOneWidget,
         );
 
-        // Non-ledger notice still in needsReview exposes Ignore Notice.
+        // Non-ledger notice still in needsReview exposes pinned Ignore Notice.
         await _pumpReviewScreen(
           tester,
           controller: fixture.controller,
           draftId: noticeId,
-        );
-        await tester.scrollUntilVisible(
-          find.text('Ignore Notice'),
-          200,
-          scrollable: find.byType(Scrollable).first,
         );
         expect(find.text('Ignore Notice'), findsOneWidget);
       },

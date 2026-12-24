@@ -115,7 +115,9 @@ Future<_Stage3b4bFixture> _createFixture({WidgetTester? tester}) async {
   }
 
   if (tester != null) {
-    final fixture = (await tester.runAsync(build))!;
+    final fixture = (await tester.runAsync(
+      () => build().timeout(const Duration(seconds: 15)),
+    ))!;
     addTearDown(() async {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
@@ -828,17 +830,19 @@ void main() {
         final fixture = await _createFixture(tester: tester);
 
         await tester.runAsync(() async {
-          await fixture.controller.importSmsMessages(
-            rawMessages: const [
-              // Outgoing 2,500 ETB (> 2,000 ETB Abebe payable -> overpayment guard)
-              'You have transferred ETB 2,500.00 to Abebe Kebede (0911000088) on 16/11/2026 09:00:00. '
-                  'Service fee ETB 5.00. Your transaction number is TB3B4BUI01.',
-              // Incoming 500 ETB -> fits Sara's 1,500 ETB receivable cleanly
-              'Dear Customer, your Account 1****4321 has been credited with ETB 500.00 '
-                  'from Sara Tadesse on 16/11/2026 10:00:00 Ref:FT3B4BUI02.',
-            ],
-            receivedAtUtc: DateTime.utc(2026, 11, 16, 10, 0),
-          );
+          await fixture.controller
+              .importSmsMessages(
+                rawMessages: const [
+                  // Outgoing 2,500 ETB (> 2,000 ETB Abebe payable -> overpayment guard)
+                  'You have transferred ETB 2,500.00 to Abebe Kebede (0911000088) on 16/11/2026 09:00:00. '
+                      'Service fee ETB 5.00. Your transaction number is TB3B4BUI01.',
+                  // Incoming 500 ETB -> fits Sara's 1,500 ETB receivable cleanly
+                  'Dear Customer, your Account 1****4321 has been credited with ETB 500.00 '
+                      'from Sara Tadesse on 16/11/2026 10:00:00 Ref:FT3B4BUI02.',
+                ],
+                receivedAtUtc: DateTime.utc(2026, 11, 16, 10, 0),
+              )
+              .timeout(const Duration(seconds: 15));
         });
 
         await tester.pumpWidget(
@@ -954,6 +958,7 @@ void main() {
             .firstWhere((d) => d.id == fixture.saraReceivable.id);
         expect(updatedSara.outstandingCents, 100000);
       },
+      timeout: const Timeout(Duration(seconds: 45)),
     );
 
     testWidgets(

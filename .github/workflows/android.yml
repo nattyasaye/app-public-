@@ -96,10 +96,11 @@ jobs:
           for test_file in "${targeted_tests[@]}"; do
             echo "=== Running $test_file ==="
             single_events="build/flutter_test_single.jsonl"
-            rm -f "$single_events"
+            single_log="build/flutter_test_single.log"
+            rm -f "$single_events" "$single_log"
             file_start=$(date +%s)
             set +e
-            timeout --kill-after=10s 180s flutter test -j 1 --reporter failures-only --file-reporter "json:${single_events}" "$test_file"
+            timeout --kill-after=10s 180s flutter test -j 1 --reporter failures-only --file-reporter "json:${single_events}" "$test_file" > "$single_log" 2>&1
             status=$?
             file_elapsed=$(( $(date +%s) - file_start ))
             if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
@@ -110,7 +111,11 @@ jobs:
               --label "$test_file" \
               --exit-code "$status" \
               --elapsed "$file_elapsed"
-            rm -f "$single_events"
+            if [ ! -s "$single_events" ] && [ -s "$single_log" ]; then
+              echo "=== Raw Flutter Output ($test_file) ==="
+              tail -n 100 "$single_log"
+            fi
+            rm -f "$single_events" "$single_log"
             set -e
             if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
               echo "::error::❌ Flutter test timed out after 180s: $test_file (exit $status)"
@@ -139,15 +144,16 @@ jobs:
           total_batches=$(( (total_remaining + batch_size - 1) / batch_size ))
           echo "=== Running remaining $total_remaining Flutter test files in $total_batches batches (targeted tests skipped as already executed) ==="
           batch_events="build/flutter_test_events.jsonl"
+          batch_log="build/flutter_test_batch.log"
           batch_list="build/flutter_test_batch_list.txt"
           for (( i=0, batch_num=1; i<total_remaining; i+=batch_size, batch_num++ )); do
             batch=("${remaining_tests[@]:i:batch_size}")
             printf '%s\n' "${batch[@]}" > "$batch_list"
-            rm -f "$batch_events"
+            rm -f "$batch_events" "$batch_log"
             echo "=== Running batch ${batch_num}/${total_batches} (${#batch[@]} files: ${batch[0]} .. ${batch[${#batch[@]}-1]}) ==="
             batch_start=$(date +%s)
             set +e
-            timeout --kill-after=10s 240s flutter test -j 2 --timeout 60s --reporter failures-only --file-reporter "json:${batch_events}" "${batch[@]}"
+            timeout --kill-after=10s 240s flutter test -j 2 --timeout 60s --reporter failures-only --file-reporter "json:${batch_events}" "${batch[@]}" > "$batch_log" 2>&1
             batch_status=$?
             batch_elapsed=$(( $(date +%s) - batch_start ))
             if [ "$batch_status" -eq 124 ] || [ "$batch_status" -eq 137 ]; then
@@ -159,6 +165,10 @@ jobs:
               --exit-code "$batch_status" \
               --elapsed "$batch_elapsed" \
               --expected-files "$batch_list"
+            if [ ! -s "$batch_events" ] && [ -s "$batch_log" ]; then
+              echo "=== Raw Flutter Output (Batch ${batch_num}/${total_batches}) ==="
+              tail -n 100 "$batch_log"
+            fi
             set -e
             if [ "$batch_status" -eq 124 ] || [ "$batch_status" -eq 137 ]; then
               echo "::error::❌ Flutter test batch ${batch_num}/${total_batches} timed out after ${batch_elapsed}s (limit 240s, exit $batch_status)"
@@ -166,11 +176,9 @@ jobs:
             elif [ "$batch_status" -ne 0 ]; then
               echo "::error::❌ Flutter test batch ${batch_num}/${total_batches} failed after ${batch_elapsed}s (exit $batch_status)"
               failed=1
-            else
-              echo "✅ Batch ${batch_num}/${total_batches} passed in ${batch_elapsed}s"
             fi
           done
-          rm -f "$batch_events" "$batch_list"
+          rm -f "$batch_events" "$batch_log" "$batch_list"
           exit "$failed"
   build-release:
     name: Build & Package Signed ARM64 Release APK

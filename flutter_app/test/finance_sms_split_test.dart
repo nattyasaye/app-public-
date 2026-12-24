@@ -1417,6 +1417,10 @@ void main() {
           find.byKey(ValueKey<String>('sms_inbox_row_$draftId')),
         );
         expect(find.text('Split transaction · 5 allocations'), findsOneWidget);
+        // Let the 'Changes saved.' SnackBar auto-dismiss so it cannot cover
+        // the pinned Approve button.
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey<String>('sms_review_approve_btn')),
         );

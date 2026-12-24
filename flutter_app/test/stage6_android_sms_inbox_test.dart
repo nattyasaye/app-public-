@@ -832,7 +832,13 @@ void main() {
           find.byKey(const ValueKey<String>('sms_inbox_add_btn')),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Import & Scan'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(BottomSheet).last,
+            matching: find.text('Import & Scan'),
+          ),
+          findsOneWidget,
+        );
         final allowReadFinder = find.text('Allow SMS Inbox Reading');
         expect(allowReadFinder, findsOneWidget);
 

@@ -225,13 +225,47 @@ export function formatFlutterTestReport(jsonlContent, options = {}) {
     );
   } else {
     for (const item of completedAll) {
-      if (item.status === 'fail') {
+      if (item.status === 'pass') {
+        lines.push(
+          `✅ PASS — ${item.displayName} (${formatDurationMs(item.durMs)})`,
+        );
+      } else if (item.status === 'skip') {
+        const reasonSuffix = item.skipReason
+          ? ` [reason: ${item.skipReason}]`
+          : '';
+        lines.push(`⏭️ SKIP — ${item.displayName}${reasonSuffix}`);
+      } else if (item.status === 'fail') {
         lines.push(
           `❌ FAIL — ${item.displayName} (${formatDurationMs(item.durMs)})`,
         );
-      } else if (item.status === 'skip') {
-        const reasonSuffix = item.skipReason ? ` [reason: ${item.skipReason}]` : '';
-        lines.push(`⏭️ SKIP — ${item.displayName}${reasonSuffix}`);
+        const firstErrLine =
+          item.errors.length > 0
+            ? trimMultiline(item.errors[0].error, 1)[0] ?? 'Test failed'
+            : `Result: ${item.result ?? 'failure'}`;
+        if (emitGithubAnnotations) {
+          lines.push(
+            `::error::${escapeGithubCommandValue(`❌ FAIL — ${item.displayName}: ${firstErrLine}`)}`,
+          );
+        }
+        for (const err of item.errors) {
+          for (const errLine of trimMultiline(err.error, MAX_ERROR_LINES)) {
+            lines.push(`    ${errLine}`);
+          }
+          if (err.stackTrace) {
+            lines.push('    Stack trace:');
+            for (const stLine of trimMultiline(
+              err.stackTrace,
+              MAX_STACK_LINES,
+            )) {
+              lines.push(`      ${stLine}`);
+            }
+          }
+        }
+        if (item.errors.length === 0 && item.prints.length > 0) {
+          for (const pLine of item.prints.slice(-MAX_PRINT_LINES)) {
+            lines.push(`    ${pLine}`);
+          }
+        }
       }
     }
 
@@ -239,68 +273,13 @@ export function formatFlutterTestReport(jsonlContent, options = {}) {
       const wallMs =
         typeof elapsedSeconds === 'number' ? elapsedSeconds * 1000 : lastTimeMs;
       const activeFor = formatDurationMs(Math.max(0, wallMs - item.startMs));
-      lines.push(
-        `⚠️ INTERRUPTED — ${item.displayName} (did not finish; active ${activeFor})`,
-      );
-    }
-
-    for (const fileName of notRun) {
-      lines.push(`⏸️ NOT RUN — test/${path.posix.basename(fileName)}`);
-    }
-  }
-
-  const summaryParts = [
-    `✅ ${passed.length} passed`,
-    `❌ ${failed.length} failed`,
-    `⏭️ ${skipped.length} skipped`,
-  ];
-  if (interrupted.length > 0) {
-    summaryParts.push(`⚠️ ${interrupted.length} interrupted`);
-  }
-  if (notRun.length > 0) {
-    summaryParts.push(`⏸️ ${notRun.length} not run`);
-  }
-  const elapsedLabel =
-    typeof elapsedSeconds === 'number' ? ` in ${elapsedSeconds}s` : '';
-  lines.push(`Summary (${label}): ${summaryParts.join(' | ')}${elapsedLabel}`);
-
-  if (failed.length > 0 || interrupted.length > 0) {
-    lines.push('');
-    lines.push(`=== Failure Summary — ${label} ===`);
-    for (const item of failed) {
-      lines.push(`❌ FAIL — ${item.displayName}`);
-      const firstErrLine =
-        item.errors.length > 0
-          ? trimMultiline(item.errors[0].error, 1)[0] ?? 'Test failed'
-          : `Result: ${item.result ?? 'failure'}`;
-      if (emitGithubAnnotations) {
-        lines.push(
-          `::error::${escapeGithubCommandValue(`❌ FAIL — ${item.displayName}: ${firstErrLine}`)}`,
-        );
-      }
-      for (const err of item.errors) {
-        for (const errLine of trimMultiline(err.error, MAX_ERROR_LINES)) {
-          lines.push(`    ${errLine}`);
-        }
-        if (err.stackTrace) {
-          lines.push('    Stack trace:');
-          for (const stLine of trimMultiline(err.stackTrace, MAX_STACK_LINES)) {
-            lines.push(`      ${stLine}`);
-          }
-        }
-      }
-      if (item.errors.length === 0 && item.prints.length > 0) {
-        for (const pLine of item.prints.slice(-MAX_PRINT_LINES)) {
-          lines.push(`    ${pLine}`);
-        }
-      }
-    }
-    for (const item of interrupted) {
       const firstErrLine =
         item.errors.length > 0
           ? trimMultiline(item.errors[0].error, 1)[0] ?? 'never completed'
           : 'never completed';
-      lines.push(`⚠️ INTERRUPTED — ${item.displayName} (${firstErrLine})`);
+      lines.push(
+        `⚠️ INTERRUPTED — ${item.displayName} (did not finish; active ${activeFor})`,
+      );
       if (emitGithubAnnotations) {
         lines.push(
           `::error::${escapeGithubCommandValue(`⚠️ INTERRUPTED — ${item.displayName} (${firstErrLine})`)}`,
@@ -323,7 +302,26 @@ export function formatFlutterTestReport(jsonlContent, options = {}) {
         }
       }
     }
+
+    for (const fileName of notRun) {
+      lines.push(`⏸️ NOT RUN — test/${path.posix.basename(fileName)}`);
+    }
   }
+
+  const summaryParts = [
+    `✅ ${passed.length} passed`,
+    `❌ ${failed.length} failed`,
+    `⏭️ ${skipped.length} skipped`,
+  ];
+  if (interrupted.length > 0) {
+    summaryParts.push(`⚠️ ${interrupted.length} interrupted`);
+  }
+  if (notRun.length > 0) {
+    summaryParts.push(`⏸️ ${notRun.length} not run`);
+  }
+  const elapsedLabel =
+    typeof elapsedSeconds === 'number' ? ` in ${elapsedSeconds}s` : '';
+  lines.push(`Summary (${label}): ${summaryParts.join(' | ')}${elapsedLabel}`);
 
   if (timedOut) {
     const wallMs =
