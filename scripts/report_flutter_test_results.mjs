@@ -225,15 +225,11 @@ export function formatFlutterTestReport(jsonlContent, options = {}) {
     );
   } else {
     for (const item of completedAll) {
-      if (item.status === 'pass') {
-        lines.push(
-          `✅ PASS — ${item.displayName} (${formatDurationMs(item.durMs)})`,
-        );
-      } else if (item.status === 'fail') {
+      if (item.status === 'fail') {
         lines.push(
           `❌ FAIL — ${item.displayName} (${formatDurationMs(item.durMs)})`,
         );
-      } else {
+      } else if (item.status === 'skip') {
         const reasonSuffix = item.skipReason ? ` [reason: ${item.skipReason}]` : '';
         lines.push(`⏭️ SKIP — ${item.displayName}${reasonSuffix}`);
       }
