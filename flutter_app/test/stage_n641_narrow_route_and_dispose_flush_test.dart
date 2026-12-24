@@ -81,6 +81,7 @@ void main() {
               () => state.disposeAsync().timeout(const Duration(seconds: 10)),
             );
           }
+
           addTearDown(disposeState);
 
           tester.view.physicalSize = const Size(420, 860);
@@ -291,6 +292,7 @@ void main() {
               () => state.disposeAsync().timeout(const Duration(seconds: 10)),
             );
           }
+
           addTearDown(disposeState);
 
           tester.view.physicalSize = const Size(420, 860);
