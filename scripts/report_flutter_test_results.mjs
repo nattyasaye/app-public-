@@ -372,6 +372,7 @@ function parseCliArgs(argv) {
     exitCode: 0,
     elapsedSeconds: null,
     testDir: null,
+    expectedFiles: null,
     emitGithubAnnotations: true,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -388,6 +389,8 @@ function parseCliArgs(argv) {
       args.elapsedSeconds = Number.isFinite(parsed) ? parsed : null;
     } else if (flag === '--test-dir' && argv[i + 1]) {
       args.testDir = argv[++i];
+    } else if (flag === '--expected-files' && argv[i + 1]) {
+      args.expectedFiles = argv[++i];
     } else if (flag === '--no-annotations') {
       args.emitGithubAnnotations = false;
     }
@@ -406,7 +409,14 @@ function main() {
 
   const content = fs.readFileSync(args.file, 'utf8');
   let diskTestFiles = null;
-  if (args.testDir && fs.existsSync(args.testDir)) {
+  if (args.expectedFiles && fs.existsSync(args.expectedFiles)) {
+    diskTestFiles = fs
+      .readFileSync(args.expectedFiles, 'utf8')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0)
+      .sort();
+  } else if (args.testDir && fs.existsSync(args.testDir)) {
     diskTestFiles = fs
       .readdirSync(args.testDir)
       .filter((name) => name.endsWith('_test.dart'))
