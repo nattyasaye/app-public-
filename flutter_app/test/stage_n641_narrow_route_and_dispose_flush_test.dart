@@ -73,6 +73,15 @@ void main() {
           final repo = DriftNotesRepository(db);
           final shellController = DaywellShellController();
           addTearDown(shellController.dispose);
+          var stateDisposed = false;
+          Future<void> disposeState() async {
+            if (stateDisposed) return;
+            stateDisposed = true;
+            await tester.runAsync(
+              () => state.disposeAsync().timeout(const Duration(seconds: 10)),
+            );
+          }
+          addTearDown(disposeState);
 
           tester.view.physicalSize = const Size(420, 860);
           tester.view.devicePixelRatio = 1.0;
@@ -97,6 +106,7 @@ void main() {
           // navigate to Note B via internal link.
           await tester.tap(find.text(noteA.title).first);
           await settleAppFlowyUi(tester);
+          await flushCrossZoneDrift(tester);
           expect(find.text('Edit text'), findsNothing);
           expect(find.text('Finish editing'), findsNothing);
           final noteAEditorState = tester
@@ -117,6 +127,7 @@ void main() {
           await tester.ensureVisible(find.text('Open Note B'));
           await tester.tap(find.text('Open Note B'));
           await settleAppFlowyUi(tester);
+          await flushCrossZoneDrift(tester);
 
           expect(find.widgetWithText(TextField, noteB.title), findsOneWidget);
 
@@ -131,10 +142,14 @@ void main() {
           await flushCrossZoneDrift(tester);
 
           final persistedBAfterTab = await tester.runAsync(
-            () => repo.getNoteById(noteB.id),
+            () => repo.getNoteById(noteB.id).timeout(
+                  const Duration(seconds: 10),
+                ),
           );
           final persistedAAfterTab = await tester.runAsync(
-            () => repo.getNoteById(noteA.id),
+            () => repo.getNoteById(noteA.id).timeout(
+                  const Duration(seconds: 10),
+                ),
           );
           expect(
             NoteDocumentCodec.toPlainText(persistedBAfterTab!.content),
@@ -157,12 +172,16 @@ void main() {
             'Note B edited before explicit flush',
           );
           final explicitOk = await tester.runAsync(
-            () => state.flushPendingNotesEdits(),
+            () => state.flushPendingNotesEdits().timeout(
+                  const Duration(seconds: 10),
+                ),
           );
           expect(explicitOk, isTrue);
 
           final persistedBAfterExplicit = await tester.runAsync(
-            () => repo.getNoteById(noteB.id),
+            () => repo.getNoteById(noteB.id).timeout(
+                  const Duration(seconds: 10),
+                ),
           );
           expect(
             NoteDocumentCodec.toPlainText(persistedBAfterExplicit!.content),
@@ -182,12 +201,16 @@ void main() {
           await flushCrossZoneDrift(tester);
           await replaceAppFlowyBody(tester, 'Note A restored and edited');
           final flushAOk = await tester.runAsync(
-            () => state.flushPendingNotesEdits(),
+            () => state.flushPendingNotesEdits().timeout(
+                  const Duration(seconds: 10),
+                ),
           );
           expect(flushAOk, isTrue);
 
           final persistedAAfterReturn = await tester.runAsync(
-            () => repo.getNoteById(noteA.id),
+            () => repo.getNoteById(noteA.id).timeout(
+                  const Duration(seconds: 10),
+                ),
           );
           expect(
             NoteDocumentCodec.toPlainText(persistedAAfterReturn!.content),
@@ -197,7 +220,7 @@ void main() {
 
           await tester.pumpWidget(const SizedBox.shrink());
           await flushCrossZoneDrift(tester);
-          await tester.runAsync(() => state.disposeAsync());
+          await disposeState();
         },
       );
 
@@ -260,6 +283,15 @@ void main() {
           final repo = DriftNotesRepository(db);
           final shellController = DaywellShellController();
           addTearDown(shellController.dispose);
+          var stateDisposed = false;
+          Future<void> disposeState() async {
+            if (stateDisposed) return;
+            stateDisposed = true;
+            await tester.runAsync(
+              () => state.disposeAsync().timeout(const Duration(seconds: 10)),
+            );
+          }
+          addTearDown(disposeState);
 
           tester.view.physicalSize = const Size(420, 860);
           tester.view.devicePixelRatio = 1.0;
@@ -283,6 +315,7 @@ void main() {
           // Depth 1: Open Nest A (directly editable) -> navigate to Nest B.
           await tester.tap(find.text(noteA.title).first);
           await settleAppFlowyUi(tester);
+          await flushCrossZoneDrift(tester);
           final nestAEditor = tester
               .widget<AppFlowyEditor>(find.byType(AppFlowyEditor))
               .editorState;
@@ -302,6 +335,7 @@ void main() {
           await tester.ensureVisible(find.text('Open Nest B'));
           await tester.tap(find.text('Open Nest B'));
           await settleAppFlowyUi(tester);
+          await flushCrossZoneDrift(tester);
 
           // Depth 2: Open Nest B -> navigate to Nest C.
           expect(find.widgetWithText(TextField, noteB.title), findsOneWidget);
@@ -331,11 +365,18 @@ void main() {
           await flushCrossZoneDrift(tester);
           await replaceAppFlowyBody(tester, 'Nest C depth 3 saved');
           expect(
-            await tester.runAsync(() => state.flushPendingNotesEdits()),
+            await tester.runAsync(
+              () => state.flushPendingNotesEdits().timeout(
+                    const Duration(seconds: 10),
+                  ),
+            ),
             isTrue,
           );
-          final storedC =
-              await tester.runAsync(() => repo.getNoteById(noteC.id));
+          final storedC = await tester.runAsync(
+            () => repo.getNoteById(noteC.id).timeout(
+                  const Duration(seconds: 10),
+                ),
+          );
           expect(
             NoteDocumentCodec.toPlainText(storedC!.content),
             equals('Nest C depth 3 saved'),
@@ -348,11 +389,18 @@ void main() {
           await flushCrossZoneDrift(tester);
           await replaceAppFlowyBody(tester, 'Nest B restored and saved');
           expect(
-            await tester.runAsync(() => state.flushPendingNotesEdits()),
+            await tester.runAsync(
+              () => state.flushPendingNotesEdits().timeout(
+                    const Duration(seconds: 10),
+                  ),
+            ),
             isTrue,
           );
-          final storedB =
-              await tester.runAsync(() => repo.getNoteById(noteB.id));
+          final storedB = await tester.runAsync(
+            () => repo.getNoteById(noteB.id).timeout(
+                  const Duration(seconds: 10),
+                ),
+          );
           expect(
             NoteDocumentCodec.toPlainText(storedB!.content),
             equals('Nest B restored and saved'),
@@ -365,11 +413,18 @@ void main() {
           await flushCrossZoneDrift(tester);
           await replaceAppFlowyBody(tester, 'Nest A restored and saved');
           expect(
-            await tester.runAsync(() => state.flushPendingNotesEdits()),
+            await tester.runAsync(
+              () => state.flushPendingNotesEdits().timeout(
+                    const Duration(seconds: 10),
+                  ),
+            ),
             isTrue,
           );
-          final storedA =
-              await tester.runAsync(() => repo.getNoteById(noteA.id));
+          final storedA = await tester.runAsync(
+            () => repo.getNoteById(noteA.id).timeout(
+                  const Duration(seconds: 10),
+                ),
+          );
           expect(
             NoteDocumentCodec.toPlainText(storedA!.content),
             equals('Nest A restored and saved'),
@@ -378,7 +433,7 @@ void main() {
 
           await tester.pumpWidget(const SizedBox.shrink());
           await flushCrossZoneDrift(tester);
-          await tester.runAsync(() => state.disposeAsync());
+          await disposeState();
         },
       );
 
