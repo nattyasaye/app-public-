@@ -827,24 +827,42 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Android SMS Inbox Scanning'), findsOneWidget);
+        // Open + Import & Scan sheet to verify manual paste & read prompt.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_inbox_add_btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Import & Scan'), findsOneWidget);
         final allowReadFinder = find.text('Allow SMS Inbox Reading');
         expect(allowReadFinder, findsOneWidget);
 
+        final sheetScrollable = find
+            .descendant(
+              of: find.byType(ListView).last,
+              matching: find.byType(Scrollable),
+            )
+            .first;
         final importAsDraftsFinder = find.text('Import as Drafts');
         await tester.scrollUntilVisible(
           importAsDraftsFinder,
           200,
-          scrollable: find.byType(Scrollable).first,
+          scrollable: sheetScrollable,
         );
         await tester.pumpAndSettle();
         expect(importAsDraftsFinder, findsOneWidget);
 
-        await tester.scrollUntilVisible(
-          allowReadFinder,
-          -200,
-          scrollable: find.byType(Scrollable).first,
+        // Close Import & Scan and open SMS Settings from the More menu.
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_inbox_more_btn')),
         );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('SMS Settings'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Android SMS Permissions'), findsOneWidget);
+        expect(allowReadFinder, findsOneWidget);
         await tester.ensureVisible(allowReadFinder);
         await tester.pumpAndSettle();
         await tester.tap(allowReadFinder);
@@ -862,7 +880,7 @@ void main() {
         await tester.scrollUntilVisible(
           scanNowFinder,
           -200,
-          scrollable: find.byType(Scrollable).first,
+          scrollable: sheetScrollable,
         );
         await tester.pumpAndSettle();
         expect(scanNowFinder, findsOneWidget);
@@ -871,7 +889,7 @@ void main() {
         await tester.scrollUntilVisible(
           dailyToggleFinder,
           200,
-          scrollable: find.byType(Scrollable).first,
+          scrollable: sheetScrollable,
         );
         await tester.pumpAndSettle();
         expect(dailyToggleFinder, findsOneWidget);
@@ -882,7 +900,7 @@ void main() {
         await tester.scrollUntilVisible(
           allowReceiveFinder,
           200,
-          scrollable: find.byType(Scrollable).first,
+          scrollable: sheetScrollable,
         );
         await tester.ensureVisible(allowReceiveFinder);
         await tester.pumpAndSettle();
@@ -901,7 +919,7 @@ void main() {
         await tester.scrollUntilVisible(
           activeBadgeFinder,
           -200,
-          scrollable: find.byType(Scrollable).first,
+          scrollable: sheetScrollable,
         );
         await tester.pumpAndSettle();
         expect(activeBadgeFinder, findsOneWidget);
@@ -910,10 +928,17 @@ void main() {
           DeviceSmsPermissionStatus.granted,
         );
 
+        // Reopen Import & Scan and verify manual paste remains available.
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_inbox_add_btn')),
+        );
+        await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
           importAsDraftsFinder,
           200,
-          scrollable: find.byType(Scrollable).first,
+          scrollable: sheetScrollable,
         );
         await tester.pumpAndSettle();
         expect(importAsDraftsFinder, findsOneWidget);
