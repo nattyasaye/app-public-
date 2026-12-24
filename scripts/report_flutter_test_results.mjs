@@ -79,7 +79,7 @@ export function formatFlutterTestReport(jsonlContent, options = {}) {
     emitGithubAnnotations = true,
   } = options;
 
-  const timedOut = exitCode === 124 || exitCode === 137;
+  const timedOut = exitCode === 124 || exitCode === 137 || exitCode === 143;
   const suites = new Map();
   const active = new Map();
   const errorsByTestId = new Map();
