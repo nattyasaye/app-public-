@@ -9,7 +9,6 @@ import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_sms_split_carousel.dart';
-import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -268,6 +267,9 @@ void main() {
       'Transaction fee, Total deducted, SMS breakdown, manual badge, '
       'fee-inclusive no-double-count, and no-fee mode',
       (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(420, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
         final fixture = await createFixture(tester);
 
         await tester.runAsync(() async {
@@ -286,6 +288,13 @@ void main() {
           );
         });
 
+        final feeDraft = fixture.controller.state.smsDrafts.firstWhere(
+          (d) => d.totalFeesCents == 200,
+        );
+        final noFeeDraft = fixture.controller.state.smsDrafts.firstWhere(
+          (d) => d.totalFeesCents == 0,
+        );
+
         await tester.pumpWidget(
           MaterialApp(
             theme: DaywellTheme.light,
@@ -296,62 +305,121 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Open Edit on fee-inclusive draft (Example D / A).
-        final listScrollable = find.byType(Scrollable).first;
-        final feeSummaryFinder = find.textContaining('2.00 ETB fee');
-        await tester.scrollUntilVisible(
-          feeSummaryFinder,
-          200,
-          scrollable: listScrollable,
+        // Open Stage 2C review screen for the fee-inclusive draft (Ex D / A).
+        final feeRow = find.byKey(
+          ValueKey<String>('sms_inbox_row_${feeDraft.id}'),
         );
-        final feeDraftCard = find
-            .ancestor(
-              of: feeSummaryFinder,
-              matching: find.byType(DaywellCard),
-            )
-            .first;
-        final editBtn = find.descendant(
-          of: feeDraftCard,
-          matching: find.text('Edit'),
-        );
-        await tester.scrollUntilVisible(
-          editBtn,
-          200,
-          scrollable: listScrollable,
-        );
-        await tester.ensureVisible(editBtn);
+        await tester.ensureVisible(feeRow);
         await tester.pumpAndSettle();
-        await tester.tap(editBtn);
+        await tester.tap(feeRow);
         await tester.pumpAndSettle();
 
-        expect(find.text('Principal'), findsOneWidget);
-        expect(find.text('Transaction fee'), findsOneWidget);
-        expect(find.text('Total deducted'), findsOneWidget);
-        expect(find.text('10.00 ETB'), findsWidgets);
-        expect(find.text('2.00 ETB'), findsWidgets);
-        expect(find.text('12.00 ETB'), findsWidgets);
-        expect(find.text('Detected from SMS'), findsOneWidget);
-        expect(find.textContaining('Service 2.00 ETB'), findsOneWidget);
+        final amountTrigger = find.byKey(
+          const ValueKey<String>('sms_review_amount_trigger'),
+        );
+        final feeRowFinder = find.byKey(
+          const ValueKey<String>('sms_review_fee_row'),
+        );
+        expect(amountTrigger, findsOneWidget);
+        expect(feeRowFinder, findsOneWidget);
         expect(
-          find.text('Fee is included in SMS total (12.00 ETB)'),
+          find.text(
+            'Fee 2.00 ETB (Included in SMS total) · Total deducted 12.00 ETB',
+          ),
           findsOneWidget,
         );
 
-        // Editing fee switches source badge to Entered manually.
-        final feeField = find.widgetWithText(
-          TextFormField,
-          '2.00',
+        // Open Amount & Fee sheet to inspect breakdown and live calculation.
+        await tester.tap(amountTrigger);
+        await tester.pumpAndSettle();
+
+        final sheetScrollable = find
+            .descendant(
+              of: find.byType(ListView).last,
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        expect(
+          find.byKey(const ValueKey<String>('sms_fee_mode_included')),
+          findsOneWidget,
+        );
+
+        final breakdownHeader = find.text('Detected SMS breakdown');
+        await tester.scrollUntilVisible(
+          breakdownHeader,
+          200,
+          scrollable: sheetScrollable,
+        );
+        expect(find.text('Service charge'), findsOneWidget);
+
+        final totalDeductedLabel = find.text('Total deducted');
+        await tester.scrollUntilVisible(
+          totalDeductedLabel,
+          200,
+          scrollable: sheetScrollable,
+        );
+        expect(find.text('Principal'), findsOneWidget);
+        expect(find.text('Transaction fee'), findsWidgets);
+        expect(totalDeductedLabel, findsOneWidget);
+        expect(find.text('10.00 ETB'), findsWidgets);
+        expect(find.text('2.00 ETB'), findsWidgets);
+        expect(find.text('12.00 ETB'), findsWidgets);
+
+        // Editing fee recalculates derived principal while keeping SMS total.
+        final feeField = find.descendant(
+          of: find.byKey(const ValueKey<String>('sms_fee_sheet_fee_field')),
+          matching: find.byType(TextFormField),
+        );
+        final principalField = find.descendant(
+          of: find.byKey(
+            const ValueKey<String>('sms_fee_sheet_principal_field'),
+          ),
+          matching: find.byType(TextFormField),
         );
         await tester.scrollUntilVisible(
           feeField,
-          200,
-          scrollable: listScrollable,
+          -200,
+          scrollable: sheetScrollable,
         );
         await tester.ensureVisible(feeField);
         await tester.pumpAndSettle();
         await tester.enterText(feeField, '3.00');
         await tester.pumpAndSettle();
-        expect(find.text('Entered manually'), findsOneWidget);
+
+        expect(
+          tester.widget<TextFormField>(principalField).controller?.text,
+          '9.00',
+        );
+        await tester.scrollUntilVisible(
+          totalDeductedLabel,
+          200,
+          scrollable: sheetScrollable,
+        );
+        expect(find.text('9.00 ETB'), findsWidgets);
+        expect(find.text('3.00 ETB'), findsWidgets);
+        expect(find.text('12.00 ETB'), findsWidgets);
+
+        // Close Amount & Fee sheet and review screen, then verify no-fee mode.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_fee_sheet_cancel_btn')),
+        );
+        await tester.pumpAndSettle();
+        Navigator.of(tester.element(amountTrigger)).pop();
+        await tester.pumpAndSettle();
+
+        final noFeeRow = find.byKey(
+          ValueKey<String>('sms_inbox_row_${noFeeDraft.id}'),
+        );
+        await tester.ensureVisible(noFeeRow);
+        await tester.pumpAndSettle();
+        await tester.tap(noFeeRow);
+        await tester.pumpAndSettle();
+
+        expect(feeRowFinder, findsNothing);
+        expect(
+          find.byKey(const ValueKey<String>('sms_review_more_details_toggle')),
+          findsOneWidget,
+        );
       },
     );
 
