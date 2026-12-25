@@ -134,6 +134,9 @@ Future<void> _insertDraft(
           otherChargesCents: const Value(0),
           transactionTimestampUtc: Value(timestamp),
           receivedAtUtc: timestamp,
+          confidence: Value(
+            status == 'unrecognized' ? 'unrecognized' : 'high',
+          ),
           status: Value(status),
           isNonLedgerNotice: Value(isNonLedgerNotice),
           suggestedAccountId: Value(suggestedAccountId),

@@ -67,7 +67,11 @@ Future<
   final controller = FinanceController(
     repository: DriftFinanceRepository(db),
   );
+  tester.view.physicalSize = const Size(393, 852);
+  tester.view.devicePixelRatio = 1.0;
   addTearDown(() async {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
     for (var i = 0; i < 6; i++) {
@@ -387,6 +391,10 @@ void main() {
         await tester
             .tap(find.byKey(FinanceTransactionsTab.moreFiltersButtonKey));
         await _settle(tester);
+        await tester.ensureVisible(
+          find.byKey(FinanceTransactionsTab.showVoidedSwitchKey),
+        );
+        await _settle(tester);
         await tester
             .tap(find.byKey(FinanceTransactionsTab.showVoidedSwitchKey));
         await _settle(tester);
@@ -433,19 +441,31 @@ void main() {
           findsNothing,
         );
 
-        // Third-party-paid expense: Void only (no Edit).
+        // Unsettled third-party-paid expense: requires Currency Review
+        // (read-only per Stage 2.2 ETB isolation / stage2b test), so it sits
+        // in the collapsed legacy archive card and exposes no Slidable.
+        final legacyCardHeader = find.text(
+          'Legacy Non-ETB Entries (2) · Read-Only',
+        );
         await tester.scrollUntilVisible(
-          find.byKey(
-            FinanceTransactionsTab.swipeableRowKey('je-tp-expense'),
-          ),
+          legacyCardHeader,
           200,
           scrollable: _verticalScrollable(),
         );
-        final tpSlidable = tester.widget<Slidable>(
-          find.byKey(FinanceTransactionsTab.swipeableRowKey('je-tp-expense')),
+        await tester.tap(legacyCardHeader);
+        await _settle(tester);
+        await tester.scrollUntilVisible(
+          find.text('Friend paid taxi'),
+          200,
+          scrollable: _verticalScrollable(),
         );
-        expect(tpSlidable.startActionPane, isNull);
-        expect(tpSlidable.endActionPane, isNotNull);
+        expect(find.text('Friend paid taxi'), findsOneWidget);
+        expect(
+          find.byKey(
+            FinanceTransactionsTab.swipeableRowKey('je-tp-expense'),
+          ),
+          findsNothing,
+        );
 
         // Voided, superseded, and legacy entries expose no Slidable.
         expect(

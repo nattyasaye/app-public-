@@ -7569,7 +7569,7 @@ class DriftFinanceRepository implements IFinanceRepository {
 
   JournalEntryModel _mapJournalEntryRow(JournalEntriesTableData row) {
     final entryType = EntryType.fromDbValue(row.entryType);
-    return JournalEntryModel(
+    return JournalEntryModel.fromPersisted(
       id: row.id,
       entryType: entryType,
       description: row.description,

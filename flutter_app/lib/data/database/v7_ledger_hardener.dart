@@ -257,7 +257,7 @@ class V7LedgerHardener {
 
     final mappedEntries = entries
         .map(
-          (e) => JournalEntryModel(
+          (e) => JournalEntryModel.fromPersisted(
             id: e.id,
             entryType: EntryType.fromDbValue(e.entryType),
             description: e.description,
@@ -753,7 +753,7 @@ class V7LedgerHardener {
     final entryRows = await db.select(db.journalEntriesTable).get();
     final mappedEntries = entryRows
         .map(
-          (e) => JournalEntryModel(
+          (e) => JournalEntryModel.fromPersisted(
             id: e.id,
             entryType: EntryType.fromDbValue(e.entryType),
             description: e.description,

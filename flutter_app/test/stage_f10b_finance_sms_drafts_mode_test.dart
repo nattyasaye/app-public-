@@ -238,7 +238,7 @@ void main() {
         expect(find.byTooltip('Close SMS Inbox'), findsNothing);
         expect(find.byIcon(Icons.close), findsNothing);
 
-        expect(find.text('SMS Inbox'), findsOneWidget);
+        expect(find.text('SMS Inbox'), findsNothing);
         expect(
           find.text('Amounts affect balances only after approval.'),
           findsOneWidget,

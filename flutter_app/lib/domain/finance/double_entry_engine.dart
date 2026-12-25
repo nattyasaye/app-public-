@@ -623,13 +623,31 @@ class JournalEntryModel {
                 .toIsoString(),
         createdAt = (createdAt ?? EthiopiaClock.nowUtc()).toUtc();
 
+  /// Rehydrates a persisted journal entry without rejecting legacy Ethiopian
+  /// or unparseable date strings so UI fallback grouping can display them.
+  JournalEntryModel.fromPersisted({
+    required this.id,
+    required this.entryType,
+    required this.description,
+    required String occurrenceDate,
+    this.isVoided = false,
+    this.voidReason,
+    this.legacySourceTxId,
+    this.correctedFromEntryId,
+    DateTime? createdAt,
+  })  : occurrenceDate =
+            SharedDateFormatter.tryParseFlexibleToCalendarDate(occurrenceDate)
+                    ?.toIsoString() ??
+                occurrenceDate.trim(),
+        createdAt = (createdAt ?? EthiopiaClock.nowUtc()).toUtc();
+
   JournalEntryModel copyWith({
     bool? isVoided,
     String? voidReason,
     String? legacySourceTxId,
     String? correctedFromEntryId,
   }) {
-    return JournalEntryModel(
+    return JournalEntryModel.fromPersisted(
       id: id,
       entryType: entryType,
       description: description,

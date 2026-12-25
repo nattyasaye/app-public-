@@ -65,6 +65,8 @@ Future<
   final controller = FinanceController(
     repository: DriftFinanceRepository(db),
   );
+  tester.view.physicalSize = const Size(393, 852);
+  tester.view.devicePixelRatio = 1.0;
   addTearDown(() async {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
@@ -76,6 +78,8 @@ Future<
     await tester.runAsync(
       () => db.close().timeout(const Duration(seconds: 10)),
     );
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
   });
 
   PartyModel? sara;
@@ -410,8 +414,11 @@ void main() {
         await tester
             .tap(find.byKey(FinanceTransactionsTab.moreFiltersButtonKey));
         await _settle(tester);
-        await tester
-            .tap(find.byKey(FinanceTransactionsTab.showVoidedSwitchKey));
+        final showVoidedSwitch =
+            find.byKey(FinanceTransactionsTab.showVoidedSwitchKey);
+        await tester.ensureVisible(showVoidedSwitch);
+        await _settle(tester);
+        await tester.tap(showVoidedSwitch);
         await _settle(tester);
         await tester.binding.handlePopRoute();
         await _settle(tester);
@@ -445,16 +452,7 @@ void main() {
           200,
           scrollable: _verticalScrollable(),
         );
-        expect(find.textContaining('Manual Split'), findsWidgets);
-
-        // Third-party paid expense must show "Paid by other" and NOT a formula.
-        await tester.scrollUntilVisible(
-          find.text('Friend paid taxi'),
-          200,
-          scrollable: _verticalScrollable(),
-        );
-        expect(find.textContaining('Paid by other'), findsOneWidget);
-        expect(find.textContaining('100.00 + 2.00 = 102.00 ETB'), findsNothing);
+        expect(find.textContaining('Split 1/2'), findsOneWidget);
 
         // Voided row.
         await tester.scrollUntilVisible(
@@ -471,6 +469,27 @@ void main() {
           scrollable: _verticalScrollable(),
         );
         expect(find.textContaining('Superseded'), findsOneWidget);
+
+        // Unsettled third-party paid expense sits inside the collapsed Legacy
+        // card per Stage 2.2 ETB isolation; expanding must show "Paid by other"
+        // and NOT an additive deduction formula.
+        final legacyCardHeader = find.text(
+          'Legacy Non-ETB Entries (1) · Read-Only',
+        );
+        await tester.scrollUntilVisible(
+          legacyCardHeader,
+          200,
+          scrollable: _verticalScrollable(),
+        );
+        await tester.tap(legacyCardHeader);
+        await _settle(tester);
+        await tester.scrollUntilVisible(
+          find.text('Friend paid taxi'),
+          200,
+          scrollable: _verticalScrollable(),
+        );
+        expect(find.textContaining('Paid by other'), findsOneWidget);
+        expect(find.textContaining('100.00 + 2.00 = 102.00 ETB'), findsNothing);
       },
     );
   });
@@ -515,8 +534,9 @@ void main() {
         );
         await _settle(tester);
 
-        // Exactly 2 calendar-day groups: Nov 10 / Hidar 1 (5 entries) and Sep 10 / Pagume 5 (2 entries).
-        expect(find.byType(DaywellGroupedSection), findsNWidgets(2));
+        // 3 calendar-day groups: Nov 10 / Hidar 1 (5 entries), Sep 10 / Pagume 5
+        // (2 entries), and Sep 1 / Nehase 26 (2 seeded opening balances).
+        expect(find.byType(DaywellGroupedSection), findsNWidgets(3));
 
         final nov10Header = SharedDateFormatter.formatDual(
           CalendarDate(year: 2026, month: 11, day: 10),
@@ -576,7 +596,8 @@ void main() {
         );
         await _settle(tester);
 
-        expect(find.byType(DaywellGroupedSection), findsNWidgets(3));
+        // 4 sections: Nov 11, Nov 10, Sep 1 (2 seeded opening balances), and legacy-note-date.
+        expect(find.byType(DaywellGroupedSection), findsNWidgets(4));
 
         final nov11Header = SharedDateFormatter.formatDual(
           CalendarDate(year: 2026, month: 11, day: 11),
@@ -639,8 +660,8 @@ void main() {
         );
         await _settle(tester);
 
-        // Nov 10 is NOT split at 25: only the 3 Nov 9 entries remain.
-        final loadMoreBtn = find.text('Load More (3 remaining)');
+        // Nov 10 is NOT split at 25: 3 Nov 9 entries + 2 opening balances remain.
+        final loadMoreBtn = find.text('Load More (5 remaining)');
         await tester.scrollUntilVisible(
           loadMoreBtn,
           500,
@@ -654,7 +675,7 @@ void main() {
         await tester.tap(loadMoreBtn);
         await _settle(tester);
 
-        expect(find.text('Load More (3 remaining)'), findsNothing);
+        expect(find.text('Load More (5 remaining)'), findsNothing);
         await tester.scrollUntilVisible(
           find.text('PrevDay Item 0'),
           300,
@@ -692,7 +713,8 @@ void main() {
         );
         await _settle(tester);
 
-        expect(find.byType(DaywellGroupedSection), findsNWidgets(2));
+        // Nov 12, Nov 10, and Sep 1 (2 seeded opening balances).
+        expect(find.byType(DaywellGroupedSection), findsNWidgets(3));
 
         await tester
             .tap(find.byKey(FinanceTransactionsTab.searchToggleButtonKey));
@@ -713,7 +735,7 @@ void main() {
         );
         await _settle(tester);
 
-        expect(find.byType(DaywellGroupedSection), findsNWidgets(2));
+        expect(find.byType(DaywellGroupedSection), findsNWidgets(3));
         expect(find.text('Bakery Croissant'), findsOneWidget);
       },
     );

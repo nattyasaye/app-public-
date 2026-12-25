@@ -587,7 +587,7 @@ void main() {
         expect(find.text('All (3)'), findsOneWidget);
         expect(find.text('Needs Review (1)'), findsNothing);
         expect(find.text('Not in balances yet'), findsNothing);
-        expect(find.text('-310.00 ETB'), findsNothing);
+        expect(find.text('\u2212310.00 ETB'), findsNothing);
 
         // Compact conditional pending SMS banner links to canonical SMS Inbox
         expect(
@@ -629,7 +629,7 @@ void main() {
         expect(find.text('Needs Review (1)'), findsOneWidget);
 
         // Tapping pending row inside SMS Inbox opens dedicated review experience
-        final pendingAmountFinder = find.text('-310.00 ETB');
+        final pendingAmountFinder = find.text('\u2212310.00 ETB');
         await tester.ensureVisible(pendingAmountFinder);
         await tester.pumpAndSettle();
         await tester.tap(pendingAmountFinder);

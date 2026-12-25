@@ -1429,11 +1429,12 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
         : '$count pending SMS drafts to review';
 
     return Semantics(
+      key: FinanceTransactionsTab.pendingSmsBannerKey,
       button: true,
       label: '$label, Review',
       excludeSemantics: true,
+      onTap: () => _openSmsDrafts(context),
       child: Material(
-        key: FinanceTransactionsTab.pendingSmsBannerKey,
         color: semantic.groupedSecondaryBackground,
         shape: RoundedRectangleBorder(
           borderRadius: radius,
