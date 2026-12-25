@@ -918,12 +918,23 @@ void main() {
         );
         await _settle(tester, 'tap back from abebe');
         await tester.tap(find.text('Discard'));
-        await _settle(tester, 'discard abebe review');
+        debugPrint('stage3b4b: after tap Discard');
+        for (var i = 0; i < 4; i++) {
+          debugPrint('stage3b4b: discard pump $i paint');
+          await tester.pump(
+            const Duration(milliseconds: 100),
+            EnginePhase.paint,
+          );
+          debugPrint('stage3b4b: discard pump $i semantics');
+          await tester.pump(Duration.zero, EnginePhase.sendSemanticsUpdate);
+        }
 
         // Now open the incoming draft and collect 500 ETB toward Sara's receivable.
         final saraRow =
             find.byKey(ValueKey<String>('sms_inbox_row_$saraDraftId'));
+        debugPrint('stage3b4b: saraRow matches=${saraRow.evaluate().length}');
         await tester.ensureVisible(saraRow);
+        debugPrint('stage3b4b: ensured visible saraRow');
         await _settle(tester, 'ensureVisible saraRow');
         await tester.tap(saraRow);
         await _settle(tester, 'open sara review');

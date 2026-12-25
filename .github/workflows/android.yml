@@ -192,26 +192,25 @@ jobs:
             printf '%s\n' "${batch[@]}" > "$batch_list"
             rm -f "$batch_events" "$batch_log"
             echo "=== Running batch ${batch_num}/${total_batches} (${#batch[@]} files: ${batch[0]} .. ${batch[${#batch[@]}-1]}) ==="
-            active_events="$batch_events"
+            # Streaming reporter traps TERM/INT and flushes each file itself.
+            active_events=""
             active_log="$batch_log"
             active_label="Batch ${batch_num}/${total_batches}"
             active_expected="$batch_list"
             batch_start=$(date +%s)
             active_start="$batch_start"
             set +e
-            setsid -w timeout --kill-after=10s 240s flutter test -j 2 --timeout 60s --reporter failures-only --file-reporter "json:${batch_events}" "${batch[@]}" > "$batch_log" 2>&1
-            batch_status=$?
+            setsid -w timeout --kill-after=10s 240s flutter test -j 2 --timeout 60s --reporter json "${batch[@]}" 2>"$batch_log" \
+              | node ../scripts/report_flutter_test_results.mjs \
+                  --stdin \
+                  --save-events "$batch_events" \
+                  --label "Batch ${batch_num}/${total_batches}" \
+                  --expected-files "$batch_list"
+            batch_status=${PIPESTATUS[0]}
             batch_elapsed=$(( $(date +%s) - batch_start ))
             if [ "$batch_status" -eq 124 ] || [ "$batch_status" -eq 137 ] || [ "$batch_status" -eq 143 ]; then
               pkill -9 -x flutter_tester || true
             fi
-            active_events=""
-            node ../scripts/report_flutter_test_results.mjs \
-              --file "$batch_events" \
-              --label "Batch ${batch_num}/${total_batches}" \
-              --exit-code "$batch_status" \
-              --elapsed "$batch_elapsed" \
-              --expected-files "$batch_list"
             if [ ! -s "$batch_events" ] && [ -s "$batch_log" ]; then
               echo "=== Raw Flutter Output (Batch ${batch_num}/${total_batches}) ==="
               tail -n 100 "$batch_log"
