@@ -919,14 +919,23 @@ void main() {
         await _settle(tester, 'tap back from abebe');
         await tester.tap(find.text('Discard'));
         debugPrint('stage3b4b: after tap Discard');
-        for (var i = 0; i < 4; i++) {
-          debugPrint('stage3b4b: discard pump $i paint');
-          await tester.pump(
-            const Duration(milliseconds: 100),
-            EnginePhase.paint,
-          );
-          debugPrint('stage3b4b: discard pump $i semantics');
-          await tester.pump(Duration.zero, EnginePhase.sendSemanticsUpdate);
+        const phases = <EnginePhase>[
+          EnginePhase.build,
+          EnginePhase.layout,
+          EnginePhase.compositingBits,
+          EnginePhase.paint,
+        ];
+        for (final phase in phases) {
+          debugPrint('stage3b4b: 0ms ${phase.name}');
+          await tester.pump(Duration.zero, phase);
+        }
+        for (final phase in phases) {
+          debugPrint('stage3b4b: 100ms ${phase.name}');
+          await tester.pump(const Duration(milliseconds: 100), phase);
+        }
+        for (var i = 1; i < 4; i++) {
+          debugPrint('stage3b4b: discard pump $i');
+          await tester.pump(const Duration(milliseconds: 100));
         }
 
         // Now open the incoming draft and collect 500 ETB toward Sara's receivable.
