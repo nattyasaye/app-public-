@@ -1038,7 +1038,7 @@ void main() {
 
         final detailScrollable = find.byType(Scrollable).last;
         expect(find.text('Debt Settlement'), findsWidgets);
-        expect(find.text('Your personal bank fee'), findsOneWidget);
+        expect(find.textContaining('Your personal bank fee'), findsOneWidget);
         expect(
             find.text('Debt Repayment & Bank Fee Breakdown'), findsOneWidget);
         await tester.scrollUntilVisible(

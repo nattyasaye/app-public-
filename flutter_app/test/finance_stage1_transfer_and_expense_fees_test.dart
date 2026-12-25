@@ -407,11 +407,52 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.textContaining('CBE → Telebirr'), findsOneWidget);
-        expect(find.text('1,000.00 ETB'), findsOneWidget);
-        expect(find.text('1,000.00 + 15.00 = 1,015.00 ETB'), findsOneWidget);
-        expect(find.text('200.00 ETB'), findsOneWidget);
-        expect(find.text('200.00 + 5.00 = 205.00 ETB'), findsOneWidget);
+        final expenseRow = find.ancestor(
+          of: find.text('Market Purchase'),
+          matching: find.byType(DaywellListRow),
+        );
+        final transferRow = find.ancestor(
+          of: find.text('Wallet Topup'),
+          matching: find.byType(DaywellListRow),
+        );
+        expect(expenseRow, findsOneWidget);
+        expect(transferRow, findsOneWidget);
+
+        expect(
+          find.descendant(
+            of: transferRow,
+            matching: find.textContaining('CBE → Telebirr'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: expenseRow,
+            matching: find.text('1,000.00 ETB'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: expenseRow,
+            matching: find.text('1,000.00 + 15.00 = 1,015.00 ETB'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: transferRow,
+            matching: find.text('200.00 ETB'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: transferRow,
+            matching: find.text('200.00 + 5.00 = 205.00 ETB'),
+          ),
+          findsOneWidget,
+        );
       },
     );
 

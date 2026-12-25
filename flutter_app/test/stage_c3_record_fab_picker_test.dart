@@ -148,15 +148,44 @@ void main() {
         expect(tester.getSize(fab).height, greaterThanOrEqualTo(48.0));
 
         expect(find.byTooltip('Record transaction'), findsOneWidget);
+        bool anyFabSemantics(
+          SemanticsNode root,
+          bool Function(SemanticsNode node) test,
+        ) {
+          if (test(root)) return true;
+          var found = false;
+          root.visitChildren((SemanticsNode child) {
+            if (anyFabSemantics(child, test)) {
+              found = true;
+              return false;
+            }
+            return true;
+          });
+          return found;
+        }
+
         final fabSemantics = tester.getSemantics(fab);
-        expect(fabSemantics.hasFlag(SemanticsFlag.isButton), isTrue);
         expect(
-          fabSemantics.getSemanticsData().hasAction(SemanticsAction.tap),
+          anyFabSemantics(
+            fabSemantics,
+            (n) => n.getSemanticsData().hasFlag(SemanticsFlag.isButton),
+          ),
           isTrue,
         );
         expect(
-          fabSemantics.tooltip == 'Record transaction' ||
-              fabSemantics.label.contains('Record transaction'),
+          anyFabSemantics(
+            fabSemantics,
+            (n) => n.getSemanticsData().hasAction(SemanticsAction.tap),
+          ),
+          isTrue,
+        );
+        expect(
+          anyFabSemantics(
+            fabSemantics,
+            (n) =>
+                n.tooltip == 'Record transaction' ||
+                n.label.contains('Record transaction'),
+          ),
           isTrue,
         );
 

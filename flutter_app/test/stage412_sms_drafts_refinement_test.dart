@@ -352,7 +352,9 @@ void main() {
         expect(find.text('Ignore'), findsOneWidget);
         expect(find.text('Approve & Record Transaction'), findsNothing);
 
-        // Verify Transactions -> Needs Review badge and fee context.
+        // Verify Stage C4/C4.1 banner opens SMS Inbox with fee context
+        // while keeping the non-ledger notice excluded from Needs Review.
+        tester.view.physicalSize = const Size(420, 920);
         await tester.pumpWidget(
           MaterialApp(
             theme: DaywellTheme.light,
@@ -364,21 +366,29 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        final txScrollable = find.byWidgetPredicate(
-          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+
+        expect(
+          find.byKey(const ValueKey<String>('tx_needs_review_section')),
+          findsNothing,
         );
-        await tester.scrollUntilVisible(
-          find.text('Notice'),
-          200,
-          scrollable: txScrollable,
+        expect(
+          find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
+          findsOneWidget,
         );
-        expect(find.text('Notice'), findsOneWidget);
-        await tester.scrollUntilVisible(
-          find.textContaining('+3.00 ETB fee'),
-          200,
-          scrollable: txScrollable,
+        expect(find.text('1 pending SMS draft to review'), findsOneWidget);
+        expect(find.text('Review'), findsOneWidget);
+
+        await tester
+            .tap(find.byKey(FinanceTransactionsTab.pendingSmsBannerKey));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
+        expect(find.text('Needs Review (1)'), findsOneWidget);
+        expect(find.textContaining('Fee 3.00 ETB'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('sms_inbox_row_sms-notice-412')),
+          findsNothing,
         );
-        expect(find.textContaining('+3.00 ETB fee'), findsOneWidget);
       },
     );
   });

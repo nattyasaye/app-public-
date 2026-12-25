@@ -1161,6 +1161,10 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(allTxNav);
         await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(FinanceTransactionsTab.searchToggleButtonKey),
+        );
+        await tester.pumpAndSettle();
         await tester.enterText(
           find.byType(TextField).first,
           'CoffeeFilterToken',
@@ -1174,6 +1178,15 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(voidedNav);
         await tester.pumpAndSettle();
+        if (find
+            .byKey(FinanceTransactionsTab.searchFieldKey)
+            .evaluate()
+            .isEmpty) {
+          await tester.tap(
+            find.byKey(FinanceTransactionsTab.searchToggleButtonKey),
+          );
+          await tester.pumpAndSettle();
+        }
         final voidedSearchField = tester.widget<TextField>(
           find.byType(TextField).first,
         );

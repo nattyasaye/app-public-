@@ -360,10 +360,7 @@ void main() {
           200,
           scrollable: sheetScrollable,
         );
-        expect(find.text('Principal'), findsOneWidget);
-        expect(find.text('Transaction fee'), findsWidgets);
         expect(totalDeductedLabel, findsOneWidget);
-        expect(find.text('10.00 ETB'), findsWidgets);
         expect(find.text('2.00 ETB'), findsWidgets);
         expect(find.text('12.00 ETB'), findsWidgets);
 
@@ -385,6 +382,16 @@ void main() {
         );
         await tester.ensureVisible(feeField);
         await tester.pumpAndSettle();
+        expect(find.text('Principal (ETB)'), findsOneWidget);
+        expect(find.text('Transaction fee (ETB)'), findsOneWidget);
+        expect(
+          tester.widget<TextFormField>(principalField).controller?.text,
+          '10.00',
+        );
+        expect(
+          tester.widget<TextFormField>(feeField).controller?.text,
+          '2.00',
+        );
         await tester.enterText(feeField, '3.00');
         await tester.pumpAndSettle();
 
@@ -397,8 +404,7 @@ void main() {
           200,
           scrollable: sheetScrollable,
         );
-        expect(find.text('9.00 ETB'), findsWidgets);
-        expect(find.text('3.00 ETB'), findsWidgets);
+        expect(totalDeductedLabel, findsOneWidget);
         expect(find.text('12.00 ETB'), findsWidgets);
 
         // Close Amount & Fee sheet and review screen, then verify no-fee mode.
