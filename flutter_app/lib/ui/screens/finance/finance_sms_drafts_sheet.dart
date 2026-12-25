@@ -287,7 +287,12 @@ class FinanceSmsDraftsSheet extends StatefulWidget {
         presentationMode: FinanceSmsDraftsPresentationMode.fullScreen,
         initialInspectDraftId: initialInspectDraftId,
         startInSingleDraftReview: false,
-        onBack: () => Navigator.of(routeContext).maybePop(),
+        onBack: () {
+          final nav = Navigator.of(routeContext);
+          if (nav.canPop()) {
+            nav.pop();
+          }
+        },
         onOpenPeopleBalances: onOpenPeopleBalances,
       ),
     );

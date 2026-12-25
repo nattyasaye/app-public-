@@ -918,50 +918,12 @@ void main() {
         );
         await _settle(tester, 'tap back from abebe');
         await tester.tap(find.text('Discard'));
-        debugPrint('stage3b4b: after tap Discard');
-        final prevRebuildHook = debugOnRebuildDirtyWidget;
-        addTearDown(() => debugOnRebuildDirtyWidget = prevRebuildHook);
-        var rebuildCount = 0;
-        debugOnRebuildDirtyWidget = (Element e, bool builtOnce) {
-          rebuildCount++;
-          if (rebuildCount <= 8 || rebuildCount == 200) {
-            debugPrint(
-              'stage3b4b rebuild #$rebuildCount: ${e.widget.runtimeType}',
-            );
-          }
-          if (rebuildCount >= 200) {
-            debugOnRebuildDirtyWidget = prevRebuildHook;
-            throw StateError(
-              'Excessive rebuilds at ${e.widget.runtimeType} ($rebuildCount)',
-            );
-          }
-        };
-        const phases = <EnginePhase>[
-          EnginePhase.build,
-          EnginePhase.layout,
-          EnginePhase.compositingBits,
-          EnginePhase.paint,
-        ];
-        for (final phase in phases) {
-          debugPrint('stage3b4b: 0ms ${phase.name}');
-          await tester.pump(Duration.zero, phase);
-        }
-        debugOnRebuildDirtyWidget = prevRebuildHook;
-        for (final phase in phases) {
-          debugPrint('stage3b4b: 100ms ${phase.name}');
-          await tester.pump(const Duration(milliseconds: 100), phase);
-        }
-        for (var i = 1; i < 4; i++) {
-          debugPrint('stage3b4b: discard pump $i');
-          await tester.pump(const Duration(milliseconds: 100));
-        }
+        await _settle(tester, 'discard abebe review');
 
         // Now open the incoming draft and collect 500 ETB toward Sara's receivable.
         final saraRow =
             find.byKey(ValueKey<String>('sms_inbox_row_$saraDraftId'));
-        debugPrint('stage3b4b: saraRow matches=${saraRow.evaluate().length}');
         await tester.ensureVisible(saraRow);
-        debugPrint('stage3b4b: ensured visible saraRow');
         await _settle(tester, 'ensureVisible saraRow');
         await tester.tap(saraRow);
         await _settle(tester, 'open sara review');

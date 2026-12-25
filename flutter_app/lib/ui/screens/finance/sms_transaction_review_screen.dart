@@ -63,7 +63,12 @@ class SmsTransactionReviewScreen extends StatefulWidget {
         draftId: draftId,
         counterpartDraftId: counterpartDraftId,
         embedded: false,
-        onClose: () => Navigator.of(routeContext).maybePop(),
+        onClose: () {
+          final nav = Navigator.of(routeContext);
+          if (nav.canPop()) {
+            nav.pop();
+          }
+        },
         onOpenPeopleBalances: onOpenPeopleBalances,
         onActionMessage: onActionMessage,
       ),
@@ -83,6 +88,7 @@ class _SmsTransactionReviewScreenState
   String? _errorMessage;
   bool _isBusy = false;
   bool _allowPopOnce = false;
+  bool _isPromptingDiscard = false;
   SmsSplitUndoSnapshot? _splitUndoSnapshot;
   SmsReviewDraftBuffer? _preCollapseSplitBuffer;
   bool _moreDetailsExpanded = false;
@@ -102,6 +108,7 @@ class _SmsTransactionReviewScreenState
       _splitUndoSnapshot = null;
       _preCollapseSplitBuffer = null;
       _moreDetailsExpanded = false;
+      _allowPopOnce = false;
       _syncBufferFromController(force: true);
     }
   }
@@ -447,42 +454,45 @@ class _SmsTransactionReviewScreenState
   }
 
   void _popNow() {
+    _allowPopOnce = true;
     if (widget.onClose != null) {
-      _allowPopOnce = true;
       widget.onClose!();
     } else if (Navigator.of(context).canPop()) {
-      _allowPopOnce = true;
       Navigator.of(context).pop();
     }
   }
 
   Future<void> _handleBackNavigation(FinanceSmsDraftModel? draft) async {
-    if (_isBusy) return;
+    if (_isBusy || _isPromptingDiscard) return;
     if (!_isDirty || draft == null) {
       _popNow();
       return;
     }
-    final action = await showFinanceUnsavedChangesDialog(
-      context,
-      title: 'Unsaved Changes',
-      message: 'You have unsaved edits to this SMS draft. Save before leaving?',
-      showSave: true,
-      saveLabel: 'Save',
-      discardLabel: 'Discard',
-      cancelLabel: 'Cancel',
-    );
-    if (!mounted) return;
-    switch (action) {
-      case DaywellUnsavedChangesAction.save:
-        final ok = await _saveEdits(draft);
-        if (ok && mounted) _popNow();
-      case DaywellUnsavedChangesAction.discard:
-        if (widget.onClose == null) {
+    _isPromptingDiscard = true;
+    try {
+      final action = await showFinanceUnsavedChangesDialog(
+        context,
+        title: 'Unsaved Changes',
+        message:
+            'You have unsaved edits to this SMS draft. Save before leaving?',
+        showSave: true,
+        saveLabel: 'Save',
+        discardLabel: 'Discard',
+        cancelLabel: 'Cancel',
+      );
+      if (!mounted) return;
+      switch (action) {
+        case DaywellUnsavedChangesAction.save:
+          final ok = await _saveEdits(draft);
+          if (ok && mounted) _popNow();
+        case DaywellUnsavedChangesAction.discard:
           _discardEdits();
-        }
-        _popNow();
-      case DaywellUnsavedChangesAction.cancel:
-        break;
+          _popNow();
+        case DaywellUnsavedChangesAction.cancel:
+          break;
+      }
+    } finally {
+      _isPromptingDiscard = false;
     }
   }
 
@@ -1056,7 +1066,7 @@ class _SmsTransactionReviewScreenState
           child: PopScope<Object?>(
             canPop: canPop,
             onPopInvokedWithResult: (bool didPop, Object? _) {
-              if (!didPop) {
+              if (!didPop && !_allowPopOnce) {
                 unawaited(_handleBackNavigation(draft));
               }
             },
