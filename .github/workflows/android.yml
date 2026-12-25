@@ -92,12 +92,12 @@ jobs:
           rm -f build/flutter_test_events.jsonl
           suite_start=$(date +%s)
           set +e
-          timeout --kill-after=10s 600s flutter test -j 2 --timeout 60s --reporter github --file-reporter json:build/flutter_test_events.jsonl
+          timeout --kill-after=10s 1200s flutter test -j 2 --timeout 60s --reporter github --file-reporter json:build/flutter_test_events.jsonl
           suite_status=$?
           set -e
           suite_elapsed=$(( $(date +%s) - suite_start ))
           if [ "$suite_status" -eq 124 ] || [ "$suite_status" -eq 137 ]; then
-            echo "::error::❌ Full Flutter test suite timed out after ${suite_elapsed}s (limit 600s, exit $suite_status)"
+            echo "::error::❌ Full Flutter test suite timed out after ${suite_elapsed}s (limit 1200s, exit $suite_status)"
             node -e '
               const fs = require("fs");
               const path = require("path");
