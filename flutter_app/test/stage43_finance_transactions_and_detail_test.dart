@@ -399,8 +399,9 @@ void main() {
         expect(find.text('Voided Snack'), findsNothing);
 
         // Load More pagination & collapsed Legacy archive card.
-        // 3 seeded entries + 2 opening balance entries + 25 extra = 30 total.
-        final loadMoreBtn = find.text('Load More (5 remaining)');
+        // 3 seeded entries + 2 opening balance entries + 25 extra = 30 total;
+        // boundary #25 falls on Oct 3 (2 entries), kept intact -> 26 visible, 4 remaining.
+        final loadMoreBtn = find.text('Load More (4 remaining)');
         await tester.scrollUntilVisible(
           loadMoreBtn,
           200,
@@ -721,9 +722,13 @@ void main() {
           );
           await _settle(tester);
 
-          await tester.tap(
-            find.byKey(FinanceTransactionsTab.moreFiltersButtonKey),
-          );
+          final moreFiltersBtn =
+              find.byKey(FinanceTransactionsTab.moreFiltersButtonKey);
+          await tester.ensureVisible(moreFiltersBtn);
+          await _settle(tester);
+          await tester.tap(moreFiltersBtn);
+          await _settle(tester);
+          await tester.binding.handlePopRoute();
           await _settle(tester);
 
           final txListScrollable = find

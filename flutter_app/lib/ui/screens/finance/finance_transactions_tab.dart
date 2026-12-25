@@ -690,38 +690,42 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
               ],
             ),
           ),
-          AnimatedSize(
-            duration: disableAnimations
-                ? Duration.zero
-                : const Duration(milliseconds: 200),
-            curve: Curves.easeOutCubic,
-            alignment: Alignment.topCenter,
-            child: _isSearchOpen
-                ? Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      metrics.screenMarginHorizontal,
-                      metrics.spacingXxs,
-                      metrics.screenMarginHorizontal,
-                      metrics.spacingXs,
-                    ),
-                    child: DaywellSearchField.finance(
-                      key: FinanceTransactionsTab.searchFieldKey,
-                      controller: _searchCtrl,
-                      focusNode: _searchFocusNode,
-                      hintText:
-                          'Search description, person, category, or account...',
-                      semanticLabel: 'Search transactions',
-                      showCancelButton: true,
-                      cancelLabel: 'Cancel',
-                      onChanged: _setSearchQuery,
-                      onCleared: () {
-                        _searchCtrl.clear();
-                        _setSearchQuery('');
-                      },
-                      onCancelled: _closeAndClearSearch,
-                    ),
-                  )
-                : const SizedBox.shrink(),
+          Builder(
+            builder: (context) {
+              final searchContent = _isSearchOpen
+                  ? Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        metrics.screenMarginHorizontal,
+                        metrics.spacingXxs,
+                        metrics.screenMarginHorizontal,
+                        metrics.spacingXs,
+                      ),
+                      child: DaywellSearchField.finance(
+                        key: FinanceTransactionsTab.searchFieldKey,
+                        controller: _searchCtrl,
+                        focusNode: _searchFocusNode,
+                        hintText:
+                            'Search description, person, category, or account...',
+                        semanticLabel: 'Search transactions',
+                        showCancelButton: true,
+                        cancelLabel: 'Cancel',
+                        onChanged: _setSearchQuery,
+                        onCleared: () {
+                          _searchCtrl.clear();
+                          _setSearchQuery('');
+                        },
+                        onCancelled: _closeAndClearSearch,
+                      ),
+                    )
+                  : const SizedBox.shrink();
+              if (disableAnimations) return searchContent;
+              return AnimatedSize(
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: searchContent,
+              );
+            },
           ),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -1590,26 +1594,37 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
           '$principalNoCurrency + $feeNoCurrency = $totalFormatted';
       final feeFormatted = _formatVmCents(vm, vm.feeCents);
 
-      titleWidget = Row(
-        crossAxisAlignment: CrossAxisAlignment.baseline,
-        textBaseline: TextBaseline.alphabetic,
-        children: [
-          Expanded(child: titleOnly),
-          SizedBox(width: metrics.spacingSm),
-          Text(
-            principalTopText,
-            textAlign: TextAlign.end,
-            maxLines: 1,
-            style: DaywellTypography.withTabularFigures(
-              DaywellTypography.footnote(
-                color: isInactive
-                    ? semantic.labelTertiary
-                    : semantic.labelSecondary,
-              ),
-            ).copyWith(decoration: strikeDecoration),
+      final principalTopTextWidget = Text(
+        principalTopText,
+        textAlign: textScale >= 1.5 ? TextAlign.start : TextAlign.end,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: DaywellTypography.withTabularFigures(
+          DaywellTypography.footnote(
+            color:
+                isInactive ? semantic.labelTertiary : semantic.labelSecondary,
           ),
-        ],
+        ).copyWith(decoration: strikeDecoration),
       );
+      titleWidget = textScale >= 1.5
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                titleOnly,
+                SizedBox(height: metrics.spacingXxs),
+                principalTopTextWidget,
+              ],
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Expanded(child: titleOnly),
+                SizedBox(width: metrics.spacingSm),
+                Flexible(child: principalTopTextWidget),
+              ],
+            );
 
       subtitleWidget = Column(
         crossAxisAlignment: CrossAxisAlignment.start,

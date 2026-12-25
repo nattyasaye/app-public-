@@ -476,7 +476,7 @@ void main() {
           find.byKey(ValueKey<String>('sms_inbox_row_$missingAccountDraftId')),
           findsOneWidget,
         );
-        expect(find.text('Select account'), findsOneWidget);
+        expect(find.textContaining('Select account'), findsOneWidget);
       },
     );
   });

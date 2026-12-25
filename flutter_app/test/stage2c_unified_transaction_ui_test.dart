@@ -9,6 +9,7 @@ import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
+import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -210,7 +211,17 @@ void main() {
         await tester.ensureVisible(groceriesRow);
         await tester.pumpAndSettle();
         expect(groceriesRow, findsOneWidget);
-        expect(find.text('1,000.00 ETB'), findsOneWidget);
+        final groceriesListRow = find.ancestor(
+          of: groceriesRow,
+          matching: find.byType(DaywellListRow),
+        );
+        expect(
+          find.descendant(
+            of: groceriesListRow,
+            matching: find.text('1,000.00 ETB'),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('1,000.00 + 15.00 = 1,015.00 ETB'), findsOneWidget);
         expect(find.textContaining('Partial Refund'), findsOneWidget);
 
@@ -220,8 +231,9 @@ void main() {
 
         expect(find.text('Money Out'), findsOneWidget);
         expect(find.text('Transaction information'), findsOneWidget);
-        expect(find.text('Transaction fee'), findsOneWidget);
-        expect(find.text('15.00 ETB (Financial Fees)'), findsOneWidget);
+        expect(find.text('Expense Fee Breakdown'), findsOneWidget);
+        expect(find.text('Fee (Financial Fees)'), findsOneWidget);
+        expect(find.text('15.00 ETB'), findsOneWidget);
         await tester.scrollUntilVisible(
           find.text('Refund Expense'),
           150,
@@ -272,7 +284,10 @@ void main() {
         expect(find.text('500.00 ETB'), findsWidgets);
         expect(find.text('Outstanding balance'), findsOneWidget);
         expect(find.text('300.00 ETB'), findsWidgets);
-        expect(find.text('Your bank fee'), findsOneWidget);
+        expect(
+          find.text('Your personal bank fee (Financial Fees)'),
+          findsOneWidget,
+        );
 
         final openPeopleBtn = find.text('Open in People & Balances');
         await tester.scrollUntilVisible(
@@ -432,7 +447,9 @@ void main() {
         );
         expect(updatedHeaderBadge, findsOneWidget);
         expect(find.text('-121.00 ETB'), findsWidgets);
-        expect(find.text('1.00 ETB (Financial Fees)'), findsOneWidget);
+        expect(find.text('Expense Fee Breakdown'), findsOneWidget);
+        expect(find.text('Fee (Financial Fees)'), findsOneWidget);
+        expect(find.text('1.00 ETB'), findsOneWidget);
       },
     );
 

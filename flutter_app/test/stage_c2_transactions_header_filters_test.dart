@@ -201,7 +201,13 @@ void main() {
           'Weekly Groceries',
         );
         await _settle(tester);
-        expect(find.text('Weekly Groceries'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(DaywellListRow),
+            matching: find.text('Weekly Groceries'),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('Monthly Salary'), findsNothing);
 
         // Clear keeps search open and resets query.
@@ -378,7 +384,12 @@ void main() {
         await _settle(tester);
         await tester.tap(moreChip);
         await _settle(tester);
-        await tester.tap(find.text('Clear Filters'));
+        await tester.tap(
+          find.descendant(
+            of: find.byType(BottomSheet).last,
+            matching: find.text('Clear Filters'),
+          ),
+        );
         await _settle(tester);
         expect(
           find.descendant(of: moreChip, matching: find.text('More')),
@@ -434,6 +445,8 @@ void main() {
         expect(ctrl.state.txDisplayLimit, 25);
 
         // Toggling Show Voided resets txDisplayLimit back to 25.
+        await tester.binding.setSurfaceSize(const Size(393, 852));
+        addTearDown(() => unawaited(tester.binding.setSurfaceSize(null)));
         ctrl.setTxDisplayLimit(50);
         await tester.pumpWidget(
           _wrapHost(FinanceTransactionsTab(controller: ctrl)),
@@ -446,8 +459,11 @@ void main() {
         await _settle(tester);
         await tester.tap(moreChip);
         await _settle(tester);
-        await tester
-            .tap(find.byKey(FinanceTransactionsTab.showVoidedSwitchKey));
+        final showVoidedSwitch =
+            find.byKey(FinanceTransactionsTab.showVoidedSwitchKey);
+        await tester.ensureVisible(showVoidedSwitch);
+        await _settle(tester);
+        await tester.tap(showVoidedSwitch);
         await _settle(tester);
         expect(ctrl.state.txDisplayLimit, 25);
         await tester.binding.handlePopRoute();

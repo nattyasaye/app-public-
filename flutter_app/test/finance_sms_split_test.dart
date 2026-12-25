@@ -1293,7 +1293,15 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('2026-04-18'), findsOneWidget);
+        expect(
+          find.text(
+            SharedDateFormatter.formatDual(
+              CalendarDate(year: 2026, month: 4, day: 18),
+              useAmharic: false,
+            ),
+          ),
+          findsOneWidget,
+        );
         await saveAllocationSheet();
 
         // Add split-4: Receivable -> inline New person creating Mekdes (700.00).

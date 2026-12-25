@@ -241,10 +241,35 @@ void main() {
           find.byKey(const ValueKey<String>('sms_inbox_add_btn')),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Import & Scan'), findsOneWidget);
-        expect(find.text('Scan Inbox Now'), findsOneWidget);
-        expect(find.text('Paste SMS Message(s)'), findsOneWidget);
-        expect(find.text('SMS Settings'), findsNothing);
+        final importSheet = find.byType(BottomSheet).last;
+        expect(
+          find.descendant(
+            of: importSheet,
+            matching: find.text('Import & Scan'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: importSheet,
+            matching: find.text('Scan Inbox Now'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: importSheet,
+            matching: find.text('Paste SMS Message(s)'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: importSheet,
+            matching: find.text('SMS Settings'),
+          ),
+          findsNothing,
+        );
 
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();

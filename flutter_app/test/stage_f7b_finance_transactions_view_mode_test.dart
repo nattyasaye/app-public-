@@ -139,6 +139,8 @@ Future<({AppDatabase db, FinanceController controller})> _createFixture(
     return (db: db, controller: controller);
   });
 
+  tester.view.physicalSize = const Size(393, 852);
+  tester.view.devicePixelRatio = 1.0;
   final fixture = result!;
   addTearDown(() async {
     await tester.pumpWidget(const SizedBox.shrink());
@@ -148,6 +150,8 @@ Future<({AppDatabase db, FinanceController controller})> _createFixture(
     await tester.runAsync(
       () => closeFuture.timeout(const Duration(seconds: 10)),
     );
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
   });
   return fixture;
 }
@@ -181,13 +185,19 @@ void main() {
         );
         expect(find.textContaining('Active USD Hotel'), findsNothing);
 
-        await tester.tap(
-          find.byKey(FinanceTransactionsTab.moreFiltersButtonKey),
-        );
+        final moreFiltersBtn =
+            find.byKey(FinanceTransactionsTab.moreFiltersButtonKey);
+        await tester.ensureVisible(moreFiltersBtn);
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(FinanceTransactionsTab.showVoidedSwitchKey),
-        );
+        await tester.tap(moreFiltersBtn);
+        await tester.pumpAndSettle();
+        final showVoidedSwitch =
+            find.byKey(FinanceTransactionsTab.showVoidedSwitchKey);
+        await tester.ensureVisible(showVoidedSwitch);
+        await tester.pumpAndSettle();
+        await tester.tap(showVoidedSwitch);
+        await tester.pumpAndSettle();
+        await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
 
         final txListScrollable = find.byWidgetPredicate(
