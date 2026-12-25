@@ -69,89 +69,17 @@ jobs:
           fi
           flutter analyze
           failed=0
-          mkdir -p build
-          targeted_tests=(
-            test/database_migration_test.dart
-            test/stage_p3_people_balances_schema_v18_test.dart
-            test/stage_p2_people_balances_hardening_test.dart
-            test/double_entry_finance_test.dart
-            test/finance_repository_test.dart
-            test/finance_v7_migration_test.dart
-            test/finance_stage_a_compatibility_test.dart
-            test/stage1_sms_accounting_safety_test.dart
-            test/stage2b_sms_inbox_test.dart
-            test/stage2c_sms_transaction_review_test.dart
-            test/stage2d_vertical_split_editor_test.dart
-            test/stage2d_contextual_long_press_test.dart
-            test/stage42_finance_overview_tab_test.dart
-            test/stage43_finance_transactions_and_detail_test.dart
-            test/stage342_backup_snapshot_validation_test.dart
-            test/stage344_snapshot_fidelity_restore_test.dart
-            test/stage_n6c1_editor_core_and_persistence_test.dart
-            test/stage_n6c2_lifecycle_and_layout_reliability_test.dart
-            test/stage_n63_appflowy_editing_capabilities_test.dart
-            test/stage_n22_note_editor_formatting_test.dart
-            test/stage_n24_note_internal_links_test.dart
-          )
-          active_events=""
-          active_log=""
-          active_label=""
-          active_expected=""
-          active_start=0
-          flush_active_report() {
-            local rc=$?
-            if [ -n "$active_events" ] && [ -s "$active_events" ]; then
-              local elapsed=$(( $(date +%s) - active_start ))
-              local extra=()
-              if [ -n "$active_expected" ] && [ -f "$active_expected" ]; then
-                extra=(--expected-files "$active_expected")
-              fi
-              node ../scripts/report_flutter_test_results.mjs \
-                --file "$active_events" \
-                --label "$active_label" \
-                --exit-code "${rc:-143}" \
-                --elapsed "$elapsed" \
-                "${extra[@]}" || true
-            fi
-          }
-          trap flush_active_report TERM INT
-          # TEMP: Skip already-passing targeted tests and Batches 1–4 while
-          # finishing Batches 5–10. Set run_targeted=1 and start_batch=1 for
-          # the final full CI run.
-          run_targeted=0
-          start_batch=5
-          if [ "$run_targeted" -eq 1 ]; then
-          for test_file in "${targeted_tests[@]}"; do
+          for test_file in \
+            test/stage_n6c1_editor_core_and_persistence_test.dart \
+            test/stage_n63_appflowy_editing_capabilities_test.dart \
+            test/stage_n22_note_editor_formatting_test.dart \
+            test/stage_n24_note_internal_links_test.dart; do
             echo "=== Running $test_file ==="
-            single_events="build/flutter_test_single.jsonl"
-            single_log="build/flutter_test_single.log"
-            rm -f "$single_events" "$single_log"
-            active_events="$single_events"
-            active_log="$single_log"
-            active_label="$test_file"
-            active_expected=""
-            file_start=$(date +%s)
-            active_start="$file_start"
             set +e
-            setsid -w timeout --kill-after=10s 180s flutter test -j 1 --reporter failures-only --file-reporter "json:${single_events}" "$test_file" > "$single_log" 2>&1
+            timeout --kill-after=10s 180s flutter test -j 1 --reporter github "$test_file"
             status=$?
-            file_elapsed=$(( $(date +%s) - file_start ))
-            if [ "$status" -eq 124 ] || [ "$status" -eq 137 ] || [ "$status" -eq 143 ]; then
-              pkill -9 -x flutter_tester || true
-            fi
-            active_events=""
-            node ../scripts/report_flutter_test_results.mjs \
-              --file "$single_events" \
-              --label "$test_file" \
-              --exit-code "$status" \
-              --elapsed "$file_elapsed"
-            if [ ! -s "$single_events" ] && [ -s "$single_log" ]; then
-              echo "=== Raw Flutter Output ($test_file) ==="
-              tail -n 100 "$single_log"
-            fi
-            rm -f "$single_events" "$single_log"
             set -e
-            if [ "$status" -eq 124 ] || [ "$status" -eq 137 ] || [ "$status" -eq 143 ]; then
+            if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
               echo "::error::❌ Flutter test timed out after 180s: $test_file (exit $status)"
               failed=1
             elif [ "$status" -ne 0 ]; then
@@ -159,73 +87,84 @@ jobs:
               failed=1
             fi
           done
+          echo "=== Running full Flutter test suite ==="
+          mkdir -p build
+          rm -f build/flutter_test_events.jsonl
+          suite_start=$(date +%s)
+          set +e
+          timeout --kill-after=10s 600s flutter test -j 2 --timeout 60s --reporter github --file-reporter json:build/flutter_test_events.jsonl
+          suite_status=$?
+          set -e
+          suite_elapsed=$(( $(date +%s) - suite_start ))
+          if [ "$suite_status" -eq 124 ] || [ "$suite_status" -eq 137 ]; then
+            echo "::error::❌ Full Flutter test suite timed out after ${suite_elapsed}s (limit 600s, exit $suite_status)"
+            node -e '
+              const fs = require("fs");
+              const path = require("path");
+              const file = "build/flutter_test_events.jsonl";
+              if (!fs.existsSync(file)) {
+                console.log("No JSON event log found at " + file);
+                process.exit(0);
+              }
+              const suites = new Map();
+              const active = new Map();
+              const done = [];
+              let lastTimeMs = 0;
+              let passed = 0, failed = 0, skipped = 0;
+              for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+                if (!line.trim()) continue;
+                let ev;
+                try { ev = JSON.parse(line); } catch { continue; }
+                if (typeof ev.time === "number" && ev.time > lastTimeMs) lastTimeMs = ev.time;
+                if (ev.type === "suite" && ev.suite) {
+                  suites.set(ev.suite.id, ev.suite.path || "");
+                } else if (ev.type === "testStart" && ev.test) {
+                  active.set(ev.test.id, {
+                    name: ev.test.name || "",
+                    suite: suites.get(ev.test.suiteID) || String(ev.test.suiteID),
+                    startMs: ev.time || 0,
+                    hidden: Boolean(ev.test.name && ev.test.name.startsWith("loading ")),
+                  });
+                } else if (ev.type === "testDone") {
+                  const t = active.get(ev.testID);
+                  active.delete(ev.testID);
+                  if (ev.hidden) continue;
+                  if (ev.skipped) skipped++;
+                  else if (ev.result === "success") passed++;
+                  else failed++;
+                  if (t) done.push({ ...t, durMs: (ev.time || 0) - t.startMs });
+                }
+              }
+              const wallMs = Number(process.argv[1]) * 1000;
+              console.log(`=== Timeout Diagnostics (wall=${(wallMs/1000).toFixed(1)}s, lastEvent=${(lastTimeMs/1000).toFixed(1)}s, idle=${((wallMs-lastTimeMs)/1000).toFixed(1)}s) ===`);
+              console.log(`Suites loaded: ${suites.size} | Completed: passed=${passed}, failed=${failed}, skipped=${skipped} | Active: ${active.size}`);
+              if (active.size > 0) {
+                console.log("--- Still active at timeout ---");
+                for (const t of active.values()) {
+                  console.log(`  ❌ [${((wallMs - t.startMs)/1000).toFixed(1)}s] ${path.basename(t.suite)} :: ${t.name}`);
+                }
+              } else {
+                console.log("--- No individual tests active (stalled during runner/subprocess finalization) ---");
+              }
+              const loadedNames = new Set([...suites.values()].map(s => path.basename(s)));
+              const diskTests = fs.readdirSync("test").filter(f => f.endsWith("_test.dart")).sort();
+              const unstarted = diskTests.filter(f => !loadedNames.has(f));
+              console.log(`--- Unstarted test files (${unstarted.length}) ---`);
+              if (unstarted.length > 0) console.log("  " + unstarted.join(", "));
+              done.sort((a, b) => b.durMs - a.durMs);
+              console.log("--- Top 10 slowest completed tests ---");
+              for (const t of done.slice(0, 10)) {
+                console.log(`  ${(t.durMs/1000).toFixed(2)}s  ${path.basename(t.suite)} :: ${t.name}`);
+              }
+            ' "$suite_elapsed"
+            failed=1
+          elif [ "$suite_status" -ne 0 ]; then
+            echo "::error::❌ Full Flutter test suite failed after ${suite_elapsed}s (exit $suite_status)"
+            failed=1
           else
-            echo "=== Temporarily skipping ${#targeted_tests[@]} targeted tests (already passed) ==="
+            echo "✅ Full Flutter test suite passed in ${suite_elapsed}s"
           fi
-          mapfile -t remaining_tests < <(
-            find test -name '*_test.dart' -type f | sort | while IFS= read -r f; do
-              is_targeted=0
-              for t in "${targeted_tests[@]}"; do
-                if [ "$f" = "$t" ]; then
-                  is_targeted=1
-                  break
-                fi
-              done
-              if [ "$is_targeted" -eq 0 ]; then
-                echo "$f"
-              fi
-            done
-          )
-          batch_size=20
-          total_remaining=${#remaining_tests[@]}
-          total_batches=$(( (total_remaining + batch_size - 1) / batch_size ))
-          echo "=== Running remaining $total_remaining Flutter test files in $total_batches batches (targeted tests skipped as already executed) ==="
-          batch_events="build/flutter_test_events.jsonl"
-          batch_log="build/flutter_test_batch.log"
-          batch_list="build/flutter_test_batch_list.txt"
-          for (( i=0, batch_num=1; i<total_remaining; i+=batch_size, batch_num++ )); do
-            batch=("${remaining_tests[@]:i:batch_size}")
-            if [ "$batch_num" -lt "$start_batch" ]; then
-              echo "=== Temporarily skipping batch ${batch_num}/${total_batches} (already passed) ==="
-              continue
-            fi
-            printf '%s\n' "${batch[@]}" > "$batch_list"
-            rm -f "$batch_events" "$batch_log"
-            echo "=== Running batch ${batch_num}/${total_batches} (${#batch[@]} files: ${batch[0]} .. ${batch[${#batch[@]}-1]}) ==="
-            # Streaming reporter traps TERM/INT and flushes each file itself.
-            active_events=""
-            active_log="$batch_log"
-            active_label="Batch ${batch_num}/${total_batches}"
-            active_expected="$batch_list"
-            batch_start=$(date +%s)
-            active_start="$batch_start"
-            set +e
-            setsid -w timeout --kill-after=10s 240s flutter test -j 2 --timeout 60s --reporter json "${batch[@]}" 2>"$batch_log" \
-              | node ../scripts/report_flutter_test_results.mjs \
-                  --stdin \
-                  --save-events "$batch_events" \
-                  --label "Batch ${batch_num}/${total_batches}" \
-                  --expected-files "$batch_list"
-            batch_status=${PIPESTATUS[0]}
-            batch_elapsed=$(( $(date +%s) - batch_start ))
-            if [ "$batch_status" -eq 124 ] || [ "$batch_status" -eq 137 ] || [ "$batch_status" -eq 143 ]; then
-              pkill -9 -x flutter_tester || true
-            fi
-            if [ ! -s "$batch_events" ] && [ -s "$batch_log" ]; then
-              echo "=== Raw Flutter Output (Batch ${batch_num}/${total_batches}) ==="
-              tail -n 100 "$batch_log"
-            fi
-            set -e
-            if [ "$batch_status" -eq 124 ] || [ "$batch_status" -eq 137 ] || [ "$batch_status" -eq 143 ]; then
-              echo "::error::❌ Flutter test batch ${batch_num}/${total_batches} timed out after ${batch_elapsed}s (limit 240s, exit $batch_status)"
-              failed=1
-            elif [ "$batch_status" -ne 0 ]; then
-              echo "::error::❌ Flutter test batch ${batch_num}/${total_batches} failed after ${batch_elapsed}s (exit $batch_status)"
-              failed=1
-            fi
-          done
-          rm -f "$batch_events" "$batch_log" "$batch_list"
-          trap - TERM INT
+          rm -f build/flutter_test_events.jsonl
           exit "$failed"
   build-release:
     name: Build & Package Signed ARM64 Release APK
