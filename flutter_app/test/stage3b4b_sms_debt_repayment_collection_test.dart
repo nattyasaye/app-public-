@@ -137,10 +137,21 @@ Future<_Stage3b4bFixture> _createFixture({WidgetTester? tester}) async {
   return fixture;
 }
 
+Future<void> _settle(WidgetTester tester, String step) async {
+  debugPrint('stage3b4b: settle $step');
+  await tester.pumpAndSettle(
+    const Duration(milliseconds: 100),
+    EnginePhase.sendSemanticsUpdate,
+    const Duration(seconds: 5),
+  );
+}
+
 Future<void> _pumpUntilAsyncDone(
   WidgetTester tester, {
   required bool Function() isDone,
+  String step = 'async action',
 }) async {
+  debugPrint('stage3b4b: wait $step');
   final watch = Stopwatch()..start();
   while (!isDone()) {
     if (watch.elapsed > const Duration(seconds: 10)) {
@@ -151,7 +162,7 @@ Future<void> _pumpUntilAsyncDone(
       () => Future<void>.delayed(const Duration(milliseconds: 5)),
     );
   }
-  await tester.pumpAndSettle();
+  await _settle(tester, 'after $step');
 }
 
 void _assertBalancedEntries(
@@ -827,9 +838,12 @@ void main() {
     testWidgets(
       '6. FinanceSmsDraftsSheet: Pay back debt & Collect repayment chips, debt dropdown selection, and overpayment guard',
       (WidgetTester tester) async {
+        debugPrint('stage3b4b: start createFixture');
         final fixture = await _createFixture(tester: tester);
+        debugPrint('stage3b4b: done createFixture');
 
         await tester.runAsync(() async {
+          debugPrint('stage3b4b: start importSmsMessages');
           await fixture.controller.importSmsMessages(
             rawMessages: const [
               // Outgoing 2,500 ETB (> 2,000 ETB Abebe payable -> overpayment guard)
@@ -841,6 +855,7 @@ void main() {
             ],
             receivedAtUtc: DateTime.utc(2026, 11, 16, 10, 0),
           ).timeout(const Duration(seconds: 15));
+          debugPrint('stage3b4b: done importSmsMessages');
         });
 
         await tester.pumpWidget(
@@ -854,7 +869,7 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await _settle(tester, 'initial inbox');
 
         final abebeDraftId = fixture.controller.state.smsDrafts
             .firstWhere((d) => d.transactionReference == 'TB3B4BUI01')
@@ -867,78 +882,78 @@ void main() {
         final abebeRow =
             find.byKey(ValueKey<String>('sms_inbox_row_$abebeDraftId'));
         await tester.ensureVisible(abebeRow);
-        await tester.pumpAndSettle();
+        await _settle(tester, 'ensureVisible abebeRow');
         await tester.tap(abebeRow);
-        await tester.pumpAndSettle();
+        await _settle(tester, 'open abebe review');
 
         await tester.tap(
           find.byKey(const ValueKey<String>('sms_review_type_trigger')),
         );
-        await tester.pumpAndSettle();
+        await _settle(tester, 'open abebe type picker');
 
         expect(find.text('Pay back debt'), findsOneWidget);
         expect(find.text('Collect repayment'), findsNothing);
 
         await tester.ensureVisible(find.text('Pay back debt'));
-        await tester.pumpAndSettle();
+        await _settle(tester, 'ensureVisible pay back debt');
         await tester.tap(find.text('Pay back debt'));
-        await tester.pumpAndSettle();
+        await _settle(tester, 'select pay back debt');
 
         expect(find.text('Payable debt'), findsOneWidget);
         final payableRow =
             find.byKey(const ValueKey<String>('sms_review_debt_row'));
         await tester.ensureVisible(payableRow);
-        await tester.pumpAndSettle();
+        await _settle(tester, 'ensureVisible payableRow');
         await tester.tap(payableRow);
-        await tester.pumpAndSettle();
+        await _settle(tester, 'open payable debt picker');
         await tester.tap(
           find.byKey(
               ValueKey<String>('sms_debt_option_${fixture.abebePayable.id}')),
         );
-        await tester.pumpAndSettle();
+        await _settle(tester, 'select abebe payable');
 
         expect(find.text('Exceeds remaining by'), findsOneWidget);
         await tester.tap(
           find.byKey(const ValueKey<String>('sms_review_back_btn')),
         );
-        await tester.pumpAndSettle();
+        await _settle(tester, 'tap back from abebe');
         await tester.tap(find.text('Discard'));
-        await tester.pumpAndSettle();
+        await _settle(tester, 'discard abebe review');
 
         // Now open the incoming draft and collect 500 ETB toward Sara's receivable.
         final saraRow =
             find.byKey(ValueKey<String>('sms_inbox_row_$saraDraftId'));
         await tester.ensureVisible(saraRow);
-        await tester.pumpAndSettle();
+        await _settle(tester, 'ensureVisible saraRow');
         await tester.tap(saraRow);
-        await tester.pumpAndSettle();
+        await _settle(tester, 'open sara review');
 
         await tester.tap(
           find.byKey(const ValueKey<String>('sms_review_type_trigger')),
         );
-        await tester.pumpAndSettle();
+        await _settle(tester, 'open sara type picker');
 
         expect(find.text('Collect repayment'), findsOneWidget);
         expect(find.text('Pay back debt'), findsNothing);
 
         await tester.ensureVisible(find.text('Collect repayment'));
-        await tester.pumpAndSettle();
+        await _settle(tester, 'ensureVisible collect repayment');
         await tester.tap(find.text('Collect repayment'));
-        await tester.pumpAndSettle();
+        await _settle(tester, 'select collect repayment');
 
         expect(find.text('Receivable debt'), findsOneWidget);
         final receivableRow =
             find.byKey(const ValueKey<String>('sms_review_debt_row'));
         await tester.ensureVisible(receivableRow);
-        await tester.pumpAndSettle();
+        await _settle(tester, 'ensureVisible receivableRow');
         await tester.tap(receivableRow);
-        await tester.pumpAndSettle();
+        await _settle(tester, 'open receivable debt picker');
         await tester.tap(
           find.byKey(
             ValueKey<String>('sms_debt_option_${fixture.saraReceivable.id}'),
           ),
         );
-        await tester.pumpAndSettle();
+        await _settle(tester, 'select sara receivable');
 
         expect(find.text('Remaining after'), findsOneWidget);
 
@@ -949,12 +964,14 @@ void main() {
           tester,
           isDone: () =>
               fixture.controller.state.settlementAllocations.isNotEmpty,
+          step: 'approve sara collection',
         );
 
         expect(fixture.controller.state.settlementAllocations.length, 1);
         final updatedSara = fixture.controller.state.debts
             .firstWhere((d) => d.id == fixture.saraReceivable.id);
         expect(updatedSara.outstandingCents, 100000);
+        debugPrint('stage3b4b: finished body');
       },
       timeout: const Timeout(Duration(seconds: 45)),
     );
