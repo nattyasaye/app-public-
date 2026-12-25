@@ -379,13 +379,13 @@ void main() {
         expect(find.text('Audit, Backup & Setup'), findsOneWidget);
         expect(find.byType(DaywellGroupedSection), findsAtLeastNWidgets(1));
 
-        // Open SMS Import & Settings under Audit, Backup & Setup and unwind back to More.
+        // Open SMS Inbox under Review & People and unwind back to Finance Tools.
         final smsDraftsRow = find.byKey(
           FinancePhoneMoreScreen.destinationKey(FinanceDestination.smsDrafts),
         );
         await tester.scrollUntilVisible(
           smsDraftsRow,
-          120,
+          -120,
           scrollable: moreScrollable,
         );
         await tester.ensureVisible(smsDraftsRow);

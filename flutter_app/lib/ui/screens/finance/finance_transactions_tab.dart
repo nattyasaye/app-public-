@@ -14,6 +14,7 @@ import '../../../domain/finance/unified_transaction_presenter.dart';
 import '../../widgets/daily_rhythm_workflow_widgets.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
 import '../../widgets/finance/finance_transaction_detail_sheet.dart';
+import '../../widgets/finance/sms_inbox_row.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'finance_composer_sheet.dart';
 import 'finance_formatters.dart';
@@ -69,6 +70,20 @@ class FinanceTransactionsTab extends StatefulWidget {
   static const Key showVoidedSwitchKey =
       ValueKey<String>('tx_show_voided_switch');
 
+  /// Stable test key for the collapsible search icon button.
+  static const Key searchToggleButtonKey =
+      ValueKey<String>('tx_search_toggle_btn');
+
+  /// Stable test key for the collapsible search input field.
+  static const Key searchFieldKey = ValueKey<String>('tx_search_field');
+
+  /// Stable test key for the Transactions SMS Inbox icon button.
+  static const Key smsInboxButtonKey = ValueKey<String>('tx_sms_inbox_btn');
+
+  /// Stable test key for horizontal filter chips.
+  static ValueKey<String> filterChipKey(String id) =>
+      ValueKey<String>('tx_filter_chip_$id');
+
   /// Stable test key for quick recording shortcuts in Transactions.
   static ValueKey<String> quickActionKey(String id) =>
       ValueKey<String>('tx_quick_action_$id');
@@ -80,11 +95,12 @@ class FinanceTransactionsTab extends StatefulWidget {
 class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
     with WidgetsBindingObserver {
   final TextEditingController _searchCtrl = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
   final ScrollController _scrollCtrl = ScrollController();
   bool _showVoided = false;
   bool _showLegacyEntries = false;
   bool _showPendingSmsReview = true;
-  bool _showMoreFilters = false;
+  bool _isSearchOpen = false;
   bool _showMoreQuickActions = false;
   int? _lastHandledInspectNonce;
   bool _isDetailSheetOpen = false;
@@ -162,7 +178,11 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
 
   void _setSearchQuery(String query) {
     if (widget.isolateFilterState) {
-      setState(() => _localSearchQuery = query);
+      setState(() {
+        final changed = query != _localSearchQuery;
+        _localSearchQuery = query;
+        if (changed) _localTxDisplayLimit = 25;
+      });
     } else {
       widget.controller.setSearchQuery(query);
     }
@@ -170,7 +190,11 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
 
   void _setTypeFilter(String filter) {
     if (widget.isolateFilterState) {
-      setState(() => _localTypeFilter = filter);
+      setState(() {
+        final changed = filter != _localTypeFilter;
+        _localTypeFilter = filter;
+        if (changed) _localTxDisplayLimit = 25;
+      });
     } else {
       widget.controller.setTypeFilter(filter);
     }
@@ -178,7 +202,11 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
 
   void _setAccountFilter(String accountId) {
     if (widget.isolateFilterState) {
-      setState(() => _localAccountFilter = accountId);
+      setState(() {
+        final changed = accountId != _localAccountFilter;
+        _localAccountFilter = accountId;
+        if (changed) _localTxDisplayLimit = 25;
+      });
     } else {
       widget.controller.setAccountFilter(accountId);
     }
@@ -187,11 +215,16 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
   void _setDatePresetFilter(String preset) {
     if (widget.isolateFilterState) {
       setState(() {
+        final isCustom = preset == 'custom';
+        final changed = preset != _localDatePresetFilter ||
+            (!isCustom &&
+                (_localCustomStartDate != null || _localCustomEndDate != null));
         _localDatePresetFilter = preset;
-        if (preset != 'custom') {
+        if (!isCustom) {
           _localCustomStartDate = null;
           _localCustomEndDate = null;
         }
+        if (changed) _localTxDisplayLimit = 25;
       });
     } else {
       widget.controller.setDatePresetFilter(preset);
@@ -201,12 +234,29 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
   void _setCustomDateRange(CalendarDate? start, CalendarDate? end) {
     if (widget.isolateFilterState) {
       setState(() {
+        final changed = _localDatePresetFilter != 'custom' ||
+            start != _localCustomStartDate ||
+            end != _localCustomEndDate;
         _localDatePresetFilter = 'custom';
         _localCustomStartDate = start;
         _localCustomEndDate = end;
+        if (changed) _localTxDisplayLimit = 25;
       });
     } else {
       widget.controller.setCustomDateRange(start, end);
+    }
+  }
+
+  void _setShowVoided(bool value) {
+    if (_showVoided == value) return;
+    setState(() {
+      _showVoided = value;
+      if (widget.isolateFilterState) {
+        _localTxDisplayLimit = 25;
+      }
+    });
+    if (!widget.isolateFilterState) {
+      widget.controller.setTxDisplayLimit(25);
     }
   }
 
@@ -218,17 +268,40 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
     }
   }
 
+  void _toggleSearch() {
+    final nextOpen = !_isSearchOpen;
+    setState(() {
+      _isSearchOpen = nextOpen;
+    });
+    if (nextOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _isSearchOpen) {
+          _searchFocusNode.requestFocus();
+        }
+      });
+    } else {
+      _searchFocusNode.unfocus();
+    }
+  }
+
+  void _closeAndClearSearch() {
+    _searchFocusNode.unfocus();
+    _searchCtrl.clear();
+    _setSearchQuery('');
+    setState(() {
+      _isSearchOpen = false;
+    });
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _searchCtrl.text = _activeSearchQuery;
+    _isSearchOpen = _activeSearchQuery.trim().isNotEmpty;
     if (widget.viewMode == FinanceTransactionsViewMode.all &&
         widget.requestedShowVoidedNonce != null) {
       _showVoided = true;
-      _showMoreFilters = true;
-    } else if (_hasActiveSecondaryFilter) {
-      _showMoreFilters = true;
     }
     _maybeScheduleRequestedInspect();
   }
@@ -285,11 +358,17 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
         widget.requestedShowVoidedNonce != oldWidget.requestedShowVoidedNonce) {
       setState(() {
         _showVoided = true;
-        _showMoreFilters = true;
       });
     }
     if (oldWidget.isolateFilterState != widget.isolateFilterState) {
       _searchCtrl.text = _activeSearchQuery;
+      _isSearchOpen = _activeSearchQuery.trim().isNotEmpty;
+    } else if (_activeSearchQuery != _searchCtrl.text &&
+        !_searchFocusNode.hasFocus) {
+      _searchCtrl.text = _activeSearchQuery;
+      if (_activeSearchQuery.trim().isNotEmpty && !_isSearchOpen) {
+        _isSearchOpen = true;
+      }
     }
     if (widget.requestedInspectEntry != oldWidget.requestedInspectEntry) {
       _maybeScheduleRequestedInspect();
@@ -325,6 +404,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _searchCtrl.dispose();
+    _searchFocusNode.dispose();
     _scrollCtrl.dispose();
     super.dispose();
   }
@@ -432,6 +512,17 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
     final isAllMode = widget.viewMode == FinanceTransactionsViewMode.all;
     final isLegacyMode =
         widget.viewMode == FinanceTransactionsViewMode.legacyOnly;
+    final eligibleAllCount = rawFeedEntries.where((entry) {
+      switch (widget.viewMode) {
+        case FinanceTransactionsViewMode.all:
+          if (!_showVoided && entry.isVoided) return false;
+          return entry.isEtb;
+        case FinanceTransactionsViewMode.voidedOnly:
+          return entry.isEtb && entry.isVoided;
+        case FinanceTransactionsViewMode.legacyOnly:
+          return !entry.isEtb;
+      }
+    }).length;
     final pendingSmsDrafts = isAllMode
         ? state.smsDrafts
             .where((d) => d.status == SmsDraftStatus.needsReview)
@@ -460,13 +551,6 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
     final visibleEntries =
         primaryFiltered.take(visibleCount).toList(growable: false);
     final hasActiveFilters = _isAnyActiveFilter || (isAllMode && _showVoided);
-    final activeSummary = switch (widget.viewMode) {
-      FinanceTransactionsViewMode.all => '${etbFiltered.length} ETB entries',
-      FinanceTransactionsViewMode.voidedOnly =>
-        '${etbFiltered.length} voided ETB entries',
-      FinanceTransactionsViewMode.legacyOnly =>
-        '${legacyFiltered.length} legacy entries',
-    };
 
     return ColoredBox(
       color: semantic.groupedBackground,
@@ -476,7 +560,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
             context,
             pendingSmsDraftCount: state.pendingSmsDraftCount,
             hasActiveFilters: hasActiveFilters,
-            activeSummary: activeSummary,
+            allCount: eligibleAllCount,
           ),
           Expanded(
             child: _buildTransactionsBody(
@@ -498,55 +582,48 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
     BuildContext context, {
     required int pendingSmsDraftCount,
     required bool hasActiveFilters,
-    required String activeSummary,
+    required int allCount,
   }) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
+    final isAllMode = widget.viewMode == FinanceTransactionsViewMode.all;
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
-    final trailingActions = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        DaywellIconButton(
-          icon: DaywellIcons.sms,
-          tooltip: pendingSmsDraftCount > 0
-              ? 'SMS Inbox ($pendingSmsDraftCount)'
-              : 'SMS Inbox',
-          isSelected: pendingSmsDraftCount > 0,
-          onPressed: () => _openSmsDrafts(context),
-        ),
-        SizedBox(width: metrics.spacingXs),
-        DaywellButton.finance(
-          label: '+ Record',
-          variant: DaywellFinanceButtonVariant.filled,
-          size: DaywellFinanceButtonSize.small,
-          onPressed: () => FinanceComposerSheet.show(
-            context,
-            controller: widget.controller,
-          ),
-        ),
-      ],
-    );
+    final String headerTitle = switch (widget.viewMode) {
+      FinanceTransactionsViewMode.all => 'Transactions',
+      FinanceTransactionsViewMode.voidedOnly => 'Voided Entries',
+      FinanceTransactionsViewMode.legacyOnly => 'Legacy Archive',
+    };
 
-    final searchField = DaywellSearchField.finance(
-      controller: _searchCtrl,
-      hintText: 'Search description, person, category, or account...',
-      semanticLabel: 'Search transactions',
-      onChanged: _setSearchQuery,
-      onCleared: () {
-        _searchCtrl.clear();
-        _setSearchQuery('');
-      },
-    );
+    final bool hasSearchQuery = _activeSearchQuery.trim().isNotEmpty;
+    final bool isSecondaryTypeSelected = _activeTypeFilter == 'split' ||
+        _activeTypeFilter == 'debt' ||
+        _activeTypeFilter == 'settlement';
+    final int activeMoreCount =
+        (isSecondaryTypeSelected ? 1 : 0) + (isAllMode && _showVoided ? 1 : 0);
+    final String? secondaryTypeLabel = switch (_activeTypeFilter) {
+      'split' => 'Split',
+      'debt' => 'Debt',
+      'settlement' => 'Settlement',
+      _ => null,
+    };
+    final String moreLabel;
+    if (secondaryTypeLabel != null && isAllMode && _showVoided) {
+      moreLabel = 'More: $secondaryTypeLabel (2)';
+    } else if (secondaryTypeLabel != null) {
+      moreLabel = 'More: $secondaryTypeLabel';
+    } else if (activeMoreCount > 0) {
+      moreLabel = 'More ($activeMoreCount)';
+    } else {
+      moreLabel = 'More';
+    }
 
-    final int activeSecondaryCount = _countActiveSecondaryFilters(
-      isAllMode: widget.viewMode == FinanceTransactionsViewMode.all,
-    );
-    final bool filtersActive = _showMoreFilters || activeSecondaryCount > 0;
-    final String moreFiltersLabel = _showMoreFilters
-        ? 'Less Filters'
-        : (activeSecondaryCount > 0
-            ? 'More Filters ($activeSecondaryCount)'
-            : 'More Filters');
+    final String accountChipLabel =
+        _activeAccountFilter == 'all' ? 'Account' : _resolveSelectedAccountLabel(context);
+    final String dateChipLabel =
+        _activeDatePresetFilter == 'all' ? 'Date' : _resolveSelectedDateLabel(compact: true);
+    final String allLabel = allCount > 0 ? 'All ($allCount)' : 'All';
 
     return DecoratedBox(
       decoration: BoxDecoration(color: semantic.groupedBackground),
@@ -557,112 +634,166 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
           Padding(
             padding: EdgeInsets.fromLTRB(
               metrics.screenMarginHorizontal,
-              metrics.spacingCompact,
-              metrics.screenMarginHorizontal,
-              metrics.spacingSm,
+              metrics.spacingXs,
+              metrics.spacingXs,
+              0,
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            child: Row(
               children: [
-                LayoutBuilder(
-                  builder: (BuildContext context, BoxConstraints constraints) {
-                    final double textScale =
-                        MediaQuery.textScalerOf(context).scale(1.0);
-                    final bool stackTrailing = constraints.maxWidth < 260.0 ||
-                        (constraints.maxWidth < 310.0 && textScale >= 1.5);
-                    if (stackTrailing) {
-                      return Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          searchField,
-                          SizedBox(height: metrics.spacingXs),
-                          Align(
-                            alignment: AlignmentDirectional.centerEnd,
-                            child: trailingActions,
-                          ),
-                        ],
-                      );
-                    }
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Expanded(child: searchField),
-                        SizedBox(width: metrics.spacingXs),
-                        trailingActions,
-                      ],
-                    );
-                  },
-                ),
-                SizedBox(height: metrics.spacingSm),
-                DaywellSegmentedControl<String>.finance(
-                  semanticLabel: 'Transaction type filter',
-                  selectedValue: _activeTypeFilter,
-                  onChanged: _setTypeFilter,
-                  options: const [
-                    DaywellSegmentOption(value: 'all', label: 'All'),
-                    DaywellSegmentOption(value: 'expense', label: 'Expense'),
-                    DaywellSegmentOption(value: 'income', label: 'Income'),
-                    DaywellSegmentOption(value: 'transfer', label: 'Transfer'),
-                  ],
-                ),
-                SizedBox(height: metrics.spacingXs),
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: metrics.spacingSm,
-                  runSpacing: metrics.spacingXs,
-                  children: [
-                    Text(
-                      activeSummary,
-                      style: DaywellTypography.footnote(
-                        color: semantic.labelSecondary,
-                      ).copyWith(fontFeatures: const [
-                        FontFeature.tabularFigures(),
-                      ]),
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      headerTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: DaywellTypography.title3(
+                        color: semantic.labelPrimary,
+                      ).copyWith(fontWeight: FontWeight.w700),
                     ),
-                    Wrap(
-                      spacing: metrics.spacingXs,
-                      runSpacing: metrics.spacingXs,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (hasActiveFilters)
-                          DaywellButton.finance(
-                            label: 'Clear Filters',
-                            variant: DaywellFinanceButtonVariant.plain,
-                            size: DaywellFinanceButtonSize.small,
-                            onPressed: _clearFilters,
-                          ),
-                        DaywellButton.finance(
-                          key: FinanceTransactionsTab.moreFiltersButtonKey,
-                          label: moreFiltersLabel,
-                          leadingIcon: DaywellIcons.tune,
-                          variant: filtersActive
-                              ? DaywellFinanceButtonVariant.tinted
-                              : DaywellFinanceButtonVariant.gray,
-                          size: DaywellFinanceButtonSize.small,
-                          onPressed: () {
-                            setState(
-                              () => _showMoreFilters = !_showMoreFilters,
-                            );
-                            if (_showMoreFilters &&
-                                _scrollCtrl.hasClients &&
-                                _scrollCtrl.offset > 0) {
-                              unawaited(
-                                _scrollCtrl.animateTo(
-                                  0,
-                                  duration: const Duration(milliseconds: 220),
-                                  curve: Curves.easeOutCubic,
-                                ),
-                              );
-                            }
-                          },
-                        ),
-                      ],
-                    ),
-                  ],
+                  ),
                 ),
+                DaywellIconButton(
+                  key: FinanceTransactionsTab.searchToggleButtonKey,
+                  icon: _isSearchOpen ? DaywellIcons.close : DaywellIcons.search,
+                  tooltip: _isSearchOpen ? 'Close search' : 'Search transactions',
+                  semanticLabel: _isSearchOpen
+                      ? 'Close transaction search'
+                      : (hasSearchQuery
+                          ? 'Open search, active query'
+                          : 'Search transactions'),
+                  isSelected: _isSearchOpen || hasSearchQuery,
+                  onPressed: _toggleSearch,
+                ),
+                DaywellIconButton(
+                  key: FinanceTransactionsTab.smsInboxButtonKey,
+                  icon: DaywellIcons.sms,
+                  tooltip: pendingSmsDraftCount > 0
+                      ? 'SMS Inbox ($pendingSmsDraftCount)'
+                      : 'SMS Inbox',
+                  isSelected: pendingSmsDraftCount > 0,
+                  onPressed: () => _openSmsDrafts(context),
+                ),
+              ],
+            ),
+          ),
+          AnimatedSize(
+            duration: disableAnimations
+                ? Duration.zero
+                : const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: _isSearchOpen
+                ? Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      metrics.screenMarginHorizontal,
+                      metrics.spacingXxs,
+                      metrics.screenMarginHorizontal,
+                      metrics.spacingXs,
+                    ),
+                    child: DaywellSearchField.finance(
+                      key: FinanceTransactionsTab.searchFieldKey,
+                      controller: _searchCtrl,
+                      focusNode: _searchFocusNode,
+                      hintText:
+                          'Search description, person, category, or account...',
+                      semanticLabel: 'Search transactions',
+                      showCancelButton: true,
+                      cancelLabel: 'Cancel',
+                      onChanged: _setSearchQuery,
+                      onCleared: () {
+                        _searchCtrl.clear();
+                        _setSearchQuery('');
+                      },
+                      onCancelled: _closeAndClearSearch,
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: EdgeInsets.symmetric(
+              horizontal: metrics.screenMarginHorizontal,
+              vertical: metrics.spacingXxs,
+            ),
+            child: Row(
+              children: [
+                _FinanceFilterChip(
+                  key: FinanceTransactionsTab.filterChipKey('all'),
+                  label: allLabel,
+                  isSelected: _activeTypeFilter == 'all',
+                  semanticLabel:
+                      allCount > 0 ? 'All transactions, $allCount entries' : 'All transactions',
+                  onTap: () => _setTypeFilter('all'),
+                ),
+                SizedBox(width: metrics.spacingXs),
+                _FinanceFilterChip(
+                  key: FinanceTransactionsTab.filterChipKey('expense'),
+                  label: 'Expense',
+                  isSelected: _activeTypeFilter == 'expense',
+                  onTap: () => _setTypeFilter('expense'),
+                ),
+                SizedBox(width: metrics.spacingXs),
+                _FinanceFilterChip(
+                  key: FinanceTransactionsTab.filterChipKey('income'),
+                  label: 'Income',
+                  isSelected: _activeTypeFilter == 'income',
+                  onTap: () => _setTypeFilter('income'),
+                ),
+                SizedBox(width: metrics.spacingXs),
+                _FinanceFilterChip(
+                  key: FinanceTransactionsTab.filterChipKey('transfer'),
+                  label: 'Transfer',
+                  isSelected: _activeTypeFilter == 'transfer',
+                  onTap: () => _setTypeFilter('transfer'),
+                ),
+                SizedBox(width: metrics.spacingXs),
+                _FinanceFilterChip(
+                  key: FinanceTransactionsTab.filterChipKey('account'),
+                  label: accountChipLabel,
+                  isSelected: _activeAccountFilter != 'all',
+                  showChevron: true,
+                  maxLabelWidth: 132.0,
+                  semanticLabel: _activeAccountFilter == 'all'
+                      ? 'Account filter, All Accounts'
+                      : 'Account filter, $accountChipLabel',
+                  onTap: () => unawaited(_pickAccountFilter(context)),
+                ),
+                SizedBox(width: metrics.spacingXs),
+                _FinanceFilterChip(
+                  key: FinanceTransactionsTab.filterChipKey('date'),
+                  label: dateChipLabel,
+                  isSelected: _activeDatePresetFilter != 'all',
+                  showChevron: true,
+                  maxLabelWidth: 148.0,
+                  semanticLabel: _activeDatePresetFilter == 'all'
+                      ? 'Date filter, Any Date'
+                      : 'Date filter, $dateChipLabel',
+                  onTap: () => unawaited(_pickDateFilter(context)),
+                ),
+                SizedBox(width: metrics.spacingXs),
+                _FinanceFilterChip(
+                  key: FinanceTransactionsTab.moreFiltersButtonKey,
+                  label: moreLabel,
+                  leadingIcon: DaywellIcons.tune,
+                  isSelected: activeMoreCount > 0,
+                  showChevron: true,
+                  semanticLabel: activeMoreCount > 0
+                      ? 'More filters, $moreLabel'
+                      : 'More filters',
+                  onTap: () => unawaited(_showMoreFiltersSheet(context)),
+                ),
+                if (hasActiveFilters) ...[
+                  SizedBox(width: metrics.spacingXs),
+                  _FinanceFilterChip(
+                    key: FinanceTransactionsTab.filterChipKey('reset'),
+                    label: 'Reset',
+                    leadingIcon: DaywellIcons.clear,
+                    isSelected: false,
+                    semanticLabel: 'Clear all filters',
+                    onTap: _clearFilters,
+                  ),
+                ],
               ],
             ),
           ),
@@ -678,71 +809,138 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
     );
   }
 
-  int _countActiveSecondaryFilters({required bool isAllMode}) {
-    var count = 0;
-    if (_activeTypeFilter == 'split' ||
-        _activeTypeFilter == 'debt' ||
-        _activeTypeFilter == 'settlement') {
-      count++;
-    }
-    if (_activeAccountFilter != 'all') count++;
-    if (_activeDatePresetFilter != 'all') count++;
-    if (isAllMode && _showVoided) count++;
-    return count;
-  }
-
-  Widget _buildSecondaryFiltersSection(BuildContext context) {
-    final metrics = context.daywellMetrics;
+  Future<void> _showMoreFiltersSheet(BuildContext context) async {
     final isAllMode = widget.viewMode == FinanceTransactionsViewMode.all;
-    final accountLabel = _resolveSelectedAccountLabel(context);
-    final dateLabel = _resolveSelectedDateLabel();
+    await showDaywellSheet<void>(
+      context: context,
+      useFinanceTheme: true,
+      detent: DaywellSheetDetent.medium,
+      builder: (BuildContext sheetCtx) {
+        return ListenableBuilder(
+          listenable: widget.controller,
+          builder: (BuildContext ctx, _) {
+            return StatefulBuilder(
+              builder: (BuildContext ctx, StateSetter setSheetState) {
+                final semantic = ctx.daywellColors;
+                final metrics = ctx.daywellMetrics;
+                final activeType = _activeTypeFilter;
+                final hasAnyFilter =
+                    _isAnyActiveFilter || (isAllMode && _showVoided);
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        DaywellSegmentedControl<String>.finance(
-          semanticLabel: 'Special transaction type filter',
-          selectedValue: _activeTypeFilter,
-          onChanged: _setTypeFilter,
-          options: const [
-            DaywellSegmentOption(value: 'split', label: 'Split'),
-            DaywellSegmentOption(value: 'debt', label: 'Debt'),
-            DaywellSegmentOption(value: 'settlement', label: 'Settlement'),
-          ],
-        ),
-        SizedBox(height: metrics.spacingSm),
-        DaywellGroupedSection(
-          showSeparators: true,
-          separatorIndent:
-              DaywellGroupedSection.leadingIconSeparatorIndent(context),
-          margin: EdgeInsets.only(bottom: metrics.spacingCompact),
-          children: [
-            DaywellListRow(
-              leadingIcon: DaywellIcons.bank,
-              title: 'Account',
-              trailingValue: accountLabel,
-              showChevron: true,
-              onTap: () => unawaited(_pickAccountFilter(context)),
-            ),
-            DaywellListRow(
-              leadingIcon: DaywellIcons.calendar,
-              title: 'Date Range',
-              trailingValue: dateLabel,
-              showChevron: true,
-              onTap: () => unawaited(_pickDateFilter(context)),
-            ),
-            if (isAllMode)
-              DaywellSwitchTile.finance(
-                key: FinanceTransactionsTab.showVoidedSwitchKey,
-                leadingIcon: DaywellIcons.voided,
-                title: 'Show Voided',
-                value: _showVoided,
-                onChanged: (bool val) => setState(() => _showVoided = val),
-              ),
-          ],
-        ),
-      ],
+                Widget buildSecondaryTypeRow({
+                  required String value,
+                  required String title,
+                  required String subtitle,
+                  required IconData icon,
+                }) {
+                  final isSelected = activeType == value;
+                  return DaywellListRow(
+                    leadingIcon: icon,
+                    title: title,
+                    subtitle: subtitle,
+                    trailing: isSelected
+                        ? Icon(
+                            DaywellIcons.check,
+                            size: DaywellIconSize.sm,
+                            color: semantic.tint,
+                          )
+                        : null,
+                    onTap: () {
+                      final next = isSelected ? 'all' : value;
+                      _setTypeFilter(next);
+                      setSheetState(() {});
+                      Navigator.of(sheetCtx).pop();
+                    },
+                  );
+                }
+
+                return Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    metrics.screenMarginHorizontal,
+                    metrics.spacingSm,
+                    metrics.screenMarginHorizontal,
+                    metrics.spacingLg,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: EdgeInsets.only(bottom: metrics.spacingSm),
+                        child: Text(
+                          'More Filters',
+                          style: DaywellTypography.title3(
+                            color: semantic.labelPrimary,
+                          ).copyWith(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      DaywellGroupedSection.finance(
+                        title: 'Transaction Type',
+                        showSeparators: true,
+                        separatorIndent:
+                            DaywellGroupedSection.leadingIconSeparatorIndent(
+                          ctx,
+                        ),
+                        children: [
+                          buildSecondaryTypeRow(
+                            value: 'split',
+                            title: 'Split',
+                            subtitle: 'Manual and SMS split entries',
+                            icon: DaywellIcons.split,
+                          ),
+                          buildSecondaryTypeRow(
+                            value: 'debt',
+                            title: 'Debt',
+                            subtitle: 'Lending, borrowing, and receivables',
+                            icon: DaywellIcons.people,
+                          ),
+                          buildSecondaryTypeRow(
+                            value: 'settlement',
+                            title: 'Settlement',
+                            subtitle: 'Debt repayments and collections',
+                            icon: DaywellIcons.handshake,
+                          ),
+                        ],
+                      ),
+                      if (isAllMode) ...[
+                        SizedBox(height: metrics.spacingMd),
+                        DaywellGroupedSection.finance(
+                          title: 'Visibility',
+                          children: [
+                            DaywellSwitchTile.finance(
+                              key: FinanceTransactionsTab.showVoidedSwitchKey,
+                              leadingIcon: DaywellIcons.voided,
+                              title: 'Show Voided',
+                              value: _showVoided,
+                              onChanged: (bool val) {
+                                _setShowVoided(val);
+                                setSheetState(() {});
+                              },
+                            ),
+                          ],
+                        ),
+                      ],
+                      if (hasAnyFilter) ...[
+                        SizedBox(height: metrics.spacingMd),
+                        DaywellButton.finance(
+                          label: 'Clear Filters',
+                          variant: DaywellFinanceButtonVariant.gray,
+                          fullWidth: true,
+                          onPressed: () {
+                            _clearFilters();
+                            setSheetState(() {});
+                            Navigator.of(sheetCtx).pop();
+                          },
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            );
+          },
+        );
+      },
     );
   }
 
@@ -760,14 +958,14 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
     return 'All Accounts';
   }
 
-  String _resolveSelectedDateLabel() {
+  String _resolveSelectedDateLabel({bool compact = false}) {
     switch (_activeDatePresetFilter) {
       case 'today':
         return 'Today';
       case 'yesterday':
         return 'Yesterday';
       case 'this_week':
-        return 'Last 7 Days';
+        return compact ? '7 Days' : 'Last 7 Days';
       case 'this_month':
         return 'This Month';
       case 'custom':
@@ -777,7 +975,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
           return '${SharedDateFormatter.formatGregorianShort(start)} – '
               '${SharedDateFormatter.formatGregorianShort(end)}';
         }
-        return 'Custom Range';
+        return compact ? 'Custom' : 'Custom Range';
       default:
         return 'Any Date';
     }
@@ -1220,7 +1418,6 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
       };
 
       if (!isAllMode &&
-          !_showMoreFilters &&
           !hasCloseCard &&
           !hasPendingSmsReview &&
           pendingSmsDraftCount == 0) {
@@ -1235,7 +1432,6 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
         controller: _scrollCtrl,
         padding: listPadding,
         children: [
-          if (_showMoreFilters) _buildSecondaryFiltersSection(context),
           if (isAllMode) ...[
             _buildQuickRecordSection(context),
             SizedBox(height: metrics.spacingCompact),
@@ -1278,7 +1474,6 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
       controller: _scrollCtrl,
       padding: listPadding,
       children: [
-        if (_showMoreFilters) _buildSecondaryFiltersSection(context),
         if (isAllMode) ...[
           _buildQuickRecordSection(context),
           SizedBox(height: metrics.spacingCompact),
@@ -1395,45 +1590,147 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
     };
   }
 
-  IconData _pendingSmsDirectionIcon(UnifiedSmsDraftViewModel vm) {
-    return switch (vm.direction) {
-      UnifiedFinancialDirection.inflow => DaywellIcons.incomeArrow,
-      UnifiedFinancialDirection.outflow => DaywellIcons.expenseArrow,
-      UnifiedFinancialDirection.internalTransfer => DaywellIcons.transfer,
-      UnifiedFinancialDirection.nonCash => DaywellIcons.sms,
-    };
-  }
-
-  (String, DaywellFinanceStatusKind) _pendingSmsStatusMeta(
+  ({
+    String subtitle,
+    bool needsAttention,
+    Color? subtitleColor,
+    Color? dotColor,
+    bool isMuted,
+  }) _pendingSmsPreviewMeta(
+    DaywellSemanticColors semantic,
+    UnifiedSmsDraftViewModel vm,
     SmsDraftReviewIssueSummary? issues,
   ) {
-    if (issues == null) {
-      return ('Needs review', DaywellFinanceStatusKind.warning);
+    if (issues != null && issues.nonLedgerNotice) {
+      return (
+        subtitle: 'Notice',
+        needsAttention: false,
+        subtitleColor: null,
+        dotColor: null,
+        isMuted: true,
+      );
     }
-    if (issues.nonLedgerNotice) {
-      return ('Notice', DaywellFinanceStatusKind.info);
+    if (issues != null && issues.isMatchedApprovedTransferCounterpart) {
+      return (
+        subtitle: 'Already recorded',
+        needsAttention: true,
+        subtitleColor: semantic.error,
+        dotColor: semantic.error,
+        isMuted: false,
+      );
     }
-    if (issues.isMatchedApprovedTransferCounterpart) {
-      return ('Already recorded', DaywellFinanceStatusKind.error);
+    if (issues != null) {
+      if (issues.possiblePairOrDuplicateTitle != null ||
+          issues.severity == SmsDraftReviewSeverity.duplicateOrPair) {
+        return (
+          subtitle: 'Possible duplicate',
+          needsAttention: true,
+          subtitleColor: semantic.warning,
+          dotColor: semantic.warning,
+          isMuted: false,
+        );
+      }
+      if (issues.missingAccount) {
+        return (
+          subtitle: 'Select account',
+          needsAttention: true,
+          subtitleColor: semantic.warning,
+          dotColor: semantic.warning,
+          isMuted: false,
+        );
+      }
+      if (issues.missingDestination) {
+        return (
+          subtitle: 'Select destination',
+          needsAttention: true,
+          subtitleColor: semantic.warning,
+          dotColor: semantic.warning,
+          isMuted: false,
+        );
+      }
+      if (issues.missingPerson) {
+        return (
+          subtitle: 'Select person',
+          needsAttention: true,
+          subtitleColor: semantic.warning,
+          dotColor: semantic.warning,
+          isMuted: false,
+        );
+      }
+      if (issues.missingDebt) {
+        return (
+          subtitle: 'Select debt',
+          needsAttention: true,
+          subtitleColor: semantic.warning,
+          dotColor: semantic.warning,
+          isMuted: false,
+        );
+      }
+      if (issues.debtOverpayment) {
+        return (
+          subtitle: 'Exceeds remaining debt',
+          needsAttention: true,
+          subtitleColor: semantic.warning,
+          dotColor: semantic.warning,
+          isMuted: false,
+        );
+      }
+      if (issues.uncertainTypeOrDirection) {
+        return (
+          subtitle: 'Confirm type',
+          needsAttention: true,
+          subtitleColor: semantic.warning,
+          dotColor: semantic.warning,
+          isMuted: false,
+        );
+      }
+      if (issues.amountMismatch) {
+        return (
+          subtitle: 'Check total',
+          needsAttention: true,
+          subtitleColor: semantic.warning,
+          dotColor: semantic.warning,
+          isMuted: false,
+        );
+      }
+      if (issues.awaitingCounterpartMatch) {
+        return (
+          subtitle: 'Awaiting counterpart',
+          needsAttention: true,
+          subtitleColor: semantic.warning,
+          dotColor: semantic.warning,
+          isMuted: false,
+        );
+      }
+      if (issues.severity == SmsDraftReviewSeverity.actionRequired ||
+          issues.severity == SmsDraftReviewSeverity.warning) {
+        return (
+          subtitle: 'Needs attention',
+          needsAttention: true,
+          subtitleColor: semantic.warning,
+          dotColor: semantic.warning,
+          isMuted: false,
+        );
+      }
     }
-    return switch (issues.severity) {
-      SmsDraftReviewSeverity.duplicateOrPair => (
-          'Possible duplicate',
-          DaywellFinanceStatusKind.warning,
-        ),
-      SmsDraftReviewSeverity.actionRequired => (
-          'Needs attention',
-          DaywellFinanceStatusKind.warning,
-        ),
-      SmsDraftReviewSeverity.warning => (
-          issues.amountMismatch ? 'Check amount' : 'Needs review',
-          DaywellFinanceStatusKind.warning,
-        ),
-      SmsDraftReviewSeverity.info || SmsDraftReviewSeverity.ready => (
-          'Needs review',
-          DaywellFinanceStatusKind.needsReview,
-        ),
-    };
+
+    final readyParts = <String>[
+      if (vm.accountsDisplayLabel != null &&
+          vm.accountsDisplayLabel!.trim().isNotEmpty)
+        vm.accountsDisplayLabel!.trim()
+      else
+        vm.providerDisplayName,
+      if (vm.hasReviewedSplits) 'Split (${vm.reviewedSplitCount})',
+      if (vm.feeCents > 0)
+        'Fee ${FinanceUiFormatters.formatEtbCents(vm.feeCents)}',
+    ];
+    return (
+      subtitle: readyParts.join(' · '),
+      needsAttention: false,
+      subtitleColor: null,
+      dotColor: null,
+      isMuted: false,
+    );
   }
 
   Widget _buildPendingSmsReviewCard(
@@ -1445,14 +1742,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
     return FinanceCollapsibleCard(
       key: const ValueKey<String>('tx_needs_review_section'),
       title: 'Needs Review (${pendingSmsDraftVms.length})',
-      subtitle: 'Suggested from SMS · Not in balances yet',
+      subtitle: 'Not in balances yet',
       leadingIcon: DaywellIcons.sms,
-      badge: DaywellStatusBadge.financeStatus(
-        label: 'Drafts',
-        kind: DaywellFinanceStatusKind.warning,
-        compact: true,
-        showIcon: false,
-      ),
       isExpanded: _showPendingSmsReview,
       onToggle: () =>
           setState(() => _showPendingSmsReview = !_showPendingSmsReview),
@@ -1461,10 +1752,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
         children: [
           DaywellGroupedSection.finance(
             showSeparators: true,
-            separatorIndent: DaywellGroupedSection.leadingIconSeparatorIndent(
-              context,
-              leadingWidth: 36.0,
-            ),
+            separatorIndent: metrics.spacingMd,
             margin: EdgeInsets.only(bottom: metrics.spacingSm),
             children: [
               for (final vm in pendingSmsDraftVms.take(3))
@@ -1495,98 +1783,36 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
                             postings: state.postings,
                           )
                         : null;
-                    final (statusBadgeLabel, statusBadgeKind) =
-                        _pendingSmsStatusMeta(issues);
+                    final meta = _pendingSmsPreviewMeta(semantic, vm, issues);
                     final amountText =
                         UnifiedTransactionPresenter.formatDraftSignedAmount(vm);
-                    final amountColor = _pendingSmsAmountColor(semantic, vm);
+                    final amountColor = meta.isMuted
+                        ? semantic.labelTertiary
+                        : _pendingSmsAmountColor(semantic, vm);
                     final dateObj =
                         SharedDateFormatter.tryParseFlexibleToCalendarDate(
                       vm.occurrenceDate,
                     );
-                    final dateText = dateObj != null
-                        ? SharedDateFormatter.formatDual(
-                            dateObj,
-                            useAmharic: false,
-                          )
-                        : vm.occurrenceDate;
-                    final isDebtVm =
-                        vm.effectiveClassification.isDebtClassification;
-                    final subtitleParts = <String>[
-                      if (vm.categoryName != null) vm.categoryName!,
-                      if (vm.accountsDisplayLabel != null)
-                        vm.accountsDisplayLabel!
-                      else if (!vm.isNonLedgerNotice)
-                        'Select account',
-                      if (isDebtVm)
-                        vm.reviewedPartyName ??
-                            (vm.effectiveClassification
-                                    .isSettlementClassification
-                                ? 'Select debt'
-                                : 'Select person')
-                      else if (vm.counterpartyName != null &&
-                          vm.counterpartyName != vm.title)
-                        vm.counterpartyName!,
-                      if (vm.feeCents > 0)
-                        '+${FinanceUiFormatters.formatEtbCents(vm.feeCents)} fee',
-                    ];
+                    final shortDate =
+                        SmsInboxRow.formatShortDateLabel(dateObj);
                     final isNoticeOnly = issues?.nonLedgerNotice == true &&
-                        amountText == statusBadgeLabel;
-                    return DaywellListRow(
+                        amountText == meta.subtitle;
+                    return SmsInboxRow(
                       key: ValueKey<String>('tx_needs_review_${vm.draftId}'),
-                      leading: _TransactionLeadingBadge(
-                        icon: _pendingSmsDirectionIcon(vm),
-                        accentColor: amountColor,
-                      ),
                       title: vm.title,
-                      titleMaxLines: 2,
-                      subtitle: subtitleParts.join(' · '),
-                      supportingWidget: Wrap(
-                        spacing: metrics.spacingXs,
-                        runSpacing: metrics.spacingXxs,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            dateText,
-                            style: DaywellTypography.caption1(
-                              color: semantic.labelTertiary,
-                            ),
-                          ),
-                          DaywellStatusBadge.financeStatus(
-                            label:
-                                '${vm.providerDisplayName} · ${vm.typeLabel}',
-                            kind: DaywellFinanceStatusKind.info,
-                            compact: true,
-                            showIcon: false,
-                            quiet: true,
-                          ),
-                          if (vm.hasReviewedSplits)
-                            DaywellStatusBadge.financeStatus(
-                              label: 'Split (${vm.reviewedSplitCount})',
-                              kind: DaywellFinanceStatusKind.info,
-                              compact: true,
-                              showIcon: false,
-                            ),
-                          DaywellStatusBadge.financeStatus(
-                            label: statusBadgeLabel,
-                            kind: statusBadgeKind,
-                            compact: true,
-                            showIcon: false,
-                          ),
-                        ],
-                      ),
-                      trailing: isNoticeOnly
+                      subtitle: meta.subtitle,
+                      subtitleColor: meta.subtitleColor,
+                      amountText: isNoticeOnly || amountText.isEmpty
                           ? null
-                          : FinanceAmountText(
-                              text: amountText,
-                              color: amountColor,
-                              isProminent: true,
-                              textAlign: TextAlign.end,
-                            ),
-                      showChevron: true,
+                          : amountText,
+                      amountColor: amountColor,
+                      dateLabel: shortDate.isEmpty ? null : shortDate,
+                      needsAttention: meta.needsAttention,
+                      attentionDotColor: meta.dotColor,
+                      isMuted: meta.isMuted,
                       semanticLabel: isNoticeOnly
-                          ? 'SMS draft, ${vm.title}, $statusBadgeLabel'
-                          : 'SMS draft, ${vm.title}, $amountText, $statusBadgeLabel',
+                          ? 'SMS draft, ${vm.title}, ${meta.subtitle}'
+                          : 'SMS draft, ${vm.title}, $amountText, ${meta.subtitle}',
                       onTap: () => _inspectSmsDraft(context, vm.draftId),
                     );
                   },
@@ -2305,4 +2531,111 @@ class _TxQuickActionSpec {
     this.tooltip,
     required this.onTap,
   });
+}
+
+class _FinanceFilterChip extends StatelessWidget {
+  final String label;
+  final IconData? leadingIcon;
+  final bool isSelected;
+  final bool showChevron;
+  final double? maxLabelWidth;
+  final String? semanticLabel;
+  final VoidCallback onTap;
+
+  const _FinanceFilterChip({
+    super.key,
+    required this.label,
+    this.leadingIcon,
+    required this.isSelected,
+    this.showChevron = false,
+    this.maxLabelWidth,
+    this.semanticLabel,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color backgroundColor = isSelected
+        ? semantic.tint.withValues(alpha: isDark ? 0.22 : 0.14)
+        : semantic.groupedSecondaryBackground;
+    final Color borderColor = isSelected ? semantic.tint : semantic.separator;
+    final Color foregroundColor =
+        isSelected ? semantic.tint : semantic.labelPrimary;
+    final BorderRadius radius = BorderRadius.circular(metrics.smallRadius + 6);
+
+    final Widget labelText = Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: DaywellTypography.footnote(color: foregroundColor).copyWith(
+        fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: semanticLabel ?? label,
+      excludeSemantics: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: metrics.minTouchTarget),
+            child: Center(
+              widthFactor: 1.0,
+              child: Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: metrics.spacingCompact,
+                  vertical: metrics.spacingXs,
+                ),
+                decoration: BoxDecoration(
+                  color: backgroundColor,
+                  borderRadius: radius,
+                  border: Border.all(
+                    color: borderColor,
+                    width: isSelected ? 1.0 : DaywellHairline.of(context),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (leadingIcon != null) ...[
+                      Icon(
+                        leadingIcon,
+                        size: DaywellIconSize.xs,
+                        color: foregroundColor,
+                      ),
+                      SizedBox(width: metrics.spacingXxs),
+                    ],
+                    if (maxLabelWidth != null)
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: maxLabelWidth!),
+                        child: labelText,
+                      )
+                    else
+                      labelText,
+                    if (showChevron) ...[
+                      SizedBox(width: metrics.spacingXxs),
+                      Icon(
+                        DaywellIcons.expandMore,
+                        size: DaywellIconSize.xs,
+                        color: foregroundColor,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

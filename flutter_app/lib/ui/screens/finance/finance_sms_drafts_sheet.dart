@@ -2418,14 +2418,40 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
           required double bottomPadding,
           required bool showHeaderRow,
           required bool showCloseButton,
+          bool showHeaderTitle = true,
         }) {
+          final segmentedControl = DaywellSegmentedControl.finance(
+            semanticLabel: 'SMS Inbox sections',
+            selectedValue: _segment,
+            onChanged: (next) => setState(() => _segment = next),
+            options: [
+              DaywellSegmentOption(
+                key: const ValueKey<String>(
+                  'sms_segment_needs_review',
+                ),
+                value: _SmsInboxSegment.needsReview,
+                label: 'Needs Review ($needsReviewCount)',
+              ),
+              DaywellSegmentOption(
+                key: const ValueKey<String>('sms_segment_notices'),
+                value: _SmsInboxSegment.notices,
+                label: 'Notices ($noticesCount)',
+              ),
+              DaywellSegmentOption(
+                key: const ValueKey<String>('sms_segment_history'),
+                value: _SmsInboxSegment.history,
+                label: 'History ($historyCount)',
+              ),
+            ],
+          );
+
           return FinanceThemeScope(
             child: Container(
               color: semantic.groupedBackground,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (showHeaderRow)
+                  if (showHeaderRow && showHeaderTitle) ...[
                     Padding(
                       padding: EdgeInsets.only(
                         left: metrics.spacingMd,
@@ -2453,36 +2479,74 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                         ],
                       ),
                     ),
-                  Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: metrics.spacingMd,
-                      vertical: metrics.spacingXs,
+                    Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: metrics.spacingMd,
+                        vertical: metrics.spacingXs,
+                      ),
+                      child: segmentedControl,
                     ),
-                    child: DaywellSegmentedControl.finance(
-                      semanticLabel: 'SMS Inbox sections',
-                      selectedValue: _segment,
-                      onChanged: (next) => setState(() => _segment = next),
-                      options: [
-                        DaywellSegmentOption(
-                          key: const ValueKey<String>(
-                            'sms_segment_needs_review',
-                          ),
-                          value: _SmsInboxSegment.needsReview,
-                          label: 'Needs Review ($needsReviewCount)',
-                        ),
-                        DaywellSegmentOption(
-                          key: const ValueKey<String>('sms_segment_notices'),
-                          value: _SmsInboxSegment.notices,
-                          label: 'Notices ($noticesCount)',
-                        ),
-                        DaywellSegmentOption(
-                          key: const ValueKey<String>('sms_segment_history'),
-                          value: _SmsInboxSegment.history,
-                          label: 'History ($historyCount)',
-                        ),
-                      ],
+                  ] else if (showHeaderRow)
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        metrics.spacingMd,
+                        metrics.spacingSm,
+                        metrics.spacingXs,
+                        metrics.spacingXs,
+                      ),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          if (constraints.maxWidth >= 520) {
+                            return Row(
+                              children: [
+                                Expanded(child: segmentedControl),
+                                SizedBox(width: metrics.spacingXs),
+                                ..._buildInboxToolbarActions(context, state),
+                                if (showCloseButton)
+                                  DaywellIconButton(
+                                    icon: DaywellIcons.close,
+                                    tooltip: 'Close SMS Inbox',
+                                    onPressed: () =>
+                                        Navigator.of(context).pop(),
+                                  ),
+                              ],
+                            );
+                          }
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  ..._buildInboxToolbarActions(context, state),
+                                  if (showCloseButton)
+                                    DaywellIconButton(
+                                      icon: DaywellIcons.close,
+                                      tooltip: 'Close SMS Inbox',
+                                      onPressed: () =>
+                                          Navigator.of(context).pop(),
+                                    ),
+                                ],
+                              ),
+                              Padding(
+                                padding: EdgeInsets.only(
+                                  right: metrics.spacingCompact,
+                                ),
+                                child: segmentedControl,
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    )
+                  else
+                    Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: metrics.spacingMd,
+                        vertical: metrics.spacingXs,
+                      ),
+                      child: segmentedControl,
                     ),
-                  ),
                   if (_showSearch)
                     Padding(
                       padding: EdgeInsets.only(
@@ -2856,6 +2920,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             bottomPadding: metrics.spacingLg,
             showHeaderRow: true,
             showCloseButton: false,
+            showHeaderTitle: false,
           );
           final embeddedId = _embeddedReviewDraftId;
           if (embeddedId == null) {

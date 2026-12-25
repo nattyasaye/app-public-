@@ -330,6 +330,13 @@ void main() {
         destinationNotifier.value = FinanceDestination.allTransactions;
         await tester.pumpAndSettle();
         final allTxState = tester.state(find.byType(FinanceTransactionsTab));
+        final allMoreChip = find.byKey(
+          FinanceTransactionsTab.moreFiltersButtonKey,
+        );
+        await tester.ensureVisible(allMoreChip);
+        await tester.pumpAndSettle();
+        await tester.tap(allMoreChip);
+        await tester.pumpAndSettle();
         final showVoidedFinder = find.byKey(
           FinanceTransactionsTab.showVoidedSwitchKey,
         );
@@ -337,6 +344,8 @@ void main() {
           tester.widget<DaywellSwitchTile>(showVoidedFinder).value,
           isTrue,
         );
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
 
         destinationNotifier.value = FinanceDestination.voidedEntries;
         await tester.pumpAndSettle();
@@ -347,7 +356,16 @@ void main() {
           ),
           isFalse,
         );
+        final voidedMoreChip = find.byKey(
+          FinanceTransactionsTab.moreFiltersButtonKey,
+        );
+        await tester.ensureVisible(voidedMoreChip);
+        await tester.pumpAndSettle();
+        await tester.tap(voidedMoreChip);
+        await tester.pumpAndSettle();
         expect(showVoidedFinder, findsNothing);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
 
         destinationNotifier.value = FinanceDestination.allTransactions;
         await tester.pumpAndSettle();

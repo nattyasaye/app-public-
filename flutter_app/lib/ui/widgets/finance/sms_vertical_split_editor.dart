@@ -136,7 +136,13 @@ class SmsVerticalSplitEditor extends StatelessWidget {
     final person = parties.where((p) => p.id == row.partyId).firstOrNull;
     final base = person?.name ?? 'Unassigned person';
     if (row.dueDate != null && row.dueDate!.trim().isNotEmpty) {
-      return '$base · Due ${row.dueDate!.trim()}';
+      final rawDue = row.dueDate!.trim();
+      final parsedDue =
+          SharedDateFormatter.tryParseFlexibleToCalendarDate(rawDue);
+      final dueLabel = parsedDue != null
+          ? SharedDateFormatter.formatDual(parsedDue, useAmharic: false)
+          : rawDue;
+      return '$base · Due $dueLabel';
     }
     return base;
   }
@@ -182,6 +188,22 @@ class SmsVerticalSplitEditor extends StatelessWidget {
     return null;
   }
 
+  List<String> _crossAllocationErrors() {
+    if (validation.errors.isEmpty) return const <String>[];
+    final rowPrefix = RegExp(r'^Portion (\d+):');
+    return [
+      for (final err in validation.errors)
+        if (() {
+          final match = rowPrefix.firstMatch(err);
+          if (match == null) return true;
+          final idx = int.tryParse(match.group(1) ?? '');
+          if (idx == null || idx < 1 || idx > allocations.length) return true;
+          return _rowIssue(allocations[idx - 1]) == null;
+        }())
+          err,
+    ];
+  }
+
   Widget _buildSingleSpecialBanner(
     BuildContext context,
     SmsSplitAllocationModel single,
@@ -224,6 +246,8 @@ class SmsVerticalSplitEditor extends StatelessWidget {
       horizontal: metrics.spacingMd,
       vertical: metrics.spacingSm,
     );
+
+    final crossAllocationErrors = _crossAllocationErrors();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -271,9 +295,6 @@ class SmsVerticalSplitEditor extends StatelessWidget {
               contentPadding: compactRowPadding,
               leadingIcon: DaywellIcons.add,
               title: 'Add allocation',
-              subtitle: validation.remainingCents > 0
-                  ? '${FinanceUiFormatters.formatEtbCents(validation.remainingCents)} unallocated'
-                  : null,
               showChevron: true,
               onTap: onAddAllocation,
             ),
@@ -289,12 +310,12 @@ class SmsVerticalSplitEditor extends StatelessWidget {
           feeAssignedCount: feeAssignedCount,
           validation: validation,
         ),
-        if (!validation.isValid && validation.errors.isNotEmpty) ...[
+        if (!validation.isValid && crossAllocationErrors.isNotEmpty) ...[
           SizedBox(height: metrics.spacingSm),
           DaywellStatusBanner.financeCompact(
             key: const ValueKey<String>('sms_split_validation_banner'),
             tone: DaywellStatusTone.error,
-            message: validation.errors.join(' '),
+            message: crossAllocationErrors.join(' '),
           ),
         ],
       ],
@@ -434,12 +455,9 @@ class _SmsSplitReconciliationCardState
         ? 'Included in SMS total'
         : 'Charged on top';
 
-    final String statusLabel = remaining == 0
-        ? 'Balanced'
-        : (remaining > 0 ? 'Remaining' : 'Over-allocated');
-    final String statusValue = remaining == 0
-        ? 'Balanced'
-        : FinanceUiFormatters.formatEtbCents(remaining.abs());
+    final String statusAnnouncement = remaining == 0
+        ? 'Balanced.'
+        : '${remaining > 0 ? 'Remaining' : 'Over-allocated'} ${FinanceUiFormatters.formatEtbCents(remaining.abs())}.';
     final Color statusColor = remaining == 0 ? semantic.income : semantic.error;
 
     return DaywellGroupedSection.finance(
@@ -449,8 +467,8 @@ class _SmsSplitReconciliationCardState
           button: true,
           expanded: _expanded,
           label: 'Reconciliation summary. '
-              'Allocated ${FinanceUiFormatters.formatEtbCents(widget.displayAllocatedPrincipal)}. '
-              '$statusLabel $statusValue.',
+              'Allocated ${FinanceUiFormatters.formatEtbCents(widget.displayAllocatedPrincipal)}'
+              '. $statusAnnouncement',
           child: Material(
             color: Colors.transparent,
             child: InkWell(
@@ -492,10 +510,13 @@ class _SmsSplitReconciliationCardState
                                 emphasize: true,
                               )
                             else
-                              _CompactSummaryItem(
-                                label: 'Remaining',
-                                value: 'Balanced',
-                                valueColor: statusColor,
+                              Text(
+                                'Balanced',
+                                style: DaywellTypography.withTabularFigures(
+                                  DaywellTypography.footnote(
+                                    color: statusColor,
+                                  ),
+                                ).copyWith(fontWeight: FontWeight.w600),
                               ),
                             if (hasFee)
                               _CompactSummaryItem(
@@ -1109,7 +1130,22 @@ class _SmsSplitAllocationSheetBodyState
                       ),
                       contentPadding: compactRowPadding,
                       title: 'Due date',
-                      trailingValue: _dueDate ?? 'Optional',
+                      trailingValue: () {
+                        final rawDue = _dueDate?.trim();
+                        if (rawDue == null || rawDue.isEmpty) {
+                          return 'Optional';
+                        }
+                        final parsedDue =
+                            SharedDateFormatter.tryParseFlexibleToCalendarDate(
+                          rawDue,
+                        );
+                        return parsedDue != null
+                            ? SharedDateFormatter.formatDual(
+                                parsedDue,
+                                useAmharic: false,
+                              )
+                            : rawDue;
+                      }(),
                       showChevron: true,
                       onTap: () async {
                         final initial = (_dueDate != null
@@ -1132,8 +1168,7 @@ class _SmsSplitAllocationSheetBodyState
                       key: const ValueKey<String>('sms_split_sheet_fee_toggle'),
                       title:
                           'Reconcile ${FinanceUiFormatters.formatEtbCents(widget.feeCents)} fee here',
-                      subtitle:
-                          'Always your personal expense (${widget.feeCategoryName}) — never charged to another person.',
+                      subtitle: 'Counts under ${widget.feeCategoryName}',
                       value: _assignFeeHere,
                       onChanged: (v) => setState(() {
                         _assignFeeHere = v;

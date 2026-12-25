@@ -192,8 +192,9 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                 spacing: metrics.spacingSm,
                 runSpacing: metrics.spacingXs,
                 children: [
-                  if (state.pendingSmsDraftCount > 0 ||
-                      discrepancies.isNotEmpty)
+                  if (discrepancies.isNotEmpty ||
+                      (widget.viewMode == FinanceMoreViewMode.balanceCheckOnly &&
+                          state.pendingSmsDraftCount > 0))
                     DaywellButton.finance(
                       label: state.pendingSmsDraftCount > 0
                           ? 'Open SMS Inbox (${state.pendingSmsDraftCount})'
@@ -416,8 +417,8 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                   leadingIcon: DaywellIcons.sms,
                   title: 'SMS Inbox',
                   subtitle: state.pendingSmsDraftCount > 0
-                      ? '${state.pendingSmsDraftCount} awaiting review · Scan, paste & settings'
-                      : 'Scan inbox, paste alerts, notices & settings',
+                      ? '${state.pendingSmsDraftCount} awaiting review'
+                      : 'Bank & wallet alerts',
                   showChevron: true,
                   onTap: openSmsDrafts,
                 ),

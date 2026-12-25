@@ -253,7 +253,7 @@ class _SmsImportAndScanSheetBodyState
                         const DaywellStatusBanner.financeCompact(
                           tone: DaywellStatusTone.warning,
                           message:
-                              'SMS inbox access is off. Re-enable it in SMS Settings or paste alerts below.',
+                              'SMS inbox access is off. Re-enable it in App Settings or paste alerts below.',
                         ),
                         SizedBox(height: metrics.spacingSm),
                         DaywellButton.finance(
@@ -293,16 +293,6 @@ class _SmsImportAndScanSheetBodyState
                         ),
                       ],
                     ],
-                  ),
-                ),
-                DaywellListRow(
-                  leadingIcon: DaywellIcons.settings,
-                  title: 'SMS Settings',
-                  subtitle: 'Permissions, daily scan, checkpoints & aliases',
-                  showChevron: true,
-                  onTap: () => showSmsSettingsSheet(
-                    context: context,
-                    controller: widget.controller,
                   ),
                 ),
               ],
@@ -599,22 +589,7 @@ class _SmsSettingsSheetBodyState extends State<_SmsSettingsSheetBody> {
                                   .openSmsPermissionSettings();
                             },
                           ),
-                        ] else if (permission ==
-                            DeviceSmsPermissionStatus.granted)
-                          DaywellButton.finance(
-                            label: state.isSmsScanning
-                                ? 'Scanning SMS Inbox...'
-                                : 'Scan Inbox Now',
-                            leadingIcon: DaywellIcons.sync,
-                            variant: DaywellFinanceButtonVariant.filled,
-                            fullWidth: true,
-                            isLoading: busy,
-                            enabled: !busy,
-                            onPressed: () async {
-                              setState(() => _error = null);
-                              await widget.controller.scanSmsInboxNow();
-                            },
-                          ),
+                        ],
                         SizedBox(height: metrics.spacingMd),
                         Row(
                           children: [
@@ -736,7 +711,7 @@ class _SmsSettingsSheetBodyState extends State<_SmsSettingsSheetBody> {
                             const DaywellStatusBanner.financeCompact(
                               tone: DaywellStatusTone.warning,
                               message:
-                                  'Previous SMS sync was interrupted. Tap Scan Inbox Now to continue safely from the saved checkpoint.',
+                                  'Previous SMS sync was interrupted. Run a scan from Import & Scan in SMS Inbox to continue safely from the saved checkpoint.',
                             ),
                           ] else if (checkpoint.syncStatus ==
                                   SmsSyncStatus.failed &&

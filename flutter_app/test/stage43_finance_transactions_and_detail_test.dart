@@ -251,9 +251,16 @@ void main() {
         final listCtx = tester.element(find.byType(ListView).first);
         expect(DaywellFinanceTheme.isActive(listCtx), isTrue);
 
-        // Uses Stage 3 Finance search, segmented control, grouped sections & rows.
-        expect(find.byType(DaywellSearchField), findsOneWidget);
-        expect(find.byType(DaywellSegmentedControl<String>), findsOneWidget);
+        // Uses Stage C2 collapsible search, unified filter chips, grouped sections & rows.
+        expect(
+          find.byKey(FinanceTransactionsTab.searchToggleButtonKey),
+          findsOneWidget,
+        );
+        expect(find.byType(DaywellSearchField), findsNothing);
+        expect(
+          find.byKey(FinanceTransactionsTab.filterChipKey('all')),
+          findsOneWidget,
+        );
         expect(find.byType(DaywellGroupedSection), findsAtLeastNWidgets(1));
         expect(find.byType(DaywellListRow), findsAtLeastNWidgets(3));
 
@@ -293,7 +300,12 @@ void main() {
         await _settle(tester);
         expect(find.textContaining('Artisan Coffee'), findsOneWidget);
 
-        // Search filters transactions via DaywellSearchField.finance.
+        // Search expands on icon tap and filters transactions via DaywellSearchField.finance.
+        await tester.tap(
+          find.byKey(FinanceTransactionsTab.searchToggleButtonKey),
+        );
+        await _settle(tester);
+        expect(find.byType(DaywellSearchField), findsOneWidget);
         await tester.enterText(
           find.descendant(
             of: find.byType(DaywellSearchField),
@@ -314,55 +326,60 @@ void main() {
         await _settle(tester);
         expect(find.text('Weekly Groceries'), findsOneWidget);
 
-        // Segmented control filters Expense vs All.
-        await tester.tap(
-          find.descendant(
-            of: find.byType(DaywellSegmentedControl<String>),
-            matching: find.text('Transfer'),
-          ),
+        // Unified filter chips filter Transfer vs All.
+        final transferChip = find.byKey(
+          FinanceTransactionsTab.filterChipKey('transfer'),
         );
+        await tester.ensureVisible(transferChip);
+        await _settle(tester);
+        await tester.tap(transferChip);
         await _settle(tester);
         expect(find.text('CBE Checking → Telebirr Wallet'), findsOneWidget);
         expect(find.text('Monthly Salary'), findsNothing);
 
-        await tester.tap(
-          find.descendant(
-            of: find.byType(DaywellSegmentedControl<String>),
-            matching: find.text('All'),
-          ),
+        final allChip = find.byKey(
+          FinanceTransactionsTab.filterChipKey('all'),
         );
+        await tester.ensureVisible(allChip);
+        await _settle(tester);
+        await tester.tap(allChip);
         await _settle(tester);
 
-        // More Filters expands inline secondary segmented, Account/Date pickers, Show Voided.
-        await tester.tap(
-          find.byKey(FinanceTransactionsTab.moreFiltersButtonKey),
+        // Account chip opens account picker directly from the filter strip.
+        final accountChip = find.byKey(
+          FinanceTransactionsTab.filterChipKey('account'),
         );
+        await tester.ensureVisible(accountChip);
         await _settle(tester);
-        expect(
-          find.byType(DaywellSegmentedControl<String>),
-          findsNWidgets(2),
-        );
-        await tester.tap(find.text('Account'));
+        await tester.tap(accountChip);
         await _settle(tester);
         expect(find.text('Filter by Account'), findsOneWidget);
         await tester.tap(find.text('Telebirr Wallet').last);
         await _settle(tester);
         expect(find.text('Monthly Salary'), findsNothing);
 
-        // Toggle Show Voided in Telebirr Wallet reveals Voided Snack.
-        final txScrollable = find.byWidgetPredicate(
-          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        // More chip opens bottom sheet with secondary types & Show Voided.
+        final moreChip = find.byKey(
+          FinanceTransactionsTab.moreFiltersButtonKey,
         );
+        await tester.ensureVisible(moreChip);
+        await _settle(tester);
+        await tester.tap(moreChip);
+        await _settle(tester);
+        expect(find.text('More Filters'), findsOneWidget);
         final showVoidedSwitch = find.byKey(
           FinanceTransactionsTab.showVoidedSwitchKey,
         );
-        await Scrollable.ensureVisible(
-          tester.element(showVoidedSwitch),
-          alignment: 0.5,
-        );
+        await tester.ensureVisible(showVoidedSwitch);
         await _settle(tester);
         await tester.tap(showVoidedSwitch);
         await _settle(tester);
+        await tester.binding.handlePopRoute();
+        await _settle(tester);
+
+        final txScrollable = find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        );
         await tester.scrollUntilVisible(
           find.text('Voided Snack'),
           200,
@@ -370,8 +387,13 @@ void main() {
         );
         expect(find.text('Voided Snack'), findsOneWidget);
 
-        // Clear Filters resets all filters & closes filter summary banner cleanly.
-        await tester.tap(find.text('Clear Filters').first);
+        // Reset chip clears all filters cleanly.
+        final resetChip = find.byKey(
+          FinanceTransactionsTab.filterChipKey('reset'),
+        );
+        await tester.ensureVisible(resetChip);
+        await _settle(tester);
+        await tester.tap(resetChip);
         await _settle(tester);
         expect(find.text('Monthly Salary'), findsOneWidget);
         expect(find.text('Voided Snack'), findsNothing);
@@ -638,11 +660,11 @@ void main() {
             )
             .first;
         await tester.scrollUntilVisible(
-          find.text('Void Entry'),
+          find.text('Void Transaction'),
           150,
           scrollable: salaryScrollable,
         );
-        await tester.tap(find.text('Void Entry'));
+        await tester.tap(find.text('Void Transaction'));
         await _settle(tester);
         expect(find.text('Void Ledger Entry'), findsOneWidget);
         await tester.enterText(

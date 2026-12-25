@@ -28,7 +28,7 @@ class FinanceModuleState {
 
   // Presentation / Filter State
   final String searchQuery;
-  final String typeFilter; // 'all', 'expense', 'income', 'transfer'
+  final String typeFilter; // 'all', 'expense', 'income', 'transfer', 'split', 'debt', 'settlement'
   final String accountFilter; // 'all' or accountId
   // 'all', 'today', 'yesterday', 'this_week', 'this_month', 'custom'
   final String datePresetFilter;

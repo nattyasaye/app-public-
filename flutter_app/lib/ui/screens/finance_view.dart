@@ -512,7 +512,7 @@ class _FinanceViewState extends State<FinanceView> {
       if (includePhoneMore)
         Semantics(
           button: true,
-          label: 'More Finance sections',
+          label: 'Finance Tools',
           child: Material(
             color: semantic.groupedSecondaryBackground,
             borderRadius: BorderRadius.circular(metrics.smallRadius),
@@ -537,13 +537,13 @@ class _FinanceViewState extends State<FinanceView> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      DaywellIcons.moreActions,
+                      DaywellIcons.dashboard,
                       size: DaywellIconSize.sm,
                       color: semantic.tint,
                     ),
                     SizedBox(width: metrics.spacingXs),
                     Text(
-                      'More',
+                      'Tools',
                       style: DaywellTypography.subhead(
                         color: semantic.tint,
                       ).copyWith(fontWeight: FontWeight.w600),
@@ -582,7 +582,7 @@ class _FinanceViewState extends State<FinanceView> {
           icon: DaywellIcons.back,
           tooltip: 'Back',
           semanticLabel:
-              _moreReturnAnchorLength != null ? 'Back to More' : 'Back',
+              _moreReturnAnchorLength != null ? 'Back to Finance Tools' : 'Back',
           onPressed: () => unawaited(_handleModuleBack()),
         ),
         title: _titleForDestination(activeDestination),
@@ -594,7 +594,7 @@ class _FinanceViewState extends State<FinanceView> {
     }
 
     final semantic = scopedContext.daywellColors;
-    final String headerTitle = _showingPhoneMore ? 'More' : 'Finance';
+    final String headerTitle = _showingPhoneMore ? 'Finance Tools' : 'Finance';
 
     return DaywellNavBar.finance(
       largeTitle: false,

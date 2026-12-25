@@ -294,7 +294,7 @@ void main() {
         expect(find.text('Manual split portions (2)'), findsOneWidget);
         expect(find.text('Open in People & Balances'), findsOneWidget);
         expect(find.text('Settle'), findsOneWidget);
-        expect(find.text('Void Entry'), findsOneWidget);
+        expect(find.text('Void Transaction'), findsOneWidget);
 
         // 2) Tap 200 ETB receivable portion
         final saraShareTile = find.text('Sara share').last;
@@ -321,7 +321,7 @@ void main() {
 
         expect(find.text('Manual Split Allocation'), findsNothing);
         expect(find.text('Manual split portions (2)'), findsOneWidget);
-        expect(find.text('Void Entry'), findsOneWidget);
+        expect(find.text('Void Transaction'), findsOneWidget);
 
         // Zero ledger mutations occurred during inspection
         expect(

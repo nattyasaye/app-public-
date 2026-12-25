@@ -353,6 +353,20 @@ class FinancePhoneMoreScreen extends StatelessWidget {
                   FinanceDestination.reportsStatements,
                 ),
               ),
+              _buildMoreRow(
+                key: destinationKey(FinanceDestination.smsDrafts),
+                icon: DaywellIcons.sms,
+                title: 'SMS Inbox',
+                subtitle: financeState.pendingSmsDraftCount > 0
+                    ? '${financeState.pendingSmsDraftCount} awaiting review'
+                    : 'Bank & wallet alerts',
+                badgeCount: financeState.pendingSmsDraftCount > 0
+                    ? financeState.pendingSmsDraftCount
+                    : null,
+                onTap: () => onSelectDestination(
+                  FinanceDestination.smsDrafts,
+                ),
+              ),
             ],
           ),
           SizedBox(height: metrics.spacingLg),
@@ -413,20 +427,6 @@ class FinancePhoneMoreScreen extends StatelessWidget {
                     'Ledger audit, Finance-only JSON backup & restore, SQLite & CSV exports',
                 onTap: () => onSelectDestination(
                   FinanceDestination.auditExports,
-                ),
-              ),
-              _buildMoreRow(
-                key: destinationKey(FinanceDestination.smsDrafts),
-                icon: DaywellIcons.sms,
-                title: 'SMS Inbox',
-                subtitle: financeState.pendingSmsDraftCount > 0
-                    ? '${financeState.pendingSmsDraftCount} awaiting review · Scan, paste & settings'
-                    : 'Scan inbox, paste alerts, notices & settings',
-                badgeCount: financeState.pendingSmsDraftCount > 0
-                    ? financeState.pendingSmsDraftCount
-                    : null,
-                onTap: () => onSelectDestination(
-                  FinanceDestination.smsDrafts,
                 ),
               ),
               _buildMoreRow(

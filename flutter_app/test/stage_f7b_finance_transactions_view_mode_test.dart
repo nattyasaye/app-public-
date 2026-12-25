@@ -247,14 +247,19 @@ void main() {
           findsOneWidget,
         );
 
-        await tester.tap(
-          find.byKey(FinanceTransactionsTab.moreFiltersButtonKey),
+        final moreChip = find.byKey(
+          FinanceTransactionsTab.moreFiltersButtonKey,
         );
+        await tester.ensureVisible(moreChip);
+        await tester.pumpAndSettle();
+        await tester.tap(moreChip);
         await tester.pumpAndSettle();
         expect(
           find.byKey(FinanceTransactionsTab.showVoidedSwitchKey),
           findsNothing,
         );
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
 
         // Expanding the collapsed legacy card reveals only the voided legacy entry.
         final txListScrollable = find.byWidgetPredicate(
@@ -301,7 +306,7 @@ void main() {
         // Active legacy entry must not expose Void Entry or Restore Entry.
         await tester.tap(find.textContaining('Active USD Hotel'));
         await tester.pumpAndSettle();
-        expect(find.text('Void Entry'), findsNothing);
+        expect(find.text('Void Transaction'), findsNothing);
         expect(find.text('Restore Entry'), findsNothing);
         Navigator.of(tester.element(find.byType(FinanceTransactionsTab))).pop();
         await tester.pumpAndSettle();
@@ -309,7 +314,7 @@ void main() {
         // Voided legacy entry must not expose Void Entry or Restore Entry.
         await tester.tap(find.textContaining('Voided USD Taxi'));
         await tester.pumpAndSettle();
-        expect(find.text('Void Entry'), findsNothing);
+        expect(find.text('Void Transaction'), findsNothing);
         expect(find.text('Restore Entry'), findsNothing);
       },
     );
@@ -348,7 +353,10 @@ void main() {
         expect(fixture.controller.state.searchQuery, 'USD');
         expect(find.textContaining('Active USD Hotel'), findsOneWidget);
         expect(find.textContaining('Voided USD Taxi'), findsOneWidget);
-        expect(find.text('Clear Filters'), findsWidgets);
+        expect(
+          find.byKey(FinanceTransactionsTab.filterChipKey('reset')),
+          findsOneWidget,
+        );
 
         // Narrow query to non-matching term so legacy-specific empty state shows.
         fixture.controller.setSearchQuery('NoSuchEntry');
@@ -446,10 +454,19 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        final moreChip = find.byKey(
+          FinanceTransactionsTab.moreFiltersButtonKey,
+        );
+        await tester.ensureVisible(moreChip);
+        await tester.pumpAndSettle();
+        await tester.tap(moreChip);
+        await tester.pumpAndSettle();
         final switchTile = tester.widget<DaywellSwitchTile>(
           find.byKey(FinanceTransactionsTab.showVoidedSwitchKey),
         );
         expect(switchTile.value, isTrue);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
         final txListScrollable = find.byWidgetPredicate(
           (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
         );

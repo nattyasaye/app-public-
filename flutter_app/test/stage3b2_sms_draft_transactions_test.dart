@@ -584,13 +584,13 @@ void main() {
 
         // Start in All Transactions (2 opening balances + 1 Posted Dinner)
         expect(find.byType(FinanceTransactionsTab), findsOneWidget);
-        expect(find.text('3 ETB entries'), findsOneWidget);
+        expect(find.text('All (3)'), findsOneWidget);
         expect(find.text('Needs Review (1)'), findsOneWidget);
 
         // Expanded by default; clearly separated from posted history
         expect(find.text('-310.00 ETB'), findsOneWidget);
         expect(
-          find.text('Suggested from SMS · Not in balances yet'),
+          find.text('Not in balances yet'),
           findsOneWidget,
         );
 
@@ -632,7 +632,7 @@ void main() {
             .tap(find.byKey(const ValueKey<String>('sms_review_back_btn')));
         await tester.pumpAndSettle();
         expect(find.byType(FinanceTransactionsTab), findsOneWidget);
-        expect(find.text('3 ETB entries'), findsOneWidget);
+        expect(find.text('All (3)'), findsOneWidget);
         expect(
           find.byType(FinanceSmsDraftsSheet),
           findsNothing,

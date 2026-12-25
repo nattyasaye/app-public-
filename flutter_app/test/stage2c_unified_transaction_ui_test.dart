@@ -669,8 +669,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.textContaining('Legacy (USD) · Read-Only'), findsWidgets);
-        expect(find.text('Correct / Edit'), findsNothing);
-        expect(find.text('Void Entry'), findsNothing);
+        expect(find.text('Edit Transaction'), findsNothing);
+        expect(find.text('Void Transaction'), findsNothing);
         expect(find.text('Refund Expense'), findsNothing);
       },
     );

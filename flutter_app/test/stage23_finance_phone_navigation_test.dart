@@ -387,12 +387,12 @@ void main() {
         for (final dest in const [
           FinanceDestination.debtsParties,
           FinanceDestination.reportsStatements,
+          FinanceDestination.smsDrafts,
           FinanceDestination.categories,
           FinanceDestination.balanceCheck,
           FinanceDestination.voidedEntries,
           FinanceDestination.legacyArchive,
           FinanceDestination.auditExports,
-          FinanceDestination.smsDrafts,
         ]) {
           final row = find.byKey(FinancePhoneMoreScreen.destinationKey(dest));
           await tester.scrollUntilVisible(
@@ -520,10 +520,7 @@ void main() {
         );
         await _settle(tester);
         await tester.tap(
-          find.descendant(
-            of: find.byType(FinanceTransactionsTab),
-            matching: find.text('+ Record'),
-          ),
+          find.byKey(FinanceTransactionsTab.quickActionKey('expense')),
         );
         await _settle(tester);
         expect(find.byType(FinanceComposerSheet), findsOneWidget);

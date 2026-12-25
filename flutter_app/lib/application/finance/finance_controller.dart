@@ -159,30 +159,57 @@ class FinanceController extends ChangeNotifier {
   // --- Presentation Filter Controls ---
 
   void setSearchQuery(String query) {
-    _state = _state.copyWith(searchQuery: query);
+    final changed = query != _state.searchQuery;
+    _state = _state.copyWith(
+      searchQuery: query,
+      txDisplayLimit: changed ? 25 : _state.txDisplayLimit,
+    );
     notifyListeners();
   }
 
   void setTypeFilter(String filter) {
-    _state = _state.copyWith(typeFilter: filter);
+    final changed = filter != _state.typeFilter;
+    _state = _state.copyWith(
+      typeFilter: filter,
+      txDisplayLimit: changed ? 25 : _state.txDisplayLimit,
+    );
     notifyListeners();
   }
 
   void setAccountFilter(String accountId) {
-    _state = _state.copyWith(accountFilter: accountId);
+    final changed = accountId != _state.accountFilter;
+    _state = _state.copyWith(
+      accountFilter: accountId,
+      txDisplayLimit: changed ? 25 : _state.txDisplayLimit,
+    );
     notifyListeners();
   }
 
   void setDatePresetFilter(String preset) {
-    _state = _state.copyWith(datePresetFilter: preset);
+    final isCustom = preset == 'custom';
+    final changed = preset != _state.datePresetFilter ||
+        (!isCustom &&
+            (_state.customStartDate != null || _state.customEndDate != null));
+    _state = _state.copyWith(
+      datePresetFilter: preset,
+      clearCustomStartDate: !isCustom,
+      clearCustomEndDate: !isCustom,
+      txDisplayLimit: changed ? 25 : _state.txDisplayLimit,
+    );
     notifyListeners();
   }
 
   void setCustomDateRange(CalendarDate? start, CalendarDate? end) {
+    final changed = _state.datePresetFilter != 'custom' ||
+        start != _state.customStartDate ||
+        end != _state.customEndDate;
     _state = _state.copyWith(
       datePresetFilter: 'custom',
       customStartDate: start,
+      clearCustomStartDate: start == null,
       customEndDate: end,
+      clearCustomEndDate: end == null,
+      txDisplayLimit: changed ? 25 : _state.txDisplayLimit,
     );
     notifyListeners();
   }

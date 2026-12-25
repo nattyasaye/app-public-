@@ -191,7 +191,7 @@ void main() {
           lessThan(4.0),
         );
 
-        // Transactions keeps its own + Record button and opens the composer.
+        // Transactions removes the header + Record pill in Stage C2 and keeps quick recording actions.
         await tester.tap(
           find.byKey(
             FinancePhoneSectionControl.segmentKey(
@@ -201,9 +201,8 @@ void main() {
         );
         await _settle(tester);
         expect(find.byType(FinanceTransactionsTab), findsOneWidget);
-        final txRecord = find.descendant(
-          of: find.byType(FinanceTransactionsTab),
-          matching: find.text('+ Record'),
+        final txRecord = find.byKey(
+          FinanceTransactionsTab.quickActionKey('expense'),
         );
         expect(txRecord, findsOneWidget);
         await tester.tap(txRecord);
@@ -316,7 +315,7 @@ void main() {
           findsOneWidget,
         );
 
-        // Transactions keeps its own + Record action on wide layout.
+        // Transactions keeps its quick recording actions on wide layout.
         await tester.tap(
           find.byKey(
             FinanceWorkspaceNavPanel.itemKey(
@@ -326,10 +325,7 @@ void main() {
         );
         await _settle(tester);
         expect(
-          find.descendant(
-            of: find.byType(FinanceTransactionsTab),
-            matching: find.text('+ Record'),
-          ),
+          find.byKey(FinanceTransactionsTab.quickActionKey('expense')),
           findsOneWidget,
         );
 

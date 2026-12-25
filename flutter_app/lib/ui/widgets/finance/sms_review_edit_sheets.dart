@@ -1209,10 +1209,30 @@ class _SmsAmountAndFeeSheetBodyState extends State<_SmsAmountAndFeeSheetBody> {
                   ],
                 ),
               ],
-              if (!_isIncome && resolved.feeCents > 0) ...[
-                SizedBox(height: metrics.spacingCompact),
-                DaywellGroupedSection.finance(
-                  children: [
+              SizedBox(height: metrics.spacingCompact),
+              DaywellGroupedSection.finance(
+                showSeparators: !_isIncome && resolved.feeCents > 0,
+                footerText: (!_isIncome && resolved.feeCents > 0 && _isDebt)
+                    ? 'Fees are always your personal expense and never increase debt or receivable principal.'
+                    : (!_isIncome && resolved.feeCents > 0)
+                        ? 'Fees are recorded as your personal expense.'
+                        : null,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: metrics.spacingMd,
+                      vertical: metrics.spacingSm,
+                    ),
+                    child: FinanceMetricRow(
+                      label: totalLabel,
+                      value: FinanceUiFormatters.formatEtbCents(
+                        resolved.totalOutflowCents,
+                      ),
+                      emphasize: true,
+                      showDivider: false,
+                    ),
+                  ),
+                  if (!_isIncome && resolved.feeCents > 0)
                     DaywellListRow(
                       key: const ValueKey<String>('sms_fee_category_row'),
                       contentPadding: EdgeInsets.symmetric(
@@ -1236,50 +1256,6 @@ class _SmsAmountAndFeeSheetBodyState extends State<_SmsAmountAndFeeSheetBody> {
                         }
                       },
                     ),
-                  ],
-                ),
-              ],
-              SizedBox(height: metrics.spacingCompact),
-              DaywellGroupedSection.finance(
-                title: 'Live calculation',
-                footerText: (!_isIncome && resolved.feeCents > 0 && _isDebt)
-                    ? 'Fees are always your personal expense and never increase debt or receivable principal.'
-                    : (!_isIncome && resolved.feeCents > 0)
-                        ? 'Fees are recorded as your personal expense.'
-                        : null,
-                children: [
-                  Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: metrics.spacingMd,
-                      vertical: metrics.spacingSm,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        FinanceMetricRow(
-                          label: 'Principal',
-                          value: FinanceUiFormatters.formatEtbCents(
-                            resolved.principalCents,
-                          ),
-                        ),
-                        if (!_isIncome)
-                          FinanceMetricRow(
-                            label: 'Transaction fee',
-                            value: FinanceUiFormatters.formatEtbCents(
-                              resolved.feeCents,
-                            ),
-                          ),
-                        FinanceMetricRow(
-                          label: totalLabel,
-                          value: FinanceUiFormatters.formatEtbCents(
-                            resolved.totalOutflowCents,
-                          ),
-                          emphasize: true,
-                          showDivider: false,
-                        ),
-                      ],
-                    ),
-                  ),
                 ],
               ),
               if (!_isIncome &&

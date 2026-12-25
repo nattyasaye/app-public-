@@ -882,14 +882,7 @@ void main() {
         );
 
         expect(fakeService.requestPermissionCalls, 1);
-        final scanNowFinder = find.text('Scan Inbox Now');
-        await tester.scrollUntilVisible(
-          scanNowFinder,
-          -200,
-          scrollable: sheetScrollable,
-        );
-        await tester.pumpAndSettle();
-        expect(scanNowFinder, findsOneWidget);
+        expect(find.text('Scan Inbox Now'), findsNothing);
 
         final dailyToggleFinder = find.text('Daily background scan (~24h)');
         await tester.scrollUntilVisible(

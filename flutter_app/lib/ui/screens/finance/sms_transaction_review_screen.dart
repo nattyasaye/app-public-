@@ -977,6 +977,14 @@ class _SmsTransactionReviewScreenState
               };
 
         final canPop = _allowPopOnce || !_isDirty;
+        final double screenWidth = MediaQuery.sizeOf(context).width;
+        final double textScale = MediaQuery.textScalerOf(context).scale(1.0);
+        final bool showDirtyInlineBar = draft != null &&
+            draft.status == SmsDraftStatus.needsReview &&
+            !draft.isNonLedgerNotice &&
+            _isDirty;
+        final bool moveDirtyActionsBelowBar =
+            showDirtyInlineBar && (screenWidth < 360.0 || textScale >= 1.3);
 
         final navBar = DaywellNavBar.finance(
           includeSafeAreaTop: !widget.embedded,
@@ -992,7 +1000,7 @@ class _SmsTransactionReviewScreenState
             if (draft != null &&
                 draft.status == SmsDraftStatus.needsReview &&
                 !draft.isNonLedgerNotice) ...[
-              if (_isDirty) ...[
+              if (_isDirty && !moveDirtyActionsBelowBar) ...[
                 DaywellButton.finance(
                   key: const ValueKey<String>('sms_review_cancel_edits_btn'),
                   label: 'Cancel',
@@ -1028,6 +1036,37 @@ class _SmsTransactionReviewScreenState
               ),
             ],
           ],
+          bottom: moveDirtyActionsBelowBar
+              ? Row(
+                  children: [
+                    Expanded(
+                      child: DaywellButton.finance(
+                        key: const ValueKey<String>(
+                          'sms_review_cancel_edits_btn',
+                        ),
+                        label: 'Cancel',
+                        variant: DaywellFinanceButtonVariant.gray,
+                        size: DaywellFinanceButtonSize.small,
+                        fullWidth: true,
+                        onPressed: _isBusy ? null : _discardEdits,
+                      ),
+                    ),
+                    SizedBox(width: metrics.spacingSm),
+                    Expanded(
+                      child: DaywellButton.finance(
+                        key: const ValueKey<String>('sms_review_save_btn'),
+                        label: 'Save',
+                        variant: DaywellFinanceButtonVariant.tinted,
+                        size: DaywellFinanceButtonSize.small,
+                        fullWidth: true,
+                        isLoading: _isBusy,
+                        onPressed:
+                            _isBusy ? null : () => unawaited(_saveEdits(draft)),
+                      ),
+                    ),
+                  ],
+                )
+              : null,
         );
 
         final bodyContent = draft == null

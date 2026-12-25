@@ -390,7 +390,7 @@ void main() {
         expect(find.text('Import & Scan'), findsOneWidget);
         expect(find.text('Paste SMS Message(s)'), findsOneWidget);
         expect(find.text('Import as Drafts'), findsOneWidget);
-        expect(find.text('SMS Settings'), findsOneWidget);
+        expect(find.text('SMS Settings'), findsNothing);
 
         // Close Import & Scan sheet.
         await tester.binding.handlePopRoute();

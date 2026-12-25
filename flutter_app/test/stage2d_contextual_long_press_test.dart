@@ -324,9 +324,9 @@ void main() {
         await tester.longPress(rowFinder);
         await tester.pumpAndSettle();
         expect(find.text('View details'), findsOneWidget);
-        expect(find.text('Edit transaction'), findsOneWidget);
+        expect(find.text('Edit Transaction'), findsOneWidget);
         expect(find.text('Duplicate as draft'), findsOneWidget);
-        expect(find.text('Void transaction'), findsOneWidget);
+        expect(find.text('Void Transaction'), findsOneWidget);
       },
     );
 
@@ -403,7 +403,7 @@ void main() {
         await tester.longPress(find.text('Taxi Ride'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Void transaction'));
+        await tester.tap(find.text('Void Transaction'));
         await tester.pumpAndSettle();
 
         // Must show confirmation sheet before mutating ledger.
@@ -520,9 +520,9 @@ void main() {
         await tester.longPress(rowFinder);
         await tester.pumpAndSettle();
         expect(find.text('View details'), findsOneWidget);
-        expect(find.text('Edit transaction'), findsOneWidget);
+        expect(find.text('Edit Transaction'), findsOneWidget);
         expect(find.text('Duplicate as draft'), findsOneWidget);
-        expect(find.text('Void transaction'), findsOneWidget);
+        expect(find.text('Void Transaction'), findsOneWidget);
       },
     );
   });
@@ -581,7 +581,7 @@ void main() {
         expect(find.text('Review draft'), findsOneWidget);
         expect(find.text('Ignore alert'), findsOneWidget);
         expect(find.text('Duplicate as draft'), findsNothing);
-        expect(find.text('Void transaction'), findsNothing);
+        expect(find.text('Void Transaction'), findsNothing);
         await tester.tap(find.text('Ignore alert'));
         await _waitForDbAction(
           tester,
@@ -727,7 +727,7 @@ void main() {
           expect(find.text('Review transfer'), findsOneWidget);
           expect(find.text('Ignore both alerts'), findsOneWidget);
           expect(find.text('Duplicate as draft'), findsNothing);
-          expect(find.text('Void transaction'), findsNothing);
+          expect(find.text('Void Transaction'), findsNothing);
 
           await tester.tap(find.text('Ignore both alerts'));
           await _waitForDbAction(
@@ -831,7 +831,7 @@ void main() {
         expect(find.text('Ignore alert'), findsNothing);
         expect(find.text('Restore to Inbox'), findsNothing);
         expect(find.text('Duplicate as draft'), findsNothing);
-        expect(find.text('Void transaction'), findsNothing);
+        expect(find.text('Void Transaction'), findsNothing);
       },
     );
   });

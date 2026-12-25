@@ -372,23 +372,27 @@ class FinanceAccountSheets {
                         spacing: metrics.spacingXs,
                         runSpacing: metrics.spacingXs,
                         children: [
-                          DaywellButton.finance(
-                            label: 'Open SMS Inbox',
-                            variant: DaywellFinanceButtonVariant.tinted,
-                            size: DaywellFinanceButtonSize.small,
-                            onPressed: () {
-                              Navigator.of(sheetCtx).pop();
-                              if (onOpenSmsDrafts != null) {
-                                onOpenSmsDrafts();
-                              } else {
-                                FinanceSmsDraftsSheet.openReviewScreen(
-                                  context,
-                                  controller: controller,
-                                  startInSingleDraftReview: false,
-                                );
-                              }
-                            },
-                          ),
+                          if (summary?.reportedBalanceCents != null ||
+                              (summary?.differenceCents != null &&
+                                  summary!.differenceCents != 0) ||
+                              controller.state.pendingSmsDraftCount > 0)
+                            DaywellButton.finance(
+                              label: 'Open SMS Inbox',
+                              variant: DaywellFinanceButtonVariant.tinted,
+                              size: DaywellFinanceButtonSize.small,
+                              onPressed: () {
+                                Navigator.of(sheetCtx).pop();
+                                if (onOpenSmsDrafts != null) {
+                                  onOpenSmsDrafts();
+                                } else {
+                                  FinanceSmsDraftsSheet.openReviewScreen(
+                                    context,
+                                    controller: controller,
+                                    startInSingleDraftReview: false,
+                                  );
+                                }
+                              },
+                            ),
                           DaywellButton.finance(
                             label: 'Add Missing Entry',
                             variant: DaywellFinanceButtonVariant.gray,

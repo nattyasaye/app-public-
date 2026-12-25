@@ -256,9 +256,8 @@ void main() {
         );
 
         // Filter under Expense -> only personal expense portion appears
-        final expenseChip = find.descendant(
-          of: find.byType(DaywellSegmentedControl<String>),
-          matching: find.text('Expense'),
+        final expenseChip = find.byKey(
+          FinanceTransactionsTab.filterChipKey('expense'),
         );
         await tester.ensureVisible(expenseChip);
         await tester.pumpAndSettle();
@@ -267,26 +266,25 @@ void main() {
         expect(find.text('My Dinner Portion'), findsOneWidget);
         expect(find.text('Sara Dinner Portion'), findsNothing);
 
-        // Filter under Debt (More Filters) -> only receivable portion appears
-        final allChip = find.descendant(
-          of: find.byType(DaywellSegmentedControl<String>),
-          matching: find.text('All'),
+        // Filter under Debt (More Filters sheet) -> only receivable portion appears
+        final allChip = find.byKey(
+          FinanceTransactionsTab.filterChipKey('all'),
         );
         await tester.ensureVisible(allChip);
         await tester.pumpAndSettle();
         await tester.tap(allChip);
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('More Filters'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('More Filters'));
-        await tester.pumpAndSettle();
-        final debtChip = find.descendant(
-          of: find.byType(DaywellSegmentedControl<String>),
-          matching: find.text('Debt'),
+        final moreChip = find.byKey(
+          FinanceTransactionsTab.moreFiltersButtonKey,
         );
-        await tester.ensureVisible(debtChip);
+        await tester.ensureVisible(moreChip);
         await tester.pumpAndSettle();
-        await tester.tap(debtChip);
+        await tester.tap(moreChip);
+        await tester.pumpAndSettle();
+        final debtRow = find.text('Debt');
+        await tester.ensureVisible(debtRow);
+        await tester.pumpAndSettle();
+        await tester.tap(debtRow);
         await tester.pumpAndSettle();
         expect(find.text('Sara Dinner Portion'), findsOneWidget);
         expect(find.text('My Dinner Portion'), findsNothing);

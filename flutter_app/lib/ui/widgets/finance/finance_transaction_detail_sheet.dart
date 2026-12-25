@@ -76,7 +76,7 @@ class FinanceTransactionDetailSheet {
       if (vm.canEdit && entry != null)
         const DaywellMenuAction<FinanceTransactionContextAction>(
           value: FinanceTransactionContextAction.edit,
-          label: 'Edit transaction',
+          label: 'Edit Transaction',
           icon: DaywellIcons.edit,
         ),
       if (canDuplicate(vm, entry))
@@ -89,7 +89,7 @@ class FinanceTransactionDetailSheet {
       if (vm.canVoid && entry != null)
         const DaywellMenuAction<FinanceTransactionContextAction>(
           value: FinanceTransactionContextAction.voidEntry,
-          label: 'Void transaction',
+          label: 'Void Transaction',
           icon: DaywellIcons.voided,
           isDestructive: true,
         ),
@@ -509,61 +509,48 @@ class FinanceTransactionDetailSheet {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Wrap(
-                                spacing: metrics.spacingXs,
-                                runSpacing: metrics.spacingXxs,
-                                children: [
-                                  DaywellStatusBadge.finance(
-                                    label: vm.typeLabel,
-                                    tone: DaywellStatusTone.info,
-                                    icon: directionIcon,
-                                    compact: true,
-                                  ),
-                                  if (vm.isSuperseded)
-                                    const DaywellStatusBadge.finance(
-                                      label: 'Superseded',
-                                      tone: DaywellStatusTone.info,
-                                      icon: DaywellIcons.history,
-                                      compact: true,
-                                    )
-                                  else if (vm.isVoided)
-                                    const DaywellStatusBadge.finance(
-                                      label: 'Voided',
-                                      tone: DaywellStatusTone.error,
-                                      icon: DaywellIcons.voided,
-                                      compact: true,
-                                    ),
-                                  if (vm.isCorrected && !vm.isSuperseded)
-                                    DaywellStatusBadge.financeStatus(
-                                      kind: DaywellFinanceStatusKind.approved,
-                                      label: 'Edited',
-                                      icon: DaywellIcons.edit,
-                                      compact: true,
-                                    ),
-                                  if (vm.isRefundEntry)
-                                    DaywellStatusBadge.financeStatus(
-                                      kind: DaywellFinanceStatusKind.completed,
-                                      label: 'Refund',
-                                      icon: DaywellIcons.undo,
-                                      compact: true,
-                                    )
-                                  else if (vm.isFullyRefunded)
-                                    DaywellStatusBadge.financeStatus(
-                                      kind: DaywellFinanceStatusKind.completed,
-                                      label: 'Refunded',
-                                      icon: DaywellIcons.checkCircleOutline,
-                                      compact: true,
-                                    )
-                                  else if (vm.isPartiallyRefunded)
-                                    DaywellStatusBadge.financeStatus(
-                                      kind: DaywellFinanceStatusKind.info,
-                                      label: 'Partial Refund',
-                                      icon: DaywellIcons.undo,
-                                      compact: true,
-                                    ),
-                                ],
-                              ),
-                              SizedBox(height: metrics.spacingSm),
+                              if ((vm.isCorrected && !vm.isSuperseded) ||
+                                  vm.isRefundEntry ||
+                                  vm.isFullyRefunded ||
+                                  vm.isPartiallyRefunded) ...[
+                                Wrap(
+                                  spacing: metrics.spacingXs,
+                                  runSpacing: metrics.spacingXxs,
+                                  children: [
+                                    if (vm.isCorrected && !vm.isSuperseded)
+                                      DaywellStatusBadge.financeStatus(
+                                        kind: DaywellFinanceStatusKind.approved,
+                                        label: 'Edited',
+                                        icon: DaywellIcons.edit,
+                                        compact: true,
+                                      ),
+                                    if (vm.isRefundEntry)
+                                      DaywellStatusBadge.financeStatus(
+                                        kind:
+                                            DaywellFinanceStatusKind.completed,
+                                        label: 'Refund',
+                                        icon: DaywellIcons.undo,
+                                        compact: true,
+                                      )
+                                    else if (vm.isFullyRefunded)
+                                      DaywellStatusBadge.financeStatus(
+                                        kind:
+                                            DaywellFinanceStatusKind.completed,
+                                        label: 'Refunded',
+                                        icon: DaywellIcons.checkCircleOutline,
+                                        compact: true,
+                                      )
+                                    else if (vm.isPartiallyRefunded)
+                                      DaywellStatusBadge.financeStatus(
+                                        kind: DaywellFinanceStatusKind.info,
+                                        label: 'Partial Refund',
+                                        icon: DaywellIcons.undo,
+                                        compact: true,
+                                      ),
+                                  ],
+                                ),
+                                SizedBox(height: metrics.spacingSm),
+                              ],
                               Semantics(
                                 header: true,
                                 child: Text(
@@ -583,6 +570,47 @@ class FinanceTransactionDetailSheet {
                             ],
                           ),
                         ),
+                        if (canDuplicate(vm, entry))
+                          DaywellIconButton(
+                            key: const ValueKey<String>(
+                              'tx_detail_more_actions_btn',
+                            ),
+                            icon: DaywellIcons.moreActions,
+                            tooltip: 'More actions',
+                            semanticLabel: 'More actions',
+                            onPressed: () async {
+                              if (entry == null) return;
+                              final chosen = await showDaywellActionSheet<
+                                  FinanceTransactionContextAction>(
+                                context: ctx,
+                                useFinanceTheme: true,
+                                title: vm.title,
+                                actions: const [
+                                  DaywellMenuAction<
+                                      FinanceTransactionContextAction>(
+                                    value: FinanceTransactionContextAction
+                                        .duplicate,
+                                    label: 'Duplicate as draft',
+                                    subtitle: 'Opens a new draft for today',
+                                    icon: DaywellIcons.copy,
+                                  ),
+                                ],
+                              );
+                              if (chosen ==
+                                      FinanceTransactionContextAction
+                                          .duplicate &&
+                                  sheetCtx.mounted) {
+                                Navigator.of(sheetCtx).pop();
+                                if (!context.mounted) return;
+                                await openDuplicateDraft(
+                                  context,
+                                  controller: controller,
+                                  vm: vm,
+                                  entry: entry,
+                                );
+                              }
+                            },
+                          ),
                         DaywellIconButton(
                           icon: DaywellIcons.close,
                           tooltip: 'Close',
@@ -596,7 +624,7 @@ class FinanceTransactionDetailSheet {
                       directionIcon: directionIcon,
                       directionColor: resolvedAmountColor,
                       primarySubtitle: directionLabel,
-                      amountLabel: 'Amount',
+                      amountLabel: vm.typeLabel,
                       amountDisplay: amountDisplay,
                       strikethrough: vm.isVoided || vm.isSuperseded,
                     ),
@@ -647,7 +675,7 @@ class FinanceTransactionDetailSheet {
                     ],
 
                     // Fee / Refund Breakdown Sections
-                    if (vm.feeCents > 0 && !vm.isMixedCurrency) ...[
+                    if (_showsFeeBreakdownCard(vm)) ...[
                       SizedBox(height: metrics.spacingMd),
                       _buildFeeBreakdownCard(ctx, vm),
                     ],
@@ -782,7 +810,7 @@ class FinanceTransactionDetailSheet {
                             ),
                           if (vm.canEdit && entry != null)
                             DaywellButton.finance(
-                              label: 'Correct / Edit',
+                              label: 'Edit Transaction',
                               leadingIcon: DaywellIcons.edit,
                               variant: DaywellFinanceButtonVariant.tinted,
                               onPressed: () {
@@ -814,7 +842,7 @@ class FinanceTransactionDetailSheet {
                             ),
                           if (vm.canVoid && entry != null)
                             DaywellButton.finance(
-                              label: 'Void Entry',
+                              label: 'Void Transaction',
                               leadingIcon: DaywellIcons.voided,
                               variant: DaywellFinanceButtonVariant.destructive,
                               onPressed: () async {
@@ -1151,7 +1179,9 @@ class FinanceTransactionDetailSheet {
         ),
       );
     }
-    if (vm.feeCents > 0 && !vm.isMixedCurrency) {
+    if (vm.feeCents > 0 &&
+        !vm.isMixedCurrency &&
+        !_showsFeeBreakdownCard(vm)) {
       rows.add(
         FinanceMetricRow(
           label: (vm.transactionType == UnifiedTransactionType.lend ||
@@ -1225,6 +1255,25 @@ class FinanceTransactionDetailSheet {
     );
   }
 
+  static bool _showsFeeBreakdownCard(UnifiedTransactionViewModel vm) {
+    if (vm.feeCents <= 0 || vm.isMixedCurrency) return false;
+    return vm.transactionType == UnifiedTransactionType.transfer ||
+        vm.transactionType == UnifiedTransactionType.smsSplitTransfer ||
+        vm.transactionType == UnifiedTransactionType.lend ||
+        vm.transactionType == UnifiedTransactionType.smsSplitReceivable ||
+        vm.transactionType == UnifiedTransactionType.borrow ||
+        vm.transactionType == UnifiedTransactionType.cashSettlement ||
+        vm.direction == UnifiedFinancialDirection.outflow;
+  }
+
+  static String _feeRowLabel(String base, UnifiedTransactionViewModel vm) {
+    final category = vm.feeCategoryName?.trim();
+    if (category != null && category.isNotEmpty) {
+      return '$base ($category)';
+    }
+    return base;
+  }
+
   static Widget _buildFeeBreakdownCard(
     BuildContext context,
     UnifiedTransactionViewModel vm,
@@ -1259,7 +1308,7 @@ class FinanceTransactionDetailSheet {
             padding: rowPadding,
           ),
           FinanceMetricRow(
-            label: 'Transfer fee',
+            label: _feeRowLabel('Transfer fee', vm),
             value: formatVmCents(vm, vm.feeCents),
             padding: rowPadding,
           ),
@@ -1284,7 +1333,7 @@ class FinanceTransactionDetailSheet {
             padding: rowPadding,
           ),
           FinanceMetricRow(
-            label: 'Your personal bank fee',
+            label: _feeRowLabel('Your personal bank fee', vm),
             value: formatVmCents(vm, vm.feeCents),
             padding: rowPadding,
           ),
@@ -1308,7 +1357,7 @@ class FinanceTransactionDetailSheet {
             padding: rowPadding,
           ),
           FinanceMetricRow(
-            label: 'Your personal bank fee',
+            label: _feeRowLabel('Your personal bank fee', vm),
             value: formatVmCents(vm, vm.feeCents),
             padding: rowPadding,
           ),
@@ -1337,7 +1386,7 @@ class FinanceTransactionDetailSheet {
             padding: rowPadding,
           ),
           FinanceMetricRow(
-            label: 'Your personal bank fee',
+            label: _feeRowLabel('Your personal bank fee', vm),
             value: formatVmCents(vm, vm.feeCents),
             padding: rowPadding,
           ),
@@ -1366,7 +1415,7 @@ class FinanceTransactionDetailSheet {
             padding: rowPadding,
           ),
           FinanceMetricRow(
-            label: 'Fee',
+            label: _feeRowLabel('Fee', vm),
             value: formatVmCents(vm, vm.feeCents),
             padding: rowPadding,
           ),
@@ -1431,7 +1480,11 @@ class FinanceTransactionDetailSheet {
           ),
         FinanceMetricRow(
           label: 'Original payment',
-          value: sms.parsedFeeCents > 0
+          value: (sms.parsedFeeCents > 0 &&
+                  !(_showsFeeBreakdownCard(vm) &&
+                      vm.splitGroup == null &&
+                      sms.parsedPrincipalCents == vm.principalCents &&
+                      sms.parsedFeeCents == vm.feeCents))
               ? '${FinanceUiFormatters.formatEtbCents(sms.parsedTotalCents)} (Principal ${FinanceUiFormatters.formatEtbCents(sms.parsedPrincipalCents)} + Fee ${FinanceUiFormatters.formatEtbCents(sms.parsedFeeCents)})'
               : FinanceUiFormatters.formatEtbCents(sms.parsedTotalCents),
           padding: rowPadding,
