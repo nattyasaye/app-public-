@@ -398,6 +398,7 @@ class FinanceSmsInboxScanner {
 
     if (norm == 'telebirr' ||
         norm == 'ethiotelecom' ||
+        norm == '127' ||
         RegExp(r'\btelebirr\b').hasMatch(norm)) {
       return SmsProvider.telebirr;
     }

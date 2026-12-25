@@ -15,7 +15,6 @@ import 'package:personal_management_app/ui/screens/finance/people_balances_sheet
 import 'package:personal_management_app/ui/screens/finance/sms_transaction_review_screen.dart';
 import 'package:personal_management_app/ui/screens/finance_view.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_transaction_detail_sheet.dart';
-import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
 

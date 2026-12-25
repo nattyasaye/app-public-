@@ -1594,6 +1594,120 @@ class FinanceSmsParsers {
       );
     }
 
+    // Telebirr Purchase (sender 127): anchored "You have paid ETB <amt> for ..."
+    // Excludes recipient phone numbers from extracted fields and learning.
+    final purchaseMatch = RegExp(
+          r'^you\s+have\s+paid\s+ETB\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+for\s+(?:package\s+)?(.+?)\s+purchase\s+made\s+for\s+(?:(?:\+?251|0)?\s*[\d*][\d*\s-]{5,}|\[[^\]]+\])\s+on\s+((?:\d{2}[/-]\d{2}[/-]\d{4}|\d{4}[/-]\d{2}[/-]\d{2})(?:[T\s]+\d{2}:\d{2}(?::\d{2})?)?)',
+          caseSensitive: false,
+          dotAll: true,
+        ).firstMatch(trimmed) ??
+        RegExp(
+          r'^you\s+have\s+paid\s+ETB\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+for\s+(?:package\s+)?(.+?)\s+purchase\s+on\s+((?:\d{2}[/-]\d{2}[/-]\d{4}|\d{4}[/-]\d{2}[/-]\d{2})(?:[T\s]+\d{2}:\d{2}(?::\d{2})?)?)',
+          caseSensitive: false,
+          dotAll: true,
+        ).firstMatch(trimmed);
+
+    if (purchaseMatch != null) {
+      final headlineCents = parseSmsAmountToCents(purchaseMatch.group(1)!);
+      final description = _cleanCounterpartyName(purchaseMatch.group(2));
+      final parsedDt = parseAddisAbabaDateTime(purchaseMatch.group(3)!) ??
+          extractExplicitSmsBodyDateTime(trimmed);
+      final isDateEstimated = parsedDt == null && isReceivedAtEstimated;
+
+      if (headlineCents == null || headlineCents <= 0) {
+        return SmsParseOutcome.draft(
+          FinanceSmsDraftModel(
+            id: _buildDeterministicDraftId(
+              SmsProvider.telebirr,
+              fingerprint,
+              txRef,
+            ),
+            provider: SmsProvider.telebirr,
+            fingerprint: fingerprint,
+            transactionReference: txRef,
+            receiptUrl: receipt.receiptUrl,
+            suggestedType: SmsSuggestedTransactionType.unknown,
+            direction: SmsDirection.outgoing,
+            principalCents: 0,
+            accountHint: 'Telebirr',
+            transactionTimestampUtc: parsedDt?.timestampUtc,
+            transactionDateIso: parsedDt?.dateIso,
+            receivedAtUtc: nowUtc,
+            isDateEstimated: isDateEstimated,
+            confidence: SmsParseConfidence.unrecognized,
+            status: SmsDraftStatus.unrecognized,
+            isNonLedgerNotice: true,
+            parseNotes:
+                'Telebirr outgoing message could not parse a positive principal ETB amount.',
+            rawSmsText: trimmed,
+            createdAt: nowUtc,
+            updatedAt: nowUtc,
+          ),
+          provider: SmsProvider.telebirr,
+        );
+      }
+
+      if (description != null) {
+        final balanceRaw = RegExp(
+          r'(?:(?:your\s+)?(?:current|available|remaining)\s+(?:(?:E-Money|Telebirr)(?:\s+Account)?\s+)?balance|(?:E-Money|Telebirr)(?:\s+Account)?\s+balance)\s*(?::|is)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)(?:\s*ETB)?',
+          caseSensitive: false,
+        ).firstMatch(trimmed)?.group(1);
+        final debitTotals = _resolveDebitFeesAndPrincipal(
+          trimmed,
+          headlineCents,
+        );
+        final reportedBalance =
+            balanceRaw != null ? parseSmsAmountToCents(balanceRaw) : null;
+
+        return SmsParseOutcome.draft(
+          FinanceSmsDraftModel(
+            id: _buildDeterministicDraftId(
+              SmsProvider.telebirr,
+              fingerprint,
+              txRef,
+            ),
+            provider: SmsProvider.telebirr,
+            fingerprint: fingerprint,
+            transactionReference: txRef,
+            receiptUrl: receipt.receiptUrl,
+            suggestedType: SmsSuggestedTransactionType.expense,
+            direction: SmsDirection.outgoing,
+            principalCents: debitTotals.principalCents,
+            serviceFeeCents: debitTotals.serviceFeeCents,
+            vatCents: debitTotals.vatCents,
+            otherChargesCents: debitTotals.otherChargesCents,
+            totalAmountCents: debitTotals.totalAmountCents,
+            hasAmountMismatch: debitTotals.hasAmountMismatch,
+            accountHint: 'Telebirr',
+            counterpartyName: description,
+            counterpartyHint: null,
+            reportedBalanceCents: reportedBalance,
+            transactionTimestampUtc: parsedDt?.timestampUtc,
+            transactionDateIso: parsedDt?.dateIso,
+            receivedAtUtc: nowUtc,
+            isDateEstimated: isDateEstimated,
+            confidence: debitTotals.hasAmountMismatch
+                ? SmsParseConfidence.medium
+                : (txRef != null && parsedDt != null)
+                    ? SmsParseConfidence.high
+                    : SmsParseConfidence.medium,
+            status: SmsDraftStatus.needsReview,
+            isNonLedgerNotice: false,
+            parseNotes: debitTotals.mismatchNote,
+            suggestedAccountId: matchedAccountId,
+            suggestedCategoryId: suggestCategoryForDraft(
+              SmsSuggestedTransactionType.expense,
+              categories,
+            ),
+            rawSmsText: trimmed,
+            createdAt: nowUtc,
+            updatedAt: nowUtc,
+          ),
+          provider: SmsProvider.telebirr,
+        );
+      }
+    }
+
     // Telebirr Incoming (supports DD/MM/YYYY and YYYY-MM-DD/YYYY/MM/DD timestamps)
     final incomingMatch = RegExp(
       r'you\s+have\s+received\s+ETB\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+from\s+(?:(.+?)\s*\(([^)]+)\)|(.+?))(?:\s+to\s+your\s+(?:telebirr|e-money)(?:\s+account)?)?\s+on\s+((?:\d{2}[/-]\d{2}[/-]\d{4}|\d{4}[/-]\d{2}[/-]\d{2})[T\s]+\d{2}:\d{2}(?::\d{2})?)',

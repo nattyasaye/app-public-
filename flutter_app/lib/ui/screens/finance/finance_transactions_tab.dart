@@ -158,12 +158,6 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
       _activeAccountFilter != 'all' ||
       _activeDatePresetFilter != 'all' ||
       _activeSearchQuery.trim().isNotEmpty;
-  bool get _hasActiveSecondaryFilter =>
-      _activeTypeFilter == 'split' ||
-      _activeTypeFilter == 'debt' ||
-      _activeTypeFilter == 'settlement' ||
-      _activeAccountFilter != 'all' ||
-      _activeDatePresetFilter != 'all';
 
   void _openSmsDrafts(BuildContext context) {
     if (widget.onOpenSmsDrafts != null) {

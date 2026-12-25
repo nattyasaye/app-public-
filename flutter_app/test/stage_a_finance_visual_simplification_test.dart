@@ -6,7 +6,6 @@ import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
-import 'package:personal_management_app/domain/finance/finance_contracts.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_composer_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
 import 'package:personal_management_app/ui/screens/finance/sms_transaction_review_screen.dart';
@@ -208,6 +207,8 @@ void main() {
             accountId: _kCbeId,
             categoryId: _kFoodCatId,
             feeCategoryId: _kFeesCatId,
+            occurrenceDate: today,
+            description: 'Sample Market',
           );
           smsEntryId = approved!.id;
         });
@@ -349,7 +350,7 @@ void main() {
         final valBalanced = FinanceSmsParsers.validateSmsSplitAllocations(
           originalCents: 20230,
           feeCents: 230,
-          allocations: draft.reviewedSplitAllocations,
+          allocations: draft.reviewedSplitAllocations!,
           categories: fixture.controller.state.categories,
           accounts: fixture.controller.state.accounts,
           parties: fixture.controller.state.parties,
@@ -361,7 +362,7 @@ void main() {
               children: [
                 SmsVerticalSplitEditor(
                   draftId: draftId,
-                  allocations: draft.reviewedSplitAllocations,
+                  allocations: draft.reviewedSplitAllocations!,
                   validation: valBalanced,
                   feeCents: 230,
                   feeIncludedInSmsAmount: true,
@@ -396,7 +397,7 @@ void main() {
 
         // Row-only error (missing category) appears beside the row, not duplicated in bottom banner.
         final rowOnlyInvalidAllocs = [
-          SmsSplitAllocationModel(
+          const SmsSplitAllocationModel(
             id: 'split-1',
             type: SmsSplitAllocationType.personalExpense,
             amountCents: 10230,
