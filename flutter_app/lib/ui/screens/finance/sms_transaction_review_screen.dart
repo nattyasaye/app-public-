@@ -477,7 +477,9 @@ class _SmsTransactionReviewScreenState
         final ok = await _saveEdits(draft);
         if (ok && mounted) _popNow();
       case DaywellUnsavedChangesAction.discard:
-        _discardEdits();
+        if (widget.onClose == null) {
+          _discardEdits();
+        }
         _popNow();
       case DaywellUnsavedChangesAction.cancel:
         break;

@@ -919,6 +919,23 @@ void main() {
         await _settle(tester, 'tap back from abebe');
         await tester.tap(find.text('Discard'));
         debugPrint('stage3b4b: after tap Discard');
+        final prevRebuildHook = debugOnRebuildDirtyWidget;
+        addTearDown(() => debugOnRebuildDirtyWidget = prevRebuildHook);
+        var rebuildCount = 0;
+        debugOnRebuildDirtyWidget = (Element e, bool builtOnce) {
+          rebuildCount++;
+          if (rebuildCount <= 8 || rebuildCount == 200) {
+            debugPrint(
+              'stage3b4b rebuild #$rebuildCount: ${e.widget.runtimeType}',
+            );
+          }
+          if (rebuildCount >= 200) {
+            debugOnRebuildDirtyWidget = prevRebuildHook;
+            throw StateError(
+              'Excessive rebuilds at ${e.widget.runtimeType} ($rebuildCount)',
+            );
+          }
+        };
         const phases = <EnginePhase>[
           EnginePhase.build,
           EnginePhase.layout,
@@ -929,6 +946,7 @@ void main() {
           debugPrint('stage3b4b: 0ms ${phase.name}');
           await tester.pump(Duration.zero, phase);
         }
+        debugOnRebuildDirtyWidget = prevRebuildHook;
         for (final phase in phases) {
           debugPrint('stage3b4b: 100ms ${phase.name}');
           await tester.pump(const Duration(milliseconds: 100), phase);
