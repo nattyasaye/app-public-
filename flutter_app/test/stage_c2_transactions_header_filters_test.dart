@@ -476,62 +476,65 @@ void main() {
       (WidgetTester tester) async {
         final fixture = await _createFixture(tester);
         final semanticsHandle = tester.ensureSemantics();
-        addTearDown(semanticsHandle.dispose);
-
-        for (final size in const <Size>[Size(320, 740), Size(393, 852)]) {
-          for (final scale in const <double>[1.3, 1.6]) {
-            await tester.binding.setSurfaceSize(size);
-            await tester.pumpWidget(
-              _wrapHost(
-                FinanceTransactionsTab(
-                  controller: fixture.controller,
-                  onOpenSmsDrafts: () {},
+        try {
+          for (final size in const <Size>[Size(320, 740), Size(393, 852)]) {
+            for (final scale in const <double>[1.3, 1.6]) {
+              await tester.binding.setSurfaceSize(size);
+              await tester.pumpWidget(
+                _wrapHost(
+                  FinanceTransactionsTab(
+                    controller: fixture.controller,
+                    onOpenSmsDrafts: () {},
+                  ),
+                  textScale: scale,
+                  disableAnimations: true,
                 ),
-                textScale: scale,
-                disableAnimations: true,
-              ),
-            );
-            await _settle(tester);
+              );
+              await _settle(tester);
 
-            expect(
-              tester.takeException(),
-              isNull,
-              reason: 'Overflow or layout error at $size scale $scale',
-            );
-            expect(
-              tester
-                  .getSize(
-                    find.byKey(FinanceTransactionsTab.searchToggleButtonKey),
-                  )
-                  .height,
-              greaterThanOrEqualTo(48.0),
-            );
-            expect(
-              tester
-                  .getSize(
-                    find.byKey(FinanceTransactionsTab.smsInboxButtonKey),
-                  )
-                  .height,
-              greaterThanOrEqualTo(48.0),
-            );
-            expect(
-              tester
-                  .getSize(
-                    find.byKey(FinanceTransactionsTab.filterChipKey('all')),
-                  )
-                  .height,
-              greaterThanOrEqualTo(48.0),
-            );
+              expect(
+                tester.takeException(),
+                isNull,
+                reason: 'Overflow or layout error at $size scale $scale',
+              );
+              expect(
+                tester
+                    .getSize(
+                      find.byKey(FinanceTransactionsTab.searchToggleButtonKey),
+                    )
+                    .height,
+                greaterThanOrEqualTo(48.0),
+              );
+              expect(
+                tester
+                    .getSize(
+                      find.byKey(FinanceTransactionsTab.smsInboxButtonKey),
+                    )
+                    .height,
+                greaterThanOrEqualTo(48.0),
+              );
+              expect(
+                tester
+                    .getSize(
+                      find.byKey(FinanceTransactionsTab.filterChipKey('all')),
+                    )
+                    .height,
+                greaterThanOrEqualTo(48.0),
+              );
 
-            // Semantics expose selected state for the active All chip.
-            final allChipSemantics = tester.getSemantics(
-              find.byKey(FinanceTransactionsTab.filterChipKey('all')),
-            );
-            expect(allChipSemantics.hasFlag(SemanticsFlag.isButton), isTrue);
-            expect(allChipSemantics.hasFlag(SemanticsFlag.isSelected), isTrue);
+              // Semantics expose selected state for the active All chip.
+              final allChipSemantics = tester.getSemantics(
+                find.byKey(FinanceTransactionsTab.filterChipKey('all')),
+              );
+              expect(allChipSemantics.hasFlag(SemanticsFlag.isButton), isTrue);
+              expect(
+                  allChipSemantics.hasFlag(SemanticsFlag.isSelected), isTrue);
+            }
           }
+          await tester.binding.setSurfaceSize(null);
+        } finally {
+          semanticsHandle.dispose();
         }
-        await tester.binding.setSurfaceSize(null);
       },
     );
 

@@ -129,89 +129,91 @@ void main() {
         addTearDown(() => unawaited(tester.binding.setSurfaceSize(null)));
 
         final semanticsHandle = tester.ensureSemantics();
-        addTearDown(semanticsHandle.dispose);
+        try {
+          final emptyFixture = await _createFixture(tester, seedEntries: false);
+          await tester.pumpWidget(
+            _wrapHost(
+                FinanceTransactionsTab(controller: emptyFixture.controller)),
+          );
+          await _settle(tester);
 
-        final emptyFixture = await _createFixture(tester, seedEntries: false);
-        await tester.pumpWidget(
-          _wrapHost(
-              FinanceTransactionsTab(controller: emptyFixture.controller)),
-        );
-        await _settle(tester);
+          final fab = find.byKey(FinanceTransactionsTab.recordFabKey);
+          expect(fab, findsOneWidget);
+          expect(find.byType(FloatingActionButton), findsOneWidget);
+          expect(find.text('+ Record'), findsNothing);
+          expect(find.text('Record Entry'), findsNothing);
+          expect(find.text('Split Expense'), findsNothing);
+          expect(tester.getSize(fab).width, greaterThanOrEqualTo(48.0));
+          expect(tester.getSize(fab).height, greaterThanOrEqualTo(48.0));
 
-        final fab = find.byKey(FinanceTransactionsTab.recordFabKey);
-        expect(fab, findsOneWidget);
-        expect(find.byType(FloatingActionButton), findsOneWidget);
-        expect(find.text('+ Record'), findsNothing);
-        expect(find.text('Record Entry'), findsNothing);
-        expect(find.text('Split Expense'), findsNothing);
-        expect(tester.getSize(fab).width, greaterThanOrEqualTo(48.0));
-        expect(tester.getSize(fab).height, greaterThanOrEqualTo(48.0));
+          expect(find.byTooltip('Record transaction'), findsOneWidget);
+          bool anyFabSemantics(
+            SemanticsNode root,
+            bool Function(SemanticsNode node) test,
+          ) {
+            if (test(root)) return true;
+            var found = false;
+            root.visitChildren((SemanticsNode child) {
+              if (anyFabSemantics(child, test)) {
+                found = true;
+                return false;
+              }
+              return true;
+            });
+            return found;
+          }
 
-        expect(find.byTooltip('Record transaction'), findsOneWidget);
-        bool anyFabSemantics(
-          SemanticsNode root,
-          bool Function(SemanticsNode node) test,
-        ) {
-          if (test(root)) return true;
-          var found = false;
-          root.visitChildren((SemanticsNode child) {
-            if (anyFabSemantics(child, test)) {
-              found = true;
-              return false;
-            }
-            return true;
-          });
-          return found;
+          final fabSemantics = tester.getSemantics(fab);
+          expect(
+            anyFabSemantics(
+              fabSemantics,
+              (n) => n.getSemanticsData().hasFlag(SemanticsFlag.isButton),
+            ),
+            isTrue,
+          );
+          expect(
+            anyFabSemantics(
+              fabSemantics,
+              (n) => n.getSemanticsData().hasAction(SemanticsAction.tap),
+            ),
+            isTrue,
+          );
+          expect(
+            anyFabSemantics(
+              fabSemantics,
+              (n) =>
+                  n.tooltip == 'Record transaction' ||
+                  n.label.contains('Record transaction'),
+            ),
+            isTrue,
+          );
+
+          // Scoped voidedOnly and legacyOnly modes hide the Record FAB.
+          await tester.pumpWidget(
+            _wrapHost(
+              FinanceTransactionsTab(
+                controller: emptyFixture.controller,
+                viewMode: FinanceTransactionsViewMode.voidedOnly,
+              ),
+            ),
+          );
+          await _settle(tester);
+          expect(fab, findsNothing);
+
+          await tester.pumpWidget(
+            _wrapHost(
+              FinanceTransactionsTab(
+                controller: emptyFixture.controller,
+                viewMode: FinanceTransactionsViewMode.legacyOnly,
+              ),
+            ),
+          );
+          await _settle(tester);
+          expect(fab, findsNothing);
+          expect(tester.takeException(), isNull);
+        } finally {
+          semanticsHandle.dispose();
         }
-
-        final fabSemantics = tester.getSemantics(fab);
-        expect(
-          anyFabSemantics(
-            fabSemantics,
-            (n) => n.getSemanticsData().hasFlag(SemanticsFlag.isButton),
-          ),
-          isTrue,
-        );
-        expect(
-          anyFabSemantics(
-            fabSemantics,
-            (n) => n.getSemanticsData().hasAction(SemanticsAction.tap),
-          ),
-          isTrue,
-        );
-        expect(
-          anyFabSemantics(
-            fabSemantics,
-            (n) =>
-                n.tooltip == 'Record transaction' ||
-                n.label.contains('Record transaction'),
-          ),
-          isTrue,
-        );
-
-        // Scoped voidedOnly and legacyOnly modes hide the Record FAB.
-        await tester.pumpWidget(
-          _wrapHost(
-            FinanceTransactionsTab(
-              controller: emptyFixture.controller,
-              viewMode: FinanceTransactionsViewMode.voidedOnly,
-            ),
-          ),
-        );
-        await _settle(tester);
-        expect(fab, findsNothing);
-
-        await tester.pumpWidget(
-          _wrapHost(
-            FinanceTransactionsTab(
-              controller: emptyFixture.controller,
-              viewMode: FinanceTransactionsViewMode.legacyOnly,
-            ),
-          ),
-        );
-        await _settle(tester);
-        expect(fab, findsNothing);
-        expect(tester.takeException(), isNull);
       },
     );
 

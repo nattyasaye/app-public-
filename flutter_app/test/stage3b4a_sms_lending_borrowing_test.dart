@@ -1063,7 +1063,10 @@ void main() {
 
         final detailScrollable = find.byType(Scrollable).last;
         expect(find.text('Borrowed Money'), findsWidgets);
-        expect(find.textContaining('Your bank fee'), findsOneWidget);
+        expect(
+          find.text('Your personal bank fee (Financial Fees)'),
+          findsOneWidget,
+        );
         expect(find.text('Payable & Bank Fee Breakdown'), findsOneWidget);
         await tester.scrollUntilVisible(
           find.text('Original payment & split context'),

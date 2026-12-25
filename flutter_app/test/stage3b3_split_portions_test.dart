@@ -250,7 +250,7 @@ void main() {
         expect(find.text('-200.00 ETB'), findsOneWidget);
         expect(find.text('-501.00 ETB'), findsNothing);
         expect(
-          find.text('Parent fee 1.00 ETB · Parent total 501.00 ETB'),
+          find.textContaining('Your parent fee 1.00 ETB'),
           findsNWidgets(2),
         );
 

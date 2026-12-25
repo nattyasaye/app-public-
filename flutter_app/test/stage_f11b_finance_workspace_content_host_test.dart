@@ -369,6 +369,13 @@ void main() {
 
         destinationNotifier.value = FinanceDestination.allTransactions;
         await tester.pumpAndSettle();
+        final returnedAllMoreChip = find.byKey(
+          FinanceTransactionsTab.moreFiltersButtonKey,
+        );
+        await tester.ensureVisible(returnedAllMoreChip);
+        await tester.pumpAndSettle();
+        await tester.tap(returnedAllMoreChip);
+        await tester.pumpAndSettle();
         expect(
           tester.widget<DaywellSwitchTile>(showVoidedFinder).value,
           isTrue,

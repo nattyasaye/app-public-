@@ -412,7 +412,7 @@ void main() {
           matching: find.byType(DaywellListRow),
         );
         final transferRow = find.ancestor(
-          of: find.text('Wallet Topup'),
+          of: find.text('Wallet Topup (Fee: 5.00 ETB)'),
           matching: find.byType(DaywellListRow),
         );
         expect(expenseRow, findsOneWidget);

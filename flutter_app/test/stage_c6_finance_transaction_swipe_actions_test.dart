@@ -121,6 +121,23 @@ Finder _verticalScrollable() {
       .first;
 }
 
+Future<void> _waitForDbAction(
+  WidgetTester tester,
+  bool Function() predicate,
+) async {
+  for (var i = 0; i < 80; i++) {
+    await tester.pump(const Duration(milliseconds: 25));
+    if (predicate() &&
+        find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+      break;
+    }
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+  }
+  await _settle(tester);
+}
+
 void main() {
   setUpAll(configureSqliteForHostTests);
 
@@ -388,8 +405,11 @@ void main() {
         await _settle(tester);
 
         // Show voided & superseded rows to verify they expose zero swipe panes.
-        await tester
-            .tap(find.byKey(FinanceTransactionsTab.moreFiltersButtonKey));
+        final moreFiltersChip =
+            find.byKey(FinanceTransactionsTab.moreFiltersButtonKey);
+        await tester.ensureVisible(moreFiltersChip);
+        await _settle(tester);
+        await tester.tap(moreFiltersChip);
         await _settle(tester);
         await tester.ensureVisible(
           find.byKey(FinanceTransactionsTab.showVoidedSwitchKey),
@@ -579,7 +599,12 @@ void main() {
           'Charged twice',
         );
         await tester.tap(find.text('Void'));
-        await _settle(tester);
+        await _waitForDbAction(
+          tester,
+          () => fixture.controller.state.journalEntries
+              .firstWhere((e) => e.id == expense.id)
+              .isVoided,
+        );
 
         final afterVoid = fixture.controller.state.journalEntries
             .firstWhere((e) => e.id == expense.id);

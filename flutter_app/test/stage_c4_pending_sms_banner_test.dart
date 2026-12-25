@@ -449,44 +449,46 @@ void main() {
         }
 
         final semanticsHandle = tester.ensureSemantics();
-        addTearDown(semanticsHandle.dispose);
+        try {
+          for (final cfg in [
+            (size: const Size(320, 740), scale: 1.3),
+            (size: const Size(320, 740), scale: 1.6),
+            (size: const Size(393, 852), scale: 1.3),
+            (size: const Size(393, 852), scale: 1.6),
+          ]) {
+            await tester.binding.setSurfaceSize(cfg.size);
+            await tester.pumpWidget(
+              _wrapHost(
+                FinanceTransactionsTab(controller: fixture.controller),
+                textScale: cfg.scale,
+              ),
+            );
+            await _settle(tester);
+            expect(tester.takeException(), isNull);
 
-        for (final cfg in [
-          (size: const Size(320, 740), scale: 1.3),
-          (size: const Size(320, 740), scale: 1.6),
-          (size: const Size(393, 852), scale: 1.3),
-          (size: const Size(393, 852), scale: 1.6),
-        ]) {
-          await tester.binding.setSurfaceSize(cfg.size);
-          await tester.pumpWidget(
-            _wrapHost(
-              FinanceTransactionsTab(controller: fixture.controller),
-              textScale: cfg.scale,
-            ),
-          );
-          await _settle(tester);
-          expect(tester.takeException(), isNull);
+            final bannerFinder =
+                find.byKey(FinanceTransactionsTab.pendingSmsBannerKey);
+            expect(bannerFinder, findsOneWidget);
+            final bannerRect = tester.getRect(bannerFinder);
+            expect(bannerRect.height, greaterThanOrEqualTo(48.0));
 
-          final bannerFinder =
-              find.byKey(FinanceTransactionsTab.pendingSmsBannerKey);
-          expect(bannerFinder, findsOneWidget);
-          final bannerRect = tester.getRect(bannerFinder);
-          expect(bannerRect.height, greaterThanOrEqualTo(48.0));
+            // Does not overlap the floating Record (+) button.
+            final fabFinder = find.byKey(FinanceTransactionsTab.recordFabKey);
+            expect(fabFinder, findsOneWidget);
+            expect(bannerRect.overlaps(tester.getRect(fabFinder)), isFalse);
 
-          // Does not overlap the floating Record (+) button.
-          final fabFinder = find.byKey(FinanceTransactionsTab.recordFabKey);
-          expect(fabFinder, findsOneWidget);
-          expect(bannerRect.overlaps(tester.getRect(fabFinder)), isFalse);
+            final semNode = tester.getSemantics(bannerFinder);
+            final data = semNode.getSemanticsData();
+            expect(data.hasFlag(SemanticsFlag.isButton), isTrue);
+            expect(data.hasAction(SemanticsAction.tap), isTrue);
+            expect(data.label, contains('1 pending SMS draft to review'));
+            expect(data.label, contains('Review'));
+          }
 
-          final semNode = tester.getSemantics(bannerFinder);
-          final data = semNode.getSemanticsData();
-          expect(data.hasFlag(SemanticsFlag.isButton), isTrue);
-          expect(data.hasAction(SemanticsAction.tap), isTrue);
-          expect(data.label, contains('1 pending SMS draft to review'));
-          expect(data.label, contains('Review'));
+          await tester.binding.setSurfaceSize(null);
+        } finally {
+          semanticsHandle.dispose();
         }
-
-        await tester.binding.setSurfaceSize(null);
       },
     );
   });

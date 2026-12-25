@@ -257,6 +257,8 @@ void main() {
         expect(fixture.controller.state.journalEntries.length, baselineCount);
 
         // 2. Voided entry shows Voided status banner once (no duplicate Voided badge)
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
         await tester.pumpWidget(
           _wrap(
             Builder(
@@ -280,6 +282,8 @@ void main() {
         expect(find.text('Duplicate charge'), findsOneWidget);
 
         // 3. Matching SMS-derived expense does not repeat (Principal + Fee) in Original payment
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
         await tester.pumpWidget(
           _wrap(
             Builder(
