@@ -618,10 +618,12 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
       moreLabel = 'More';
     }
 
-    final String accountChipLabel =
-        _activeAccountFilter == 'all' ? 'Account' : _resolveSelectedAccountLabel(context);
-    final String dateChipLabel =
-        _activeDatePresetFilter == 'all' ? 'Date' : _resolveSelectedDateLabel(compact: true);
+    final String accountChipLabel = _activeAccountFilter == 'all'
+        ? 'Account'
+        : _resolveSelectedAccountLabel(context);
+    final String dateChipLabel = _activeDatePresetFilter == 'all'
+        ? 'Date'
+        : _resolveSelectedDateLabel(compact: true);
     final String allLabel = allCount > 0 ? 'All ($allCount)' : 'All';
 
     return DecoratedBox(
@@ -654,8 +656,10 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
                 ),
                 DaywellIconButton(
                   key: FinanceTransactionsTab.searchToggleButtonKey,
-                  icon: _isSearchOpen ? DaywellIcons.close : DaywellIcons.search,
-                  tooltip: _isSearchOpen ? 'Close search' : 'Search transactions',
+                  icon:
+                      _isSearchOpen ? DaywellIcons.close : DaywellIcons.search,
+                  tooltip:
+                      _isSearchOpen ? 'Close search' : 'Search transactions',
                   semanticLabel: _isSearchOpen
                       ? 'Close transaction search'
                       : (hasSearchQuery
@@ -721,8 +725,9 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
                   key: FinanceTransactionsTab.filterChipKey('all'),
                   label: allLabel,
                   isSelected: _activeTypeFilter == 'all',
-                  semanticLabel:
-                      allCount > 0 ? 'All transactions, $allCount entries' : 'All transactions',
+                  semanticLabel: allCount > 0
+                      ? 'All transactions, $allCount entries'
+                      : 'All transactions',
                   onTap: () => _setTypeFilter('all'),
                 ),
                 SizedBox(width: metrics.spacingXs),
@@ -1337,8 +1342,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
                       'Load More (${filtered.length - visibleCount} remaining)',
                   variant: DaywellFinanceButtonVariant.tinted,
                   size: DaywellFinanceButtonSize.medium,
-                  onPressed: () =>
-                      _setTxDisplayLimit(_activeTxDisplayLimit + 25),
+                  onPressed: () => _setTxDisplayLimit(visibleCount + 25),
                 ),
               ),
             ),
@@ -1506,8 +1510,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
         ? SharedDateFormatter.formatDual(dateObj, useAmharic: false)
         : vm.occurrenceDate;
 
-    final Color iconAccent =
-        isInactive ? semantic.labelTertiary : amountColor;
+    final Color iconAccent = isInactive ? semantic.labelTertiary : amountColor;
     final Color titleColor =
         isInactive ? semantic.labelTertiary : semantic.labelPrimary;
     final TextDecoration? strikeDecoration =
@@ -1692,8 +1695,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final bool isInactive = item.isVoided || item.isSuperseded;
     final amountDisplay = '-${_formatVmCents(parentVm, item.amountCents)}';
-    final amountColor =
-        isInactive ? semantic.labelTertiary : semantic.expense;
+    final amountColor = isInactive ? semantic.labelTertiary : semantic.expense;
     final metadataText = _buildManualSplitMetadataText(item, parentVm);
 
     final dateObj = _parseLedgerCalendarDate(item.occurrenceDate);
@@ -1954,6 +1956,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
     return vm.feeCents > 0 &&
         !vm.isMixedCurrency &&
         vm.principalCents > 0 &&
+        vm.transactionType != UnifiedTransactionType.thirdPartyPaidExpense &&
         vm.totalOutflowCents == vm.principalCents + vm.feeCents;
   }
 
@@ -1999,16 +2002,15 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
             ? 'Refunded'
             : (vm.isPartiallyRefunded ? 'Partial Refund' : null));
 
-    final String? feeContextTag = (!hasAdditiveFeeFormula &&
-            vm.feeCents > 0 &&
-            !vm.isMixedCurrency)
-        ? 'Bank fee ${_formatVmCents(vm, vm.feeCents)}'
-        : (hasAdditiveFeeFormula &&
-                (vm.transactionType == UnifiedTransactionType.lend ||
-                    vm.transactionType ==
-                        UnifiedTransactionType.smsSplitReceivable)
-            ? 'Your bank fee'
-            : null);
+    final String? feeContextTag =
+        (!hasAdditiveFeeFormula && vm.feeCents > 0 && !vm.isMixedCurrency)
+            ? 'Bank fee ${_formatVmCents(vm, vm.feeCents)}'
+            : (hasAdditiveFeeFormula &&
+                    (vm.transactionType == UnifiedTransactionType.lend ||
+                        vm.transactionType ==
+                            UnifiedTransactionType.smsSplitReceivable)
+                ? 'Your bank fee'
+                : null);
 
     final rawParts = <String>[
       if (vm.categoryName != null) vm.categoryName!,
@@ -2110,11 +2112,6 @@ final RegExp _ethiopianNamedDatePattern = RegExp(
   caseSensitive: false,
 );
 
-final RegExp _ethiopianEraMarkerPattern = RegExp(
-  r'(?:\bEC\b|E\.C\.|ዓ\.ም\.?)',
-  caseSensitive: false,
-);
-
 /// Parses canonical Gregorian `YYYY-MM-DD`, ISO-8601 timestamps (normalized to
 /// `Africa/Addis_Ababa`, UTC+3), and explicit Ethiopian calendar strings via
 /// existing shared date utilities. Returns `null` for unparseable dates so
@@ -2130,7 +2127,7 @@ CalendarDate? _parseLedgerCalendarDate(String raw) {
   final isoMatch = _ethiopianIsoDatePattern.firstMatch(trimmed);
   if (isoMatch != null) {
     final isoPart = isoMatch.group(1)!;
-    final hasEraMarker = _ethiopianEraMarkerPattern.hasMatch(trimmed);
+    final hasEraMarker = trimmed.length > isoPart.length;
     final monthPart = int.tryParse(isoPart.substring(5, 7));
     if (hasEraMarker || monthPart == 13) {
       try {

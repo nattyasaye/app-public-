@@ -593,7 +593,8 @@ void main() {
           await tester.pumpAndSettle();
 
           await tester.tap(
-            find.byKey(const ValueKey<String>('sms_review_description_trigger')),
+            find.byKey(
+                const ValueKey<String>('sms_review_description_trigger')),
           );
           await tester.pumpAndSettle();
           final field = find.byType(TextField).first;

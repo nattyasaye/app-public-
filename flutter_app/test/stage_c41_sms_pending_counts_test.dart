@@ -171,7 +171,8 @@ void main() {
         expect(find.text('2 pending SMS drafts to review'), findsOneWidget);
         expect(find.byTooltip('SMS Inbox (2)'), findsOneWidget);
 
-        await tester.tap(find.byKey(FinanceTransactionsTab.pendingSmsBannerKey));
+        await tester
+            .tap(find.byKey(FinanceTransactionsTab.pendingSmsBannerKey));
         await _settle(tester);
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
         expect(find.text('Needs Review (2)'), findsOneWidget);
@@ -384,7 +385,8 @@ void main() {
         expect(find.text('2 pending SMS drafts to review'), findsOneWidget);
         expect(find.byTooltip('SMS Inbox (2)'), findsOneWidget);
 
-        await tester.tap(find.byKey(FinanceTransactionsTab.pendingSmsBannerKey));
+        await tester
+            .tap(find.byKey(FinanceTransactionsTab.pendingSmsBannerKey));
         await _settle(tester);
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
         expect(find.text('Needs Review (2)'), findsOneWidget);

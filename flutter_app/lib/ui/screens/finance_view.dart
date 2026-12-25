@@ -581,8 +581,9 @@ class _FinanceViewState extends State<FinanceView> {
           key: FinanceView.phoneBackButtonKey,
           icon: DaywellIcons.back,
           tooltip: 'Back',
-          semanticLabel:
-              _moreReturnAnchorLength != null ? 'Back to Finance Tools' : 'Back',
+          semanticLabel: _moreReturnAnchorLength != null
+              ? 'Back to Finance Tools'
+              : 'Back',
           onPressed: () => unawaited(_handleModuleBack()),
         ),
         title: _titleForDestination(activeDestination),

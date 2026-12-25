@@ -1179,9 +1179,7 @@ class FinanceTransactionDetailSheet {
         ),
       );
     }
-    if (vm.feeCents > 0 &&
-        !vm.isMixedCurrency &&
-        !_showsFeeBreakdownCard(vm)) {
+    if (vm.feeCents > 0 && !vm.isMixedCurrency && !_showsFeeBreakdownCard(vm)) {
       rows.add(
         FinanceMetricRow(
           label: (vm.transactionType == UnifiedTransactionType.lend ||

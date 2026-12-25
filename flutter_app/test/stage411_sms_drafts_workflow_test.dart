@@ -463,7 +463,8 @@ void main() {
         expect(find.text('Review'), findsOneWidget);
 
         // Tapping banner opens canonical SMS Inbox with both drafts.
-        await tester.tap(find.byKey(FinanceTransactionsTab.pendingSmsBannerKey));
+        await tester
+            .tap(find.byKey(FinanceTransactionsTab.pendingSmsBannerKey));
         await tester.pumpAndSettle();
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
         expect(find.text('Needs Review (2)'), findsOneWidget);

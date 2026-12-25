@@ -189,7 +189,8 @@ void main() {
         await tester
             .tap(find.byKey(FinanceTransactionsTab.searchToggleButtonKey));
         await _settle(tester);
-        expect(find.byKey(FinanceTransactionsTab.searchFieldKey), findsOneWidget);
+        expect(
+            find.byKey(FinanceTransactionsTab.searchFieldKey), findsOneWidget);
         expect(find.text('Cancel'), findsOneWidget);
 
         // Type query and confirm filtering.
@@ -207,7 +208,8 @@ void main() {
         // Clear keeps search open and resets query.
         await tester.tap(find.byTooltip('Clear search'));
         await _settle(tester);
-        expect(find.byKey(FinanceTransactionsTab.searchFieldKey), findsOneWidget);
+        expect(
+            find.byKey(FinanceTransactionsTab.searchFieldKey), findsOneWidget);
         expect(find.text('Monthly Salary'), findsOneWidget);
 
         // Re-enter query, collapse via header Search toggle -> query retained!
@@ -230,7 +232,8 @@ void main() {
         await tester
             .tap(find.byKey(FinanceTransactionsTab.searchToggleButtonKey));
         await _settle(tester);
-        expect(find.byKey(FinanceTransactionsTab.searchFieldKey), findsOneWidget);
+        expect(
+            find.byKey(FinanceTransactionsTab.searchFieldKey), findsOneWidget);
         await tester.tap(find.text('Cancel'));
         await _settle(tester);
         expect(find.byType(DaywellSearchField), findsNothing);
@@ -346,7 +349,8 @@ void main() {
         expect(find.text('Clear Filters'), findsOneWidget);
 
         // Toggle Show Voided -> More chip reads 'More (1)' when no secondary type selected.
-        await tester.tap(find.byKey(FinanceTransactionsTab.showVoidedSwitchKey));
+        await tester
+            .tap(find.byKey(FinanceTransactionsTab.showVoidedSwitchKey));
         await _settle(tester);
         await tester.binding.handlePopRoute();
         await _settle(tester);
@@ -443,7 +447,8 @@ void main() {
         await _settle(tester);
         await tester.tap(moreChip);
         await _settle(tester);
-        await tester.tap(find.byKey(FinanceTransactionsTab.showVoidedSwitchKey));
+        await tester
+            .tap(find.byKey(FinanceTransactionsTab.showVoidedSwitchKey));
         await _settle(tester);
         expect(ctrl.state.txDisplayLimit, 25);
         await tester.binding.handlePopRoute();

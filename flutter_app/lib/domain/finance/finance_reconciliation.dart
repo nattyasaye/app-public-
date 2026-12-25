@@ -724,7 +724,8 @@ class FinanceReconciliationHelper {
 
     return (
       matchedPairs: matchedPairs,
-      linkedByDraftId: Map<String, MatchedApprovedTransferCounterpart>.unmodifiable(
+      linkedByDraftId:
+          Map<String, MatchedApprovedTransferCounterpart>.unmodifiable(
         linkedByDraftId,
       ),
       linkedDrafts: List<FinanceSmsDraftModel>.unmodifiable(linkedDrafts),

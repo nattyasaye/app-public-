@@ -388,7 +388,8 @@ void main() {
           ),
         );
         await _settle(tester);
-        await tester.tap(find.byKey(FinanceTransactionsTab.pendingSmsBannerKey));
+        await tester
+            .tap(find.byKey(FinanceTransactionsTab.pendingSmsBannerKey));
         await _settle(tester);
         expect(callbackCount, 1);
 
@@ -397,7 +398,8 @@ void main() {
           _wrapHost(FinanceTransactionsTab(controller: fixture.controller)),
         );
         await _settle(tester);
-        await tester.tap(find.byKey(FinanceTransactionsTab.pendingSmsBannerKey));
+        await tester
+            .tap(find.byKey(FinanceTransactionsTab.pendingSmsBannerKey));
         await _settle(tester);
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
         expect(find.text('Needs Review (1)'), findsOneWidget);

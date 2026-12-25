@@ -135,7 +135,8 @@ void main() {
 
         final emptyFixture = await _createFixture(tester, seedEntries: false);
         await tester.pumpWidget(
-          _wrapHost(FinanceTransactionsTab(controller: emptyFixture.controller)),
+          _wrapHost(
+              FinanceTransactionsTab(controller: emptyFixture.controller)),
         );
         await _settle(tester);
 

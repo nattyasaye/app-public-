@@ -408,9 +408,10 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.textContaining('CBE → Telebirr'), findsOneWidget);
-        expect(find.text('-1,015.00 ETB'), findsOneWidget);
-        expect(find.textContaining('Includes 15.00 ETB fee'), findsWidgets);
-        expect(find.textContaining('Principal 1,000.00 ETB'), findsOneWidget);
+        expect(find.text('1,000.00 ETB'), findsOneWidget);
+        expect(find.text('1,000.00 + 15.00 = 1,015.00 ETB'), findsOneWidget);
+        expect(find.text('200.00 ETB'), findsOneWidget);
+        expect(find.text('200.00 + 5.00 = 205.00 ETB'), findsOneWidget);
       },
     );
 

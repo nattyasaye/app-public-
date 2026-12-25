@@ -210,7 +210,8 @@ void main() {
         await tester.ensureVisible(groceriesRow);
         await tester.pumpAndSettle();
         expect(groceriesRow, findsOneWidget);
-        expect(find.textContaining('-1,015.00 ETB'), findsOneWidget);
+        expect(find.text('1,000.00 ETB'), findsOneWidget);
+        expect(find.text('1,000.00 + 15.00 = 1,015.00 ETB'), findsOneWidget);
         expect(find.textContaining('Partial Refund'), findsOneWidget);
 
         // Open expense detail sheet -> verify Sections A, B, D, E.
@@ -341,7 +342,8 @@ void main() {
         expect(find.textContaining('Friend coffee (TBD)'), findsOneWidget);
         expect(find.textContaining('-80.00 ETB'), findsOneWidget);
         expect(find.textContaining('My coffee & snack'), findsOneWidget);
-        expect(find.textContaining('-121.00 ETB'), findsOneWidget);
+        expect(find.text('120.00 ETB'), findsOneWidget);
+        expect(find.text('120.00 + 1.00 = 121.00 ETB'), findsOneWidget);
         expect(find.textContaining('81.00 ETB'), findsNothing);
 
         // Open receivable portion detail sheet.

@@ -622,7 +622,8 @@ void main() {
         );
         expect(find.text('1 pending SMS draft to review'), findsOneWidget);
         expect(find.text('Review'), findsOneWidget);
-        await tester.tap(find.byKey(FinanceTransactionsTab.pendingSmsBannerKey));
+        await tester
+            .tap(find.byKey(FinanceTransactionsTab.pendingSmsBannerKey));
         await _settle(tester);
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
 

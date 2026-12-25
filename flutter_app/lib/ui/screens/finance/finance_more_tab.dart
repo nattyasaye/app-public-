@@ -193,7 +193,8 @@ class _FinanceMoreTabState extends State<FinanceMoreTab> {
                 runSpacing: metrics.spacingXs,
                 children: [
                   if (discrepancies.isNotEmpty ||
-                      (widget.viewMode == FinanceMoreViewMode.balanceCheckOnly &&
+                      (widget.viewMode ==
+                              FinanceMoreViewMode.balanceCheckOnly &&
                           state.pendingSmsDraftCount > 0))
                     DaywellButton.finance(
                       label: state.pendingSmsDraftCount > 0
