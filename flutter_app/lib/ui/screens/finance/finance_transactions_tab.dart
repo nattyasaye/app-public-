@@ -2,6 +2,7 @@ import 'dart:async' show unawaited;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter_slidable/flutter_slidable.dart';
 
 import '../../../application/daily_rhythm/daily_rhythm_controller.dart';
 import '../../../application/finance/finance_controller.dart';
@@ -89,12 +90,26 @@ class FinanceTransactionsTab extends StatefulWidget {
   static const Key pendingSmsBannerKey =
       ValueKey<String>('tx_pending_sms_banner');
 
+  /// Stable test key for a swipeable ledger transaction row.
+  static ValueKey<String> swipeableRowKey(String entryId) =>
+      ValueKey<String>('tx_slidable_$entryId');
+
+  /// Stable test key for the swipe-right Edit action button.
+  static ValueKey<String> swipeEditActionKey(String entryId) =>
+      ValueKey<String>('tx_swipe_edit_$entryId');
+
+  /// Stable test key for the swipe-left Void action button.
+  static ValueKey<String> swipeVoidActionKey(String entryId) =>
+      ValueKey<String>('tx_swipe_void_$entryId');
+
   @override
   State<FinanceTransactionsTab> createState() => _FinanceTransactionsTabState();
 }
 
 class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
     with WidgetsBindingObserver {
+  static const String _kLedgerSwipeGroupTag = 'finance_ledger_swipe_actions';
+
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   final ScrollController _scrollCtrl = ScrollController();
@@ -104,6 +119,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
   bool _isRecordPickerOpen = false;
   int? _lastHandledInspectNonce;
   bool _isDetailSheetOpen = false;
+  bool _isSwipeActionInFlight = false;
 
   DateTime _nowUtc() =>
       (widget.nowUtcProvider ?? EthiopiaClock.nowUtc)().toUtc();
@@ -1298,69 +1314,83 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
     }
 
     final dateGroups = _buildDateGroups(visibleEntries);
+    final entryById = <String, JournalEntryModel>{
+      for (final entry in widget.controller.state.journalEntries)
+        entry.id: entry,
+    };
 
     final hasMoreButton = filtered.length > visibleCount;
-    return ListView(
-      controller: _scrollCtrl,
-      padding: listPadding,
-      children: [
-        if (hasPendingSmsBanner) ...[
-          _buildPendingSmsBanner(
-            context,
-            count: actionablePendingSmsCount,
-          ),
-          SizedBox(height: metrics.spacingCompact),
-        ],
-        if (hasCloseCard) _buildFinanceCloseCard(context),
-        if (visibleEntries.isEmpty)
-          DaywellCard.finance(
-            padding: EdgeInsets.all(metrics.spacingMd),
-            child: Center(
-              child: Text(
-                hasActiveFilters
-                    ? (isAllMode
-                        ? 'No matching ETB ledger entries.'
-                        : 'No matching voided ETB ledger entries.')
-                    : (isAllMode
-                        ? 'No ETB ledger entries recorded yet.'
-                        : 'No voided ETB ledger entries.'),
-                style: DaywellTypography.footnote(
-                  color: semantic.labelSecondary,
-                ),
-              ),
+    return SlidableAutoCloseBehavior(
+      child: ListView(
+        controller: _scrollCtrl,
+        padding: listPadding,
+        children: [
+          if (hasPendingSmsBanner) ...[
+            _buildPendingSmsBanner(
+              context,
+              count: actionablePendingSmsCount,
             ),
-          )
-        else ...[
-          for (final group in dateGroups)
-            _buildDateGroupSection(context, group: group),
-          if (hasMoreButton)
-            Padding(
-              padding: EdgeInsets.only(top: metrics.spacingXs),
+            SizedBox(height: metrics.spacingCompact),
+          ],
+          if (hasCloseCard) _buildFinanceCloseCard(context),
+          if (visibleEntries.isEmpty)
+            DaywellCard.finance(
+              padding: EdgeInsets.all(metrics.spacingMd),
               child: Center(
-                child: DaywellButton.finance(
-                  label:
-                      'Load More (${filtered.length - visibleCount} remaining)',
-                  variant: DaywellFinanceButtonVariant.tinted,
-                  size: DaywellFinanceButtonSize.medium,
-                  onPressed: () => _setTxDisplayLimit(visibleCount + 25),
+                child: Text(
+                  hasActiveFilters
+                      ? (isAllMode
+                          ? 'No matching ETB ledger entries.'
+                          : 'No matching voided ETB ledger entries.')
+                      : (isAllMode
+                          ? 'No ETB ledger entries recorded yet.'
+                          : 'No voided ETB ledger entries.'),
+                  style: DaywellTypography.footnote(
+                    color: semantic.labelSecondary,
+                  ),
                 ),
               ),
+            )
+          else ...[
+            for (final group in dateGroups)
+              _buildDateGroupSection(
+                context,
+                group: group,
+                entryById: entryById,
+                enableSwipeActions: !isLegacyMode,
+              ),
+            if (hasMoreButton)
+              Padding(
+                padding: EdgeInsets.only(top: metrics.spacingXs),
+                child: Center(
+                  child: DaywellButton.finance(
+                    label:
+                        'Load More (${filtered.length - visibleCount} remaining)',
+                    variant: DaywellFinanceButtonVariant.tinted,
+                    size: DaywellFinanceButtonSize.medium,
+                    onPressed: () => _setTxDisplayLimit(visibleCount + 25),
+                  ),
+                ),
+              ),
+          ],
+          if (hasLegacySection) ...[
+            SizedBox(height: metrics.spacingCompact),
+            _buildLegacyEntriesCard(
+              context,
+              legacyEntries: legacyFiltered,
             ),
+          ],
         ],
-        if (hasLegacySection) ...[
-          SizedBox(height: metrics.spacingCompact),
-          _buildLegacyEntriesCard(
-            context,
-            legacyEntries: legacyFiltered,
-          ),
-        ],
-      ],
+      ),
     );
   }
 
   Widget _buildDateGroupSection(
     BuildContext context, {
     required _LedgerDateGroup group,
+    Map<String, JournalEntryModel> entryById =
+        const <String, JournalEntryModel>{},
+    bool enableSwipeActions = true,
   }) {
     final metrics = context.daywellMetrics;
     final groupTitle = group.parsedDate != null
@@ -1383,7 +1413,12 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
               parentVm: entry.parentVm!,
             )
           else
-            _buildTransactionRow(context, vm: entry.vm!),
+            _buildTransactionRow(
+              context,
+              vm: entry.vm!,
+              entry: entryById[entry.vm!.entryId],
+              enableSwipeActions: enableSwipeActions,
+            ),
       ],
     );
   }
@@ -1482,7 +1517,11 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final group in dateGroups)
-            _buildDateGroupSection(context, group: group),
+            _buildDateGroupSection(
+              context,
+              group: group,
+              enableSwipeActions: false,
+            ),
         ],
       ),
     );
@@ -1491,6 +1530,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
   Widget _buildTransactionRow(
     BuildContext context, {
     required UnifiedTransactionViewModel vm,
+    JournalEntryModel? entry,
+    bool enableSwipeActions = true,
   }) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
@@ -1648,30 +1689,39 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
           '${vm.title}, ${vm.typeLabel}, $amountDisplay, $metadataText, $dateText';
     }
 
-    return DaywellListRow(
-      leading: _TransactionLeadingBadge(
-        icon: _resolveLedgerRowIcon(vm),
-        accentColor: iconAccent,
-      ),
-      titleWidget: titleWidget,
-      subtitleWidget: subtitleWidget,
-      trailing: trailingWidget,
-      showChevron: false,
-      semanticLabel: semanticLabel,
-      onTap: () => unawaited(_openEntryDetail(vm.entryId)),
-      onLongPress: () => unawaited(
-        FinanceTransactionDetailSheet.showContextActions(
-          context,
-          controller: widget.controller,
-          vm: vm,
-          onViewDetails: () => unawaited(_openEntryDetail(vm.entryId)),
-          onOpenSmsDrafts: widget.onOpenSmsDrafts,
-          onInspectSmsDraft: widget.onInspectSmsDraft,
-          onOpenPeopleBalances: widget.onOpenPeopleBalances,
+    Widget buildRow(BuildContext rowContext) {
+      return DaywellListRow(
+        leading: _TransactionLeadingBadge(
+          icon: _resolveLedgerRowIcon(vm),
+          accentColor: iconAccent,
         ),
-      ),
-      customSemanticsActions: {
-        const CustomSemanticsAction(label: 'More actions'): () => unawaited(
+        titleWidget: titleWidget,
+        subtitleWidget: subtitleWidget,
+        trailing: trailingWidget,
+        showChevron: false,
+        semanticLabel: semanticLabel,
+        onTap: () {
+          Slidable.of(rowContext)?.close();
+          unawaited(_openEntryDetail(vm.entryId));
+        },
+        onLongPress: () {
+          Slidable.of(rowContext)?.close();
+          unawaited(
+            FinanceTransactionDetailSheet.showContextActions(
+              context,
+              controller: widget.controller,
+              vm: vm,
+              onViewDetails: () => unawaited(_openEntryDetail(vm.entryId)),
+              onOpenSmsDrafts: widget.onOpenSmsDrafts,
+              onInspectSmsDraft: widget.onInspectSmsDraft,
+              onOpenPeopleBalances: widget.onOpenPeopleBalances,
+            ),
+          );
+        },
+        customSemanticsActions: {
+          const CustomSemanticsAction(label: 'More actions'): () {
+            Slidable.of(rowContext)?.close();
+            unawaited(
               FinanceTransactionDetailSheet.showContextActions(
                 context,
                 controller: widget.controller,
@@ -1681,9 +1731,155 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
                 onInspectSmsDraft: widget.onInspectSmsDraft,
                 onOpenPeopleBalances: widget.onOpenPeopleBalances,
               ),
-            ),
-      },
+            );
+          },
+        },
+      );
+    }
+
+    if (!enableSwipeActions || entry == null || (!vm.canEdit && !vm.canVoid)) {
+      return buildRow(context);
+    }
+
+    final colorScheme = Theme.of(context).colorScheme;
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final Widget motion =
+        disableAnimations ? const BehindMotion() : const DrawerMotion();
+
+    return Slidable(
+      key: FinanceTransactionsTab.swipeableRowKey(vm.entryId),
+      groupTag: _kLedgerSwipeGroupTag,
+      closeOnScroll: true,
+      useTextDirection: true,
+      startActionPane: vm.canEdit
+          ? ActionPane(
+              motion: motion,
+              extentRatio: 0.28,
+              openThreshold: 0.35,
+              closeThreshold: 0.25,
+              dragDismissible: false,
+              children: [
+                _buildSwipeAction(
+                  context,
+                  key: FinanceTransactionsTab.swipeEditActionKey(vm.entryId),
+                  icon: DaywellIcons.edit,
+                  label: 'Edit',
+                  semanticLabel: 'Edit ${vm.title}',
+                  backgroundColor: colorScheme.primaryContainer,
+                  foregroundColor: semantic.tint,
+                  onPressed: () => unawaited(
+                    _handleSwipeEdit(vm: vm, entry: entry),
+                  ),
+                ),
+              ],
+            )
+          : null,
+      endActionPane: vm.canVoid
+          ? ActionPane(
+              motion: motion,
+              extentRatio: 0.28,
+              openThreshold: 0.35,
+              closeThreshold: 0.25,
+              dragDismissible: false,
+              children: [
+                _buildSwipeAction(
+                  context,
+                  key: FinanceTransactionsTab.swipeVoidActionKey(vm.entryId),
+                  icon: DaywellIcons.voided,
+                  label: 'Void',
+                  semanticLabel: 'Void ${vm.title}',
+                  backgroundColor: semantic.errorContainer,
+                  foregroundColor: semantic.onErrorContainer,
+                  onPressed: () => unawaited(
+                    _handleSwipeVoid(vm: vm, entry: entry),
+                  ),
+                ),
+              ],
+            )
+          : null,
+      child: Builder(
+        builder: (rowContext) => buildRow(rowContext),
+      ),
     );
+  }
+
+  Widget _buildSwipeAction(
+    BuildContext context, {
+    required Key key,
+    required IconData icon,
+    required String label,
+    required String semanticLabel,
+    required Color backgroundColor,
+    required Color foregroundColor,
+    required VoidCallback onPressed,
+  }) {
+    final metrics = context.daywellMetrics;
+    return CustomSlidableAction(
+      key: key,
+      backgroundColor: backgroundColor,
+      foregroundColor: foregroundColor,
+      autoClose: true,
+      padding: EdgeInsets.symmetric(horizontal: metrics.spacingXs),
+      onPressed: (_) => onPressed(),
+      child: Semantics(
+        button: true,
+        label: semanticLabel,
+        excludeSemantics: true,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: DaywellIconSize.md, color: foregroundColor),
+              SizedBox(height: metrics.spacingXxs),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: DaywellTypography.caption1(color: foregroundColor)
+                    .copyWith(fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleSwipeEdit({
+    required UnifiedTransactionViewModel vm,
+    required JournalEntryModel entry,
+  }) async {
+    if (_isSwipeActionInFlight || !mounted || !vm.canEdit) return;
+    _isSwipeActionInFlight = true;
+    try {
+      await FinanceComposerSheet.show(
+        context,
+        controller: widget.controller,
+        editingEntry: entry,
+      );
+    } finally {
+      _isSwipeActionInFlight = false;
+    }
+  }
+
+  Future<void> _handleSwipeVoid({
+    required UnifiedTransactionViewModel vm,
+    required JournalEntryModel entry,
+  }) async {
+    if (_isSwipeActionInFlight || !mounted || !vm.canVoid) return;
+    _isSwipeActionInFlight = true;
+    try {
+      await FinanceTransactionDetailSheet.confirmVoidEntry(
+        context,
+        controller: widget.controller,
+        entry: entry,
+      );
+    } finally {
+      _isSwipeActionInFlight = false;
+    }
   }
 
   Widget _buildManualSplitPortionRow(

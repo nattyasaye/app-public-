@@ -112,8 +112,7 @@ Future<void> _setRawOccurrenceDate(
   required String entryId,
   required String rawDate,
 }) {
-  return (db.update(db.journalEntriesTable)
-        ..where((t) => t.id.equals(entryId)))
+  return (db.update(db.journalEntriesTable)..where((t) => t.id.equals(entryId)))
       .write(JournalEntriesTableCompanion(occurrenceDate: Value(rawDate)));
 }
 
@@ -604,8 +603,7 @@ void main() {
     );
   });
 
-  group(
-      'Stage C5 — Pagination Integrity, Search/Filter Reset & Accessibility',
+  group('Stage C5 — Pagination Integrity, Search/Filter Reset & Accessibility',
       () {
     testWidgets(
       '6. keeps a >50-entry same-day group intact and advances Load More via visibleCount + 25 without stalling',
