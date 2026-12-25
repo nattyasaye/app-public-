@@ -470,8 +470,7 @@ void main() {
             await _settle(tester);
             expect(tester.takeException(), isNull);
 
-            final smsBtnFinder =
-                find.byKey(FinanceView.phoneSmsInboxButtonKey);
+            final smsBtnFinder = find.byKey(FinanceView.phoneSmsInboxButtonKey);
             expect(smsBtnFinder, findsOneWidget);
             final rect = tester.getRect(smsBtnFinder);
             expect(rect.height, greaterThanOrEqualTo(48.0));
