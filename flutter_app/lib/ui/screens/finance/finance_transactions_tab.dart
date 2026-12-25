@@ -9,12 +9,10 @@ import '../../../core/date/shared_date.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/daily_rhythm/daily_rhythm_workflows.dart';
 import '../../../domain/finance/finance_contracts.dart';
-import '../../../domain/finance/finance_reconciliation.dart';
 import '../../../domain/finance/unified_transaction_presenter.dart';
 import '../../widgets/daily_rhythm_workflow_widgets.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
 import '../../widgets/finance/finance_transaction_detail_sheet.dart';
-import '../../widgets/finance/sms_inbox_row.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'finance_composer_sheet.dart';
 import 'finance_formatters.dart';
@@ -84,9 +82,12 @@ class FinanceTransactionsTab extends StatefulWidget {
   static ValueKey<String> filterChipKey(String id) =>
       ValueKey<String>('tx_filter_chip_$id');
 
-  /// Stable test key for quick recording shortcuts in Transactions.
-  static ValueKey<String> quickActionKey(String id) =>
-      ValueKey<String>('tx_quick_action_$id');
+  /// Stable test key for the floating Record (+) transaction button.
+  static const Key recordFabKey = ValueKey<String>('tx_record_fab');
+
+  /// Stable test key for the conditional pending SMS drafts banner.
+  static const Key pendingSmsBannerKey =
+      ValueKey<String>('tx_pending_sms_banner');
 
   @override
   State<FinanceTransactionsTab> createState() => _FinanceTransactionsTabState();
@@ -99,9 +100,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
   final ScrollController _scrollCtrl = ScrollController();
   bool _showVoided = false;
   bool _showLegacyEntries = false;
-  bool _showPendingSmsReview = true;
   bool _isSearchOpen = false;
-  bool _showMoreQuickActions = false;
+  bool _isRecordPickerOpen = false;
   int? _lastHandledInspectNonce;
   bool _isDetailSheetOpen = false;
 
@@ -157,20 +157,6 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
         context,
         controller: widget.controller,
         startInSingleDraftReview: false,
-        onOpenPeopleBalances: widget.onOpenPeopleBalances,
-      );
-    }
-  }
-
-  void _inspectSmsDraft(BuildContext context, String draftId) {
-    if (widget.onInspectSmsDraft != null) {
-      widget.onInspectSmsDraft!(draftId);
-    } else {
-      FinanceSmsDraftsSheet.openReviewScreen(
-        context,
-        controller: widget.controller,
-        initialInspectDraftId: draftId,
-        startInSingleDraftReview: true,
         onOpenPeopleBalances: widget.onOpenPeopleBalances,
       );
     }
@@ -523,56 +509,69 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
           return !entry.isEtb;
       }
     }).length;
-    final pendingSmsDrafts = isAllMode
-        ? state.smsDrafts
-            .where((d) => d.status == SmsDraftStatus.needsReview)
-            .toList(growable: false)
-        : const <FinanceSmsDraftModel>[];
-    final pendingSmsDraftVms = pendingSmsDrafts.isEmpty
-        ? const <UnifiedSmsDraftViewModel>[]
-        : UnifiedTransactionPresenter.presentSmsDrafts(
-            drafts: pendingSmsDrafts,
-            accounts: state.accounts,
-            entries: state.journalEntries,
-            postings: state.postings,
-            categories: state.categories,
-            parties: state.parties,
-            debts: state.debts,
-            allocations: state.settlementAllocations,
-            commitments: state.commitments,
-            commitmentSettlements: state.commitmentSettlements,
-            smsDrafts: state.smsDrafts,
-          );
+    final pendingSmsDraftCount = state.pendingSmsDraftCount;
+    final actionablePendingSmsCount = isAllMode ? pendingSmsDraftCount : 0;
     final primaryFiltered = isLegacyMode ? legacyFiltered : etbFiltered;
     final activeLimit = _activeTxDisplayLimit;
-    final visibleCount = activeLimit < primaryFiltered.length
+    var visibleCount = activeLimit < primaryFiltered.length
         ? activeLimit
         : primaryFiltered.length;
+    if (visibleCount > 0 && visibleCount < primaryFiltered.length) {
+      final boundaryEntry = primaryFiltered[visibleCount - 1];
+      while (visibleCount < primaryFiltered.length &&
+          _isSameDateGroup(boundaryEntry, primaryFiltered[visibleCount])) {
+        visibleCount += 1;
+      }
+    }
     final visibleEntries =
         primaryFiltered.take(visibleCount).toList(growable: false);
     final hasActiveFilters = _isAnyActiveFilter || (isAllMode && _showVoided);
 
+    final Widget content = Column(
+      children: [
+        _buildSearchAndFilterHeader(
+          context,
+          pendingSmsDraftCount: pendingSmsDraftCount,
+          hasActiveFilters: hasActiveFilters,
+          allCount: eligibleAllCount,
+        ),
+        Expanded(
+          child: _buildTransactionsBody(
+            context,
+            actionablePendingSmsCount: actionablePendingSmsCount,
+            filtered: primaryFiltered,
+            legacyFiltered: legacyFiltered,
+            visibleEntries: visibleEntries,
+            visibleCount: visibleCount,
+          ),
+        ),
+      ],
+    );
+
     return ColoredBox(
       color: semantic.groupedBackground,
-      child: Column(
+      child: Stack(
+        fit: StackFit.expand,
         children: [
-          _buildSearchAndFilterHeader(
-            context,
-            pendingSmsDraftCount: state.pendingSmsDraftCount,
-            hasActiveFilters: hasActiveFilters,
-            allCount: eligibleAllCount,
-          ),
-          Expanded(
-            child: _buildTransactionsBody(
-              context,
-              pendingSmsDraftCount: state.pendingSmsDraftCount,
-              pendingSmsDraftVms: pendingSmsDraftVms,
-              filtered: primaryFiltered,
-              legacyFiltered: legacyFiltered,
-              visibleEntries: visibleEntries,
-              visibleCount: visibleCount,
+          content,
+          if (isAllMode)
+            PositionedDirectional(
+              end: 0,
+              bottom: 0,
+              child: SafeArea(
+                top: false,
+                left: false,
+                right: true,
+                bottom: true,
+                child: Padding(
+                  padding: EdgeInsetsDirectional.only(
+                    end: context.daywellMetrics.screenMarginHorizontal,
+                    bottom: context.daywellMetrics.spacingMd,
+                  ),
+                  child: _buildRecordFab(context),
+                ),
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -1056,230 +1055,84 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
     }
   }
 
-  Widget _buildQuickRecordSection(BuildContext context) {
-    final metrics = context.daywellMetrics;
-    final primaryActions = <_TxQuickActionSpec>[
-      _TxQuickActionSpec(
-        id: 'expense',
-        label: 'Expense',
-        icon: DaywellIcons.removeCircle,
-        isPrimary: true,
-        onTap: () => FinanceComposerSheet.show(
-          context,
-          controller: widget.controller,
-          initialMode: FinanceComposerMode.expense,
-        ),
-      ),
-      _TxQuickActionSpec(
-        id: 'income',
-        label: 'Income',
-        icon: DaywellIcons.addCircle,
-        isTinted: true,
-        onTap: () => FinanceComposerSheet.show(
-          context,
-          controller: widget.controller,
-          initialMode: FinanceComposerMode.income,
-        ),
-      ),
-      _TxQuickActionSpec(
-        id: 'transfer',
-        label: 'Transfer',
-        icon: DaywellIcons.transfer,
-        onTap: () => FinanceComposerSheet.show(
-          context,
-          controller: widget.controller,
-          initialMode: FinanceComposerMode.transfer,
-        ),
-      ),
-      _TxQuickActionSpec(
-        id: 'more',
-        label: _showMoreQuickActions ? 'Less' : 'More',
-        icon: _showMoreQuickActions
-            ? DaywellIcons.expandLess
-            : DaywellIcons.expandMore,
-        isTinted: _showMoreQuickActions,
-        tooltip: _showMoreQuickActions
-            ? 'Show fewer recording options'
-            : 'Show more recording options',
-        onTap: () => setState(
-          () => _showMoreQuickActions = !_showMoreQuickActions,
-        ),
-      ),
-    ];
-
-    final secondaryActions = <_TxQuickActionSpec>[
-      _TxQuickActionSpec(
-        id: 'split',
-        label: 'Split Expense',
-        icon: DaywellIcons.split,
-        onTap: () => FinanceComposerSheet.show(
-          context,
-          controller: widget.controller,
-          initialMode: FinanceComposerMode.split,
-        ),
-      ),
-      _TxQuickActionSpec(
-        id: 'lend',
-        label: 'Lend',
-        icon: DaywellIcons.arrowUp,
-        onTap: () => FinanceComposerSheet.show(
-          context,
-          controller: widget.controller,
-          initialMode: FinanceComposerMode.lend,
-        ),
-      ),
-      _TxQuickActionSpec(
-        id: 'borrow',
-        label: 'Borrow',
-        icon: DaywellIcons.arrowDown,
-        onTap: () => FinanceComposerSheet.show(
-          context,
-          controller: widget.controller,
-          initialMode: FinanceComposerMode.borrow,
-        ),
-      ),
-    ];
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildTxQuickActionsRow(context, actions: primaryActions),
-        if (_showMoreQuickActions) ...[
-          SizedBox(height: metrics.spacingSm),
-          _buildTxQuickActionsRow(context, actions: secondaryActions),
-        ],
-      ],
-    );
-  }
-
-  Widget _buildTxQuickActionsRow(
-    BuildContext context, {
-    required List<_TxQuickActionSpec> actions,
-  }) {
-    final metrics = context.daywellMetrics;
-    final double textScale = MediaQuery.textScalerOf(context).scale(1.0);
-
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        final bool useWrap = constraints.maxWidth < 290.0 || textScale >= 1.5;
-
-        if (useWrap) {
-          return Wrap(
-            spacing: metrics.spacingSm,
-            runSpacing: metrics.spacingSm,
-            alignment: WrapAlignment.spaceEvenly,
-            children: [
-              for (final action in actions)
-                SizedBox(
-                  width: ((constraints.maxWidth - metrics.spacingSm) / 2)
-                      .clamp(84.0, 168.0),
-                  child: _buildTxQuickActionTile(context, action),
-                ),
-            ],
-          );
-        }
-
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (var i = 0; i < actions.length; i++) ...[
-              if (i > 0) SizedBox(width: metrics.spacingXs),
-              Expanded(child: _buildTxQuickActionTile(context, actions[i])),
-            ],
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildTxQuickActionTile(
-    BuildContext context,
-    _TxQuickActionSpec action,
-  ) {
+  Widget _buildRecordFab(BuildContext context) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
     final colorScheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final Color circleBackground;
-    final Color iconColor;
-    if (action.isPrimary) {
-      circleBackground = semantic.tint;
-      iconColor = colorScheme.onPrimary;
-    } else if (action.isTinted) {
-      circleBackground = colorScheme.primaryContainer;
-      iconColor = semantic.tint;
-    } else {
-      circleBackground =
-          isDark ? semantic.fillSecondary : semantic.groupedElevatedBackground;
-      iconColor = semantic.labelPrimary;
-    }
-
-    Widget tile = Semantics(
-      button: true,
-      label: action.tooltip ?? action.label,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          key: FinanceTransactionsTab.quickActionKey(action.id),
-          borderRadius: BorderRadius.circular(metrics.cardRadius),
-          onTap: action.onTap,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minWidth: metrics.minTouchTarget,
-              minHeight: metrics.minTouchTarget,
-            ),
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: metrics.spacingXxs,
-                vertical: metrics.spacingXxs,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 40.0,
-                    height: 40.0,
-                    decoration: BoxDecoration(
-                      color: circleBackground,
-                      shape: BoxShape.circle,
-                    ),
-                    alignment: Alignment.center,
-                    child: Icon(
-                      action.icon,
-                      size: DaywellIconSize.sm,
-                      color: iconColor,
-                    ),
-                  ),
-                  SizedBox(height: metrics.spacingXxs),
-                  Text(
-                    action.label,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: DaywellTypography.caption1(
-                      color: action.isPrimary
-                          ? semantic.labelPrimary
-                          : semantic.labelSecondary,
-                    ).copyWith(
-                      fontWeight:
-                          action.isPrimary ? FontWeight.w600 : FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+    return FloatingActionButton(
+      key: FinanceTransactionsTab.recordFabKey,
+      heroTag: 'finance_transactions_record_fab',
+      tooltip: 'Record transaction',
+      backgroundColor: semantic.tint,
+      foregroundColor: colorScheme.onPrimary,
+      elevation: metrics.elevationMedium,
+      focusElevation: metrics.elevationMedium,
+      hoverElevation: metrics.elevationMedium,
+      highlightElevation: metrics.elevationLow,
+      shape: const CircleBorder(),
+      onPressed: () => unawaited(_openRecordTypePicker(context)),
+      child: const Icon(
+        DaywellIcons.add,
+        size: DaywellIconSize.lg,
       ),
     );
+  }
 
-    if (action.tooltip != null && action.tooltip!.isNotEmpty) {
-      tile = Tooltip(message: action.tooltip!, child: tile);
+  Future<void> _openRecordTypePicker(BuildContext context) async {
+    if (_isRecordPickerOpen || !mounted) return;
+    _isRecordPickerOpen = true;
+    final FinanceComposerMode? selectedMode;
+    try {
+      selectedMode = await showDaywellActionSheet<FinanceComposerMode>(
+        context: context,
+        title: 'Record Transaction',
+        cancelLabel: 'Cancel',
+        isDismissible: true,
+        useFinanceTheme: true,
+        actions: const <DaywellMenuAction<FinanceComposerMode>>[
+          DaywellMenuAction<FinanceComposerMode>(
+            value: FinanceComposerMode.expense,
+            label: 'Expense',
+            icon: DaywellIcons.removeCircle,
+          ),
+          DaywellMenuAction<FinanceComposerMode>(
+            value: FinanceComposerMode.income,
+            label: 'Income',
+            icon: DaywellIcons.addCircle,
+          ),
+          DaywellMenuAction<FinanceComposerMode>(
+            value: FinanceComposerMode.transfer,
+            label: 'Transfer',
+            icon: DaywellIcons.transfer,
+          ),
+          DaywellMenuAction<FinanceComposerMode>(
+            value: FinanceComposerMode.split,
+            label: 'Split Expense',
+            icon: DaywellIcons.split,
+          ),
+          DaywellMenuAction<FinanceComposerMode>(
+            value: FinanceComposerMode.lend,
+            label: 'Lend',
+            icon: DaywellIcons.arrowUp,
+          ),
+          DaywellMenuAction<FinanceComposerMode>(
+            value: FinanceComposerMode.borrow,
+            label: 'Borrow',
+            icon: DaywellIcons.arrowDown,
+          ),
+        ],
+      );
+    } finally {
+      _isRecordPickerOpen = false;
     }
 
-    return tile;
+    if (!context.mounted || selectedMode == null) return;
+    await FinanceComposerSheet.show(
+      context,
+      controller: widget.controller,
+      initialMode: selectedMode,
+    );
   }
 
   Widget _buildFinanceCloseCard(BuildContext context) {
@@ -1354,8 +1207,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
 
   Widget _buildTransactionsBody(
     BuildContext context, {
-    required int pendingSmsDraftCount,
-    required List<UnifiedSmsDraftViewModel> pendingSmsDraftVms,
+    required int actionablePendingSmsCount,
     required List<_TransactionFeedEntry> filtered,
     required List<_TransactionFeedEntry> legacyFiltered,
     required List<_TransactionFeedEntry> visibleEntries,
@@ -1369,13 +1221,16 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
     final hasCloseCard = isAllMode && widget.dailyRhythmController != null;
     final hasActiveFilters = _isAnyActiveFilter || (isAllMode && _showVoided);
     final hasLegacySection = !isLegacyMode && legacyFiltered.isNotEmpty;
-    final hasPendingSmsReview = isAllMode && pendingSmsDraftVms.isNotEmpty;
+    final hasPendingSmsBanner = isAllMode && actionablePendingSmsCount > 0;
 
+    final bottomClearance = isAllMode
+        ? metrics.spacingXl + 56.0 + metrics.spacingLg
+        : metrics.spacingXl;
     final listPadding = EdgeInsets.fromLTRB(
       metrics.screenMarginHorizontal,
       metrics.spacingCompact,
       metrics.screenMarginHorizontal,
-      metrics.spacingXl,
+      bottomClearance,
     );
 
     if (visibleEntries.isEmpty && !hasLegacySection) {
@@ -1386,14 +1241,9 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
                 ? 'No ledger entries match these filters'
                 : 'No ledger entries recorded yet',
             subtitle:
-                'Record expenses, income, transfers, split expenses, or settlements.',
-            actionLabel: hasActiveFilters ? 'Clear Filters' : 'Record Entry',
-            onActionPressed: hasActiveFilters
-                ? _clearFilters
-                : () => FinanceComposerSheet.show(
-                      context,
-                      controller: widget.controller,
-                    ),
+                'Use the + button to record expenses, income, transfers, splits, or loans.',
+            actionLabel: hasActiveFilters ? 'Clear Filters' : null,
+            onActionPressed: hasActiveFilters ? _clearFilters : null,
           ),
         FinanceTransactionsViewMode.voidedOnly => DaywellEmptyState.finance(
             icon: DaywellIcons.voided,
@@ -1417,10 +1267,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
           ),
       };
 
-      if (!isAllMode &&
-          !hasCloseCard &&
-          !hasPendingSmsReview &&
-          pendingSmsDraftCount == 0) {
+      if (!isAllMode && !hasCloseCard && !hasPendingSmsBanner) {
         return ListView(
           controller: _scrollCtrl,
           padding: listPadding,
@@ -1432,23 +1279,10 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
         controller: _scrollCtrl,
         padding: listPadding,
         children: [
-          if (isAllMode) ...[
-            _buildQuickRecordSection(context),
-            SizedBox(height: metrics.spacingCompact),
-          ],
-          if (hasPendingSmsReview) ...[
-            _buildPendingSmsReviewCard(
+          if (hasPendingSmsBanner) ...[
+            _buildPendingSmsBanner(
               context,
-              pendingSmsDraftVms: pendingSmsDraftVms,
-            ),
-            SizedBox(height: metrics.spacingCompact),
-          ] else if (isAllMode && pendingSmsDraftCount > 0) ...[
-            DaywellStatusBanner.financeCompact(
-              tone: DaywellStatusTone.info,
-              title: '$pendingSmsDraftCount SMS draft(s) awaiting review',
-              message: 'Approve drafts before they post to your ledger.',
-              actionLabel: 'Open SMS Inbox',
-              onActionPressed: () => _openSmsDrafts(context),
+              count: actionablePendingSmsCount,
             ),
             SizedBox(height: metrics.spacingCompact),
           ],
@@ -1458,39 +1292,17 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
       );
     }
 
-    final dateGroups =
-        <({String dateIso, List<_TransactionFeedEntry> entries})>[];
-    for (final entry in visibleEntries) {
-      if (dateGroups.isEmpty ||
-          dateGroups.last.dateIso != entry.occurrenceDate) {
-        dateGroups.add((dateIso: entry.occurrenceDate, entries: [entry]));
-      } else {
-        dateGroups.last.entries.add(entry);
-      }
-    }
+    final dateGroups = _buildDateGroups(visibleEntries);
 
     final hasMoreButton = filtered.length > visibleCount;
     return ListView(
       controller: _scrollCtrl,
       padding: listPadding,
       children: [
-        if (isAllMode) ...[
-          _buildQuickRecordSection(context),
-          SizedBox(height: metrics.spacingCompact),
-        ],
-        if (hasPendingSmsReview) ...[
-          _buildPendingSmsReviewCard(
+        if (hasPendingSmsBanner) ...[
+          _buildPendingSmsBanner(
             context,
-            pendingSmsDraftVms: pendingSmsDraftVms,
-          ),
-          SizedBox(height: metrics.spacingCompact),
-        ] else if (isAllMode && pendingSmsDraftCount > 0) ...[
-          DaywellStatusBanner.financeCompact(
-            tone: DaywellStatusTone.info,
-            title: '$pendingSmsDraftCount SMS draft(s) awaiting review',
-            message: 'Approve drafts before they post to your ledger.',
-            actionLabel: 'Open SMS Inbox',
-            onActionPressed: () => _openSmsDrafts(context),
+            count: actionablePendingSmsCount,
           ),
           SizedBox(height: metrics.spacingCompact),
         ],
@@ -1514,10 +1326,6 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
             ),
           )
         else ...[
-          if (hasPendingSmsReview) ...[
-            const FinanceSectionBar(title: 'History'),
-            SizedBox(height: metrics.spacingXs),
-          ],
           for (final group in dateGroups)
             _buildDateGroupSection(context, group: group),
           if (hasMoreButton)
@@ -1548,14 +1356,12 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
 
   Widget _buildDateGroupSection(
     BuildContext context, {
-    required ({String dateIso, List<_TransactionFeedEntry> entries}) group,
+    required _LedgerDateGroup group,
   }) {
     final metrics = context.daywellMetrics;
-    final dateObj =
-        SharedDateFormatter.tryParseFlexibleToCalendarDate(group.dateIso);
-    final groupTitle = dateObj != null
-        ? SharedDateFormatter.formatDual(dateObj, useAmharic: false)
-        : group.dateIso;
+    final groupTitle = group.parsedDate != null
+        ? SharedDateFormatter.formatDual(group.parsedDate!, useAmharic: false)
+        : group.fallbackLabel;
     return DaywellGroupedSection(
       title: groupTitle,
       margin: EdgeInsets.only(bottom: metrics.spacingCompact),
@@ -1578,260 +1384,80 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
     );
   }
 
-  Color _pendingSmsAmountColor(
-    DaywellSemanticColors semantic,
-    UnifiedSmsDraftViewModel vm,
-  ) {
-    return switch (vm.direction) {
-      UnifiedFinancialDirection.inflow => semantic.income,
-      UnifiedFinancialDirection.outflow => semantic.expense,
-      UnifiedFinancialDirection.internalTransfer => semantic.transfer,
-      UnifiedFinancialDirection.nonCash => semantic.labelPrimary,
-    };
-  }
-
-  ({
-    String subtitle,
-    bool needsAttention,
-    Color? subtitleColor,
-    Color? dotColor,
-    bool isMuted,
-  }) _pendingSmsPreviewMeta(
-    DaywellSemanticColors semantic,
-    UnifiedSmsDraftViewModel vm,
-    SmsDraftReviewIssueSummary? issues,
-  ) {
-    if (issues != null && issues.nonLedgerNotice) {
-      return (
-        subtitle: 'Notice',
-        needsAttention: false,
-        subtitleColor: null,
-        dotColor: null,
-        isMuted: true,
-      );
-    }
-    if (issues != null && issues.isMatchedApprovedTransferCounterpart) {
-      return (
-        subtitle: 'Already recorded',
-        needsAttention: true,
-        subtitleColor: semantic.error,
-        dotColor: semantic.error,
-        isMuted: false,
-      );
-    }
-    if (issues != null) {
-      if (issues.possiblePairOrDuplicateTitle != null ||
-          issues.severity == SmsDraftReviewSeverity.duplicateOrPair) {
-        return (
-          subtitle: 'Possible duplicate',
-          needsAttention: true,
-          subtitleColor: semantic.warning,
-          dotColor: semantic.warning,
-          isMuted: false,
-        );
-      }
-      if (issues.missingAccount) {
-        return (
-          subtitle: 'Select account',
-          needsAttention: true,
-          subtitleColor: semantic.warning,
-          dotColor: semantic.warning,
-          isMuted: false,
-        );
-      }
-      if (issues.missingDestination) {
-        return (
-          subtitle: 'Select destination',
-          needsAttention: true,
-          subtitleColor: semantic.warning,
-          dotColor: semantic.warning,
-          isMuted: false,
-        );
-      }
-      if (issues.missingPerson) {
-        return (
-          subtitle: 'Select person',
-          needsAttention: true,
-          subtitleColor: semantic.warning,
-          dotColor: semantic.warning,
-          isMuted: false,
-        );
-      }
-      if (issues.missingDebt) {
-        return (
-          subtitle: 'Select debt',
-          needsAttention: true,
-          subtitleColor: semantic.warning,
-          dotColor: semantic.warning,
-          isMuted: false,
-        );
-      }
-      if (issues.debtOverpayment) {
-        return (
-          subtitle: 'Exceeds remaining debt',
-          needsAttention: true,
-          subtitleColor: semantic.warning,
-          dotColor: semantic.warning,
-          isMuted: false,
-        );
-      }
-      if (issues.uncertainTypeOrDirection) {
-        return (
-          subtitle: 'Confirm type',
-          needsAttention: true,
-          subtitleColor: semantic.warning,
-          dotColor: semantic.warning,
-          isMuted: false,
-        );
-      }
-      if (issues.amountMismatch) {
-        return (
-          subtitle: 'Check total',
-          needsAttention: true,
-          subtitleColor: semantic.warning,
-          dotColor: semantic.warning,
-          isMuted: false,
-        );
-      }
-      if (issues.awaitingCounterpartMatch) {
-        return (
-          subtitle: 'Awaiting counterpart',
-          needsAttention: true,
-          subtitleColor: semantic.warning,
-          dotColor: semantic.warning,
-          isMuted: false,
-        );
-      }
-      if (issues.severity == SmsDraftReviewSeverity.actionRequired ||
-          issues.severity == SmsDraftReviewSeverity.warning) {
-        return (
-          subtitle: 'Needs attention',
-          needsAttention: true,
-          subtitleColor: semantic.warning,
-          dotColor: semantic.warning,
-          isMuted: false,
-        );
-      }
-    }
-
-    final readyParts = <String>[
-      if (vm.accountsDisplayLabel != null &&
-          vm.accountsDisplayLabel!.trim().isNotEmpty)
-        vm.accountsDisplayLabel!.trim()
-      else
-        vm.providerDisplayName,
-      if (vm.hasReviewedSplits) 'Split (${vm.reviewedSplitCount})',
-      if (vm.feeCents > 0)
-        'Fee ${FinanceUiFormatters.formatEtbCents(vm.feeCents)}',
-    ];
-    return (
-      subtitle: readyParts.join(' · '),
-      needsAttention: false,
-      subtitleColor: null,
-      dotColor: null,
-      isMuted: false,
-    );
-  }
-
-  Widget _buildPendingSmsReviewCard(
+  Widget _buildPendingSmsBanner(
     BuildContext context, {
-    required List<UnifiedSmsDraftViewModel> pendingSmsDraftVms,
+    required int count,
   }) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
-    return FinanceCollapsibleCard(
-      key: const ValueKey<String>('tx_needs_review_section'),
-      title: 'Needs Review (${pendingSmsDraftVms.length})',
-      subtitle: 'Not in balances yet',
-      leadingIcon: DaywellIcons.sms,
-      isExpanded: _showPendingSmsReview,
-      onToggle: () =>
-          setState(() => _showPendingSmsReview = !_showPendingSmsReview),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          DaywellGroupedSection.finance(
-            showSeparators: true,
-            separatorIndent: metrics.spacingMd,
-            margin: EdgeInsets.only(bottom: metrics.spacingSm),
-            children: [
-              for (final vm in pendingSmsDraftVms.take(3))
-                Builder(
-                  builder: (BuildContext context) {
-                    final state = widget.controller.state;
-                    final rawDraft = state.smsDrafts
-                        .where((d) => d.id == vm.draftId)
-                        .firstOrNull;
-                    final issues = rawDraft != null
-                        ? FinanceReconciliationHelper.classifyDraftIssues(
-                            draft: rawDraft,
-                            allDrafts: state.smsDrafts,
-                            selectedType: rawDraft.suggestedType,
-                            selectedClassification:
-                                rawDraft.effectiveClassification,
-                            selectedAccountId: rawDraft.suggestedAccountId,
-                            selectedDestinationAccountId:
-                                rawDraft.reviewedDestinationAccountId,
-                            selectedPartyId: rawDraft.reviewedPartyId,
-                            selectedDebtId: rawDraft.reviewedDebtId,
-                            selectedPrincipalCentsOverride:
-                                rawDraft.effectivePrincipalCents,
-                            accounts: state.accounts,
-                            parties: state.parties,
-                            debts: state.debts,
-                            entries: state.journalEntries,
-                            postings: state.postings,
-                          )
-                        : null;
-                    final meta = _pendingSmsPreviewMeta(semantic, vm, issues);
-                    final amountText =
-                        UnifiedTransactionPresenter.formatDraftSignedAmount(vm);
-                    final amountColor = meta.isMuted
-                        ? semantic.labelTertiary
-                        : _pendingSmsAmountColor(semantic, vm);
-                    final dateObj =
-                        SharedDateFormatter.tryParseFlexibleToCalendarDate(
-                      vm.occurrenceDate,
-                    );
-                    final shortDate =
-                        SmsInboxRow.formatShortDateLabel(dateObj);
-                    final isNoticeOnly = issues?.nonLedgerNotice == true &&
-                        amountText == meta.subtitle;
-                    return SmsInboxRow(
-                      key: ValueKey<String>('tx_needs_review_${vm.draftId}'),
-                      title: vm.title,
-                      subtitle: meta.subtitle,
-                      subtitleColor: meta.subtitleColor,
-                      amountText: isNoticeOnly || amountText.isEmpty
-                          ? null
-                          : amountText,
-                      amountColor: amountColor,
-                      dateLabel: shortDate.isEmpty ? null : shortDate,
-                      needsAttention: meta.needsAttention,
-                      attentionDotColor: meta.dotColor,
-                      isMuted: meta.isMuted,
-                      semanticLabel: isNoticeOnly
-                          ? 'SMS draft, ${vm.title}, ${meta.subtitle}'
-                          : 'SMS draft, ${vm.title}, $amountText, ${meta.subtitle}',
-                      onTap: () => _inspectSmsDraft(context, vm.draftId),
-                    );
-                  },
-                ),
-            ],
+    final BorderRadius radius = BorderRadius.circular(metrics.cardRadius);
+    final String label = count == 1
+        ? '1 pending SMS draft to review'
+        : '$count pending SMS drafts to review';
+
+    return Semantics(
+      button: true,
+      label: '$label, Review',
+      excludeSemantics: true,
+      child: Material(
+        key: FinanceTransactionsTab.pendingSmsBannerKey,
+        color: semantic.groupedSecondaryBackground,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(
+            color: semantic.separator,
+            width: DaywellHairline.of(context),
           ),
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: DaywellButton.finance(
-              label: pendingSmsDraftVms.length > 3
-                  ? 'See All (${pendingSmsDraftVms.length})'
-                  : 'See All',
-              variant: DaywellFinanceButtonVariant.plain,
-              size: DaywellFinanceButtonSize.small,
-              trailingIcon: DaywellIcons.chevronRight,
-              onPressed: () => _openSmsDrafts(context),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: () => _openSmsDrafts(context),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: metrics.minTouchTarget),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: metrics.spacingCompact,
+                vertical: metrics.spacingSm,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    DaywellIcons.sms,
+                    size: DaywellIconSize.compact,
+                    color: semantic.tint,
+                  ),
+                  SizedBox(width: metrics.spacingCompact),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: DaywellTypography.subhead(
+                        color: semantic.labelPrimary,
+                      ).copyWith(
+                        fontWeight: FontWeight.w500,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: metrics.spacingXs),
+                  Text(
+                    'Review',
+                    style: DaywellTypography.footnote(
+                      color: semantic.tint,
+                    ).copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  Icon(
+                    DaywellIcons.chevronRight,
+                    size: DaywellIconSize.compact,
+                    color: semantic.tint,
+                  ),
+                ],
+              ),
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1840,16 +1466,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
     BuildContext context, {
     required List<_TransactionFeedEntry> legacyEntries,
   }) {
-    final dateGroups =
-        <({String dateIso, List<_TransactionFeedEntry> entries})>[];
-    for (final entry in legacyEntries) {
-      if (dateGroups.isEmpty ||
-          dateGroups.last.dateIso != entry.occurrenceDate) {
-        dateGroups.add((dateIso: entry.occurrenceDate, entries: [entry]));
-      } else {
-        dateGroups.last.entries.add(entry);
-      }
-    }
+    final dateGroups = _buildDateGroups(legacyEntries);
 
     return FinanceCollapsibleCard(
       title: 'Legacy Non-ETB Entries (${legacyEntries.length}) · Read-Only',
@@ -1873,173 +1490,171 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
   }) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final bool isInactive = vm.isVoided || vm.isSuperseded;
     final amountDisplay = _formatVmSignedAmount(vm);
     final amountColor = _amountColor(semantic, vm);
-    final feeHint = _buildRowFeeHint(vm);
+    final bool showAdditiveFeeFormula = _hasAdditiveFeeFormula(vm);
 
-    final subtitleParts = <String>[
-      if (vm.categoryName != null) vm.categoryName!,
-      if (vm.accountsDisplayLabel != null) vm.accountsDisplayLabel!,
-      if (vm.counterpartyName != null)
-        vm.counterpartyName!
-      else if (vm.isUnassignedReceivable)
-        'Unassigned person',
-    ];
-    final subtitleText =
-        subtitleParts.isEmpty ? vm.typeLabel : subtitleParts.join(' · ');
+    final String metadataText = _buildRowMetadataText(
+      vm,
+      hasAdditiveFeeFormula: showAdditiveFeeFormula,
+    );
 
-    final dateObj =
-        SharedDateFormatter.tryParseFlexibleToCalendarDate(vm.occurrenceDate);
+    final dateObj = _parseLedgerCalendarDate(vm.occurrenceDate);
     final dateText = dateObj != null
         ? SharedDateFormatter.formatDual(dateObj, useAmharic: false)
         : vm.occurrenceDate;
 
-    final originTag = vm.splitGroup != null
-        ? '${vm.splitGroup!.kind == UnifiedSplitGroupKind.smsSplit ? 'SMS Split' : 'Manual Split'} (${vm.splitGroup!.portionIndex + 1}/${vm.splitGroup!.totalPortions})'
-        : (vm.isSmsDerived && vm.smsContext != null
-            ? 'SMS · ${vm.smsContext!.providerDisplayName}'
-            : null);
-
     final Color iconAccent =
-        (vm.isVoided || vm.isSuperseded) ? semantic.labelTertiary : amountColor;
+        isInactive ? semantic.labelTertiary : amountColor;
+    final Color titleColor =
+        isInactive ? semantic.labelTertiary : semantic.labelPrimary;
+    final TextDecoration? strikeDecoration =
+        isInactive ? TextDecoration.lineThrough : null;
+
+    final Widget titleOnly = Text(
+      vm.title,
+      maxLines: textScale >= 1.5 ? 2 : 1,
+      overflow: TextOverflow.ellipsis,
+      style: DaywellTypography.semanticBody(color: titleColor).copyWith(
+        fontWeight: FontWeight.w600,
+        decoration: strikeDecoration,
+      ),
+    );
+
+    final String? currencyReviewWarning = (!vm.isVoided &&
+            vm.status == UnifiedTransactionStatus.needsCurrencyReview &&
+            vm.currencyStatusReason != null)
+        ? vm.currencyStatusReason!
+        : null;
+
+    final String semanticLabel;
+    final Widget titleWidget;
+    final Widget subtitleWidget;
+    final Widget? trailingWidget;
+
+    if (showAdditiveFeeFormula) {
+      final principalTopText = _formatVmCents(vm, vm.principalCents);
+      final principalNoCurrency = FinanceUiFormatters.formatCurrencyCents(
+        vm.principalCents,
+        currencyCode: vm.currencyCode,
+        showCurrency: false,
+      );
+      final feeNoCurrency = FinanceUiFormatters.formatCurrencyCents(
+        vm.feeCents,
+        currencyCode: vm.currencyCode,
+        showCurrency: false,
+      );
+      final totalFormatted = _formatVmCents(vm, vm.totalOutflowCents);
+      final formulaText =
+          '$principalNoCurrency + $feeNoCurrency = $totalFormatted';
+      final feeFormatted = _formatVmCents(vm, vm.feeCents);
+
+      titleWidget = Row(
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          Expanded(child: titleOnly),
+          SizedBox(width: metrics.spacingSm),
+          Text(
+            principalTopText,
+            textAlign: TextAlign.end,
+            maxLines: 1,
+            style: DaywellTypography.withTabularFigures(
+              DaywellTypography.footnote(
+                color: isInactive
+                    ? semantic.labelTertiary
+                    : semantic.labelSecondary,
+              ),
+            ).copyWith(decoration: strikeDecoration),
+          ),
+        ],
+      );
+
+      subtitleWidget = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Wrap(
+            spacing: metrics.spacingSm,
+            runSpacing: metrics.spacingXxs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              FinanceAmountText(
+                text: formulaText,
+                color: amountColor,
+                isProminent: true,
+                strikethrough: isInactive,
+                maxLines: 2,
+              ),
+              if (metadataText.isNotEmpty)
+                Text(
+                  metadataText,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: DaywellTypography.footnote(
+                    color: semantic.labelSecondary,
+                  ),
+                ),
+            ],
+          ),
+          if (currencyReviewWarning != null) ...[
+            SizedBox(height: metrics.spacingXxs),
+            Text(
+              currencyReviewWarning,
+              style: DaywellTypography.caption1(color: semantic.warning),
+            ),
+          ],
+        ],
+      );
+      trailingWidget = null;
+      semanticLabel =
+          '${vm.title}, ${vm.typeLabel}, principal $principalTopText, fee $feeFormatted, total $totalFormatted, $metadataText, $dateText';
+    } else {
+      titleWidget = titleOnly;
+      subtitleWidget = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            metadataText,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: DaywellTypography.footnote(
+              color: semantic.labelSecondary,
+            ),
+          ),
+          if (currencyReviewWarning != null) ...[
+            SizedBox(height: metrics.spacingXxs),
+            Text(
+              currencyReviewWarning,
+              style: DaywellTypography.caption1(color: semantic.warning),
+            ),
+          ],
+        ],
+      );
+      trailingWidget = FinanceAmountText(
+        text: amountDisplay,
+        color: amountColor,
+        isProminent: true,
+        strikethrough: isInactive,
+        textAlign: TextAlign.end,
+      );
+      semanticLabel =
+          '${vm.title}, ${vm.typeLabel}, $amountDisplay, $metadataText, $dateText';
+    }
 
     return DaywellListRow(
       leading: _TransactionLeadingBadge(
         icon: _resolveLedgerRowIcon(vm),
         accentColor: iconAccent,
       ),
-      titleWidget: Text(
-        vm.title,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: DaywellTypography.semanticBody(
-          color: (vm.isVoided || vm.isSuperseded)
-              ? semantic.labelTertiary
-              : semantic.labelPrimary,
-        ).copyWith(
-          fontWeight: FontWeight.w600,
-          decoration: (vm.isVoided || vm.isSuperseded)
-              ? TextDecoration.lineThrough
-              : null,
-        ),
-      ),
-      subtitleWidget: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            subtitleText,
-            style: DaywellTypography.footnote(
-              color: semantic.labelSecondary,
-            ),
-          ),
-          if (feeHint != null) ...[
-            SizedBox(height: metrics.spacingXxs),
-            Text(
-              feeHint,
-              style: DaywellTypography.caption1(
-                color: semantic.labelTertiary,
-              ),
-            ),
-          ],
-          if (!vm.isVoided &&
-              vm.status == UnifiedTransactionStatus.needsCurrencyReview &&
-              vm.currencyStatusReason != null) ...[
-            SizedBox(height: metrics.spacingXxs),
-            Text(
-              vm.currencyStatusReason!,
-              style: DaywellTypography.caption1(color: semantic.warning),
-            ),
-          ],
-        ],
-      ),
-      supportingWidget: Wrap(
-        spacing: metrics.spacingXs,
-        runSpacing: metrics.spacingXxs,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          DaywellStatusBadge.financeStatus(
-            label: vm.typeLabel,
-            kind: vm.rawEntryType == EntryType.writeOff
-                ? DaywellFinanceStatusKind.warning
-                : DaywellFinanceStatusKind.neutral,
-            compact: true,
-            showIcon: false,
-          ),
-          if (originTag != null)
-            Text(
-              originTag,
-              style: DaywellTypography.caption1(
-                color: semantic.labelSecondary,
-              ).copyWith(fontWeight: FontWeight.w500),
-            ),
-          if (vm.isSuperseded)
-            DaywellStatusBadge.financeStatus(
-              label: 'Superseded',
-              kind: DaywellFinanceStatusKind.info,
-              compact: true,
-              showIcon: false,
-            )
-          else if (vm.isVoided)
-            DaywellStatusBadge.financeStatus(
-              label: 'Voided',
-              kind: DaywellFinanceStatusKind.error,
-              compact: true,
-              showIcon: false,
-            )
-          else if (vm.status == UnifiedTransactionStatus.legacyNonEtb)
-            DaywellStatusBadge.financeStatus(
-              label: 'Legacy (${vm.currencyCode ?? 'Non-ETB'})',
-              kind: DaywellFinanceStatusKind.warning,
-              compact: true,
-              showIcon: false,
-            )
-          else if (vm.status == UnifiedTransactionStatus.needsCurrencyReview)
-            DaywellStatusBadge.financeStatus(
-              label: 'Legacy · Unclassified',
-              kind: DaywellFinanceStatusKind.warning,
-              compact: true,
-              showIcon: false,
-            ),
-          if (vm.isRefundEntry)
-            DaywellStatusBadge.financeStatus(
-              label: 'Refund',
-              kind: DaywellFinanceStatusKind.approved,
-              compact: true,
-              showIcon: false,
-            )
-          else if (vm.isFullyRefunded)
-            DaywellStatusBadge.financeStatus(
-              label: 'Refunded',
-              kind: DaywellFinanceStatusKind.approved,
-              compact: true,
-              showIcon: false,
-            )
-          else if (vm.isPartiallyRefunded)
-            DaywellStatusBadge.financeStatus(
-              label: 'Partial Refund',
-              kind: DaywellFinanceStatusKind.info,
-              compact: true,
-              showIcon: false,
-            ),
-          if (vm.isCorrected && !vm.isSuperseded)
-            DaywellStatusBadge.financeStatus(
-              label: 'Edited',
-              kind: DaywellFinanceStatusKind.approved,
-              compact: true,
-              showIcon: false,
-            ),
-        ],
-      ),
-      trailing: FinanceAmountText(
-        text: amountDisplay,
-        color: amountColor,
-        isProminent: true,
-        strikethrough: vm.isVoided || vm.isSuperseded,
-        textAlign: TextAlign.end,
-      ),
-      showChevron: true,
-      semanticLabel: '${vm.title}, ${vm.typeLabel}, $amountDisplay, $dateText',
+      titleWidget: titleWidget,
+      subtitleWidget: subtitleWidget,
+      trailing: trailingWidget,
+      showChevron: false,
+      semanticLabel: semanticLabel,
       onTap: () => unawaited(_openEntryDetail(vm.entryId)),
       onLongPress: () => unawaited(
         FinanceTransactionDetailSheet.showContextActions(
@@ -2074,26 +1689,14 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
     required UnifiedTransactionViewModel parentVm,
   }) {
     final semantic = context.daywellColors;
-    final metrics = context.daywellMetrics;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final bool isInactive = item.isVoided || item.isSuperseded;
     final amountDisplay = '-${_formatVmCents(parentVm, item.amountCents)}';
-    final amountColor = (item.isVoided || item.isSuperseded)
-        ? semantic.labelTertiary
-        : semantic.expense;
-    final feeHint = (item.parentFeeCents > 0 && !parentVm.isMixedCurrency)
-        ? 'Parent fee ${_formatVmCents(parentVm, item.parentFeeCents)} · Parent total ${_formatVmCents(parentVm, item.parentTotalOutflowCents)}'
-        : null;
+    final amountColor =
+        isInactive ? semantic.labelTertiary : semantic.expense;
+    final metadataText = _buildManualSplitMetadataText(item, parentVm);
 
-    final subtitleParts = <String>[
-      if (item.categoryName != null) item.categoryName!,
-      if (item.primaryAccountName != null) item.primaryAccountName!,
-      if (item.counterpartyName != null) item.counterpartyName!,
-    ];
-    final subtitleText =
-        subtitleParts.isEmpty ? item.typeLabel : subtitleParts.join(' · ');
-
-    final dateObj = SharedDateFormatter.tryParseFlexibleToCalendarDate(
-      item.occurrenceDate,
-    );
+    final dateObj = _parseLedgerCalendarDate(item.occurrenceDate);
     final dateText = dateObj != null
         ? SharedDateFormatter.formatDual(dateObj, useAmharic: false)
         : item.occurrenceDate;
@@ -2105,112 +1708,38 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
 
     return DaywellListRow(
       leading: _TransactionLeadingBadge(
-        icon: (item.isVoided || item.isSuperseded)
-            ? DaywellIcons.voided
-            : iconData,
+        icon: isInactive ? DaywellIcons.voided : iconData,
         accentColor: amountColor,
       ),
       titleWidget: Text(
         item.title,
-        maxLines: 2,
+        maxLines: textScale >= 1.5 ? 2 : 1,
         overflow: TextOverflow.ellipsis,
         style: DaywellTypography.semanticBody(
-          color: (item.isVoided || item.isSuperseded)
-              ? semantic.labelTertiary
-              : semantic.labelPrimary,
+          color: isInactive ? semantic.labelTertiary : semantic.labelPrimary,
         ).copyWith(
           fontWeight: FontWeight.w600,
-          decoration: (item.isVoided || item.isSuperseded)
-              ? TextDecoration.lineThrough
-              : null,
+          decoration: isInactive ? TextDecoration.lineThrough : null,
         ),
       ),
-      subtitleWidget: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            subtitleText,
-            style: DaywellTypography.footnote(
-              color: semantic.labelSecondary,
-            ),
-          ),
-          if (feeHint != null) ...[
-            SizedBox(height: metrics.spacingXxs),
-            Text(
-              feeHint,
-              style: DaywellTypography.caption1(
-                color: semantic.labelTertiary,
-              ),
-            ),
-          ],
-        ],
-      ),
-      supportingWidget: Wrap(
-        spacing: metrics.spacingXs,
-        runSpacing: metrics.spacingXxs,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          DaywellStatusBadge.financeStatus(
-            label: item.typeLabel,
-            kind: DaywellFinanceStatusKind.neutral,
-            compact: true,
-            showIcon: false,
-          ),
-          Text(
-            '${item.splitBadgeLabel} · From "${item.parentTitle}"',
-            style: DaywellTypography.caption1(
-              color: semantic.labelSecondary,
-            ).copyWith(fontWeight: FontWeight.w500),
-          ),
-          if (item.isSuperseded)
-            DaywellStatusBadge.financeStatus(
-              label: 'Superseded',
-              kind: DaywellFinanceStatusKind.info,
-              compact: true,
-              showIcon: false,
-            )
-          else if (item.isVoided)
-            DaywellStatusBadge.financeStatus(
-              label: 'Voided',
-              kind: DaywellFinanceStatusKind.error,
-              compact: true,
-              showIcon: false,
-            )
-          else if (parentVm.status == UnifiedTransactionStatus.legacyNonEtb)
-            DaywellStatusBadge.financeStatus(
-              label: 'Legacy (${parentVm.currencyCode ?? 'Non-ETB'})',
-              kind: DaywellFinanceStatusKind.warning,
-              compact: true,
-              showIcon: false,
-            )
-          else if (parentVm.status ==
-              UnifiedTransactionStatus.needsCurrencyReview)
-            DaywellStatusBadge.financeStatus(
-              label: 'Legacy · Unclassified',
-              kind: DaywellFinanceStatusKind.warning,
-              compact: true,
-              showIcon: false,
-            ),
-          if (item.isCorrected && !item.isSuperseded)
-            DaywellStatusBadge.financeStatus(
-              label: 'Edited',
-              kind: DaywellFinanceStatusKind.approved,
-              compact: true,
-              showIcon: false,
-            ),
-        ],
+      subtitleWidget: Text(
+        metadataText,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: DaywellTypography.footnote(
+          color: semantic.labelSecondary,
+        ),
       ),
       trailing: FinanceAmountText(
         text: amountDisplay,
         color: amountColor,
         isProminent: true,
-        strikethrough: item.isVoided || item.isSuperseded,
+        strikethrough: isInactive,
         textAlign: TextAlign.end,
       ),
-      showChevron: true,
+      showChevron: false,
       semanticLabel:
-          '${item.title}, ${item.typeLabel}, $amountDisplay, $dateText',
+          '${item.title}, ${item.typeLabel}, $amountDisplay, $metadataText, $dateText',
       onTap: () => unawaited(
         _openEntryDetail(
           item.parentEntryId,
@@ -2280,9 +1809,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
           return false;
         }
 
-        final entryDate = SharedDateFormatter.tryParseFlexibleToCalendarDate(
-          item.occurrenceDate,
-        );
+        final entryDate = entry.parsedDate;
         if (entryDate != null && !_matchesDateFilter(entryDate, today)) {
           return false;
         }
@@ -2314,9 +1841,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
         return false;
       }
 
-      final entryDate = SharedDateFormatter.tryParseFlexibleToCalendarDate(
-        vm.occurrenceDate,
-      );
+      final entryDate = entry.parsedDate;
       if (entryDate != null && !_matchesDateFilter(entryDate, today)) {
         return false;
       }
@@ -2344,13 +1869,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
       return true;
     }).toList();
 
-    list.sort((a, b) {
-      final dateCmp = b.occurrenceDate.compareTo(a.occurrenceDate);
-      if (dateCmp != 0) return dateCmp;
-      final createdCmp = b.createdAt.compareTo(a.createdAt);
-      if (createdCmp != 0) return createdCmp;
-      return a.portionOrder.compareTo(b.portionOrder);
-    });
+    list.sort(_compareFeedEntries);
     return list;
   }
 
@@ -2431,27 +1950,273 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab>
     }
   }
 
-  String? _buildRowFeeHint(UnifiedTransactionViewModel vm) {
-    if (vm.feeCents <= 0 || vm.isMixedCurrency) return null;
-    final feeFmt = _formatVmCents(vm, vm.feeCents);
-    final principalFmt = _formatVmCents(vm, vm.principalCents);
-    final totalFmt = _formatVmCents(vm, vm.totalOutflowCents);
-
-    if (vm.transactionType == UnifiedTransactionType.transfer ||
-        vm.transactionType == UnifiedTransactionType.smsSplitTransfer) {
-      return 'Source debited $totalFmt · Includes $feeFmt fee';
-    }
-    if (vm.transactionType == UnifiedTransactionType.lend ||
-        vm.transactionType == UnifiedTransactionType.smsSplitReceivable) {
-      return 'Friend owes $principalFmt · Your bank fee $feeFmt · Bank debited $totalFmt';
-    }
-    if (vm.transactionType == UnifiedTransactionType.borrow ||
-        (vm.transactionType == UnifiedTransactionType.cashSettlement &&
-            vm.direction == UnifiedFinancialDirection.inflow)) {
-      return 'Principal $principalFmt · Personal bank fee $feeFmt';
-    }
-    return 'Principal $principalFmt · Includes $feeFmt fee';
+  bool _hasAdditiveFeeFormula(UnifiedTransactionViewModel vm) {
+    return vm.feeCents > 0 &&
+        !vm.isMixedCurrency &&
+        vm.principalCents > 0 &&
+        vm.totalOutflowCents == vm.principalCents + vm.feeCents;
   }
+
+  String _buildRowMetadataText(
+    UnifiedTransactionViewModel vm, {
+    required bool hasAdditiveFeeFormula,
+  }) {
+    final String? contextLabel = switch (vm.transactionType) {
+      UnifiedTransactionType.transfer ||
+      UnifiedTransactionType.smsSplitTransfer =>
+        (vm.accountsDisplayLabel?.contains('→') ?? false) ? null : 'Transfer',
+      UnifiedTransactionType.lend => 'Lent',
+      UnifiedTransactionType.borrow => 'Borrowed',
+      UnifiedTransactionType.thirdPartyPaidExpense => 'Paid by other',
+      UnifiedTransactionType.cashSettlement ||
+      UnifiedTransactionType.nonCashSettlement =>
+        vm.typeLabel,
+      UnifiedTransactionType.debtWriteOff => 'Write-Off',
+      UnifiedTransactionType.openingBalance ||
+      UnifiedTransactionType.openingDebt ||
+      UnifiedTransactionType.adjustment =>
+        vm.typeLabel,
+      _ => null,
+    };
+
+    final String? originTag = vm.splitGroup != null
+        ? '${vm.splitGroup!.kind == UnifiedSplitGroupKind.smsSplit ? 'SMS Split' : 'Manual Split'} (${vm.splitGroup!.portionIndex + 1}/${vm.splitGroup!.totalPortions})'
+        : (vm.isSmsDerived ? 'SMS' : null);
+
+    final String? statusTag = vm.isSuperseded
+        ? 'Superseded'
+        : (vm.isVoided
+            ? 'Voided'
+            : (vm.status == UnifiedTransactionStatus.legacyNonEtb
+                ? 'Legacy (${vm.currencyCode ?? 'Non-ETB'})'
+                : (vm.status == UnifiedTransactionStatus.needsCurrencyReview
+                    ? 'Legacy · Unclassified'
+                    : null)));
+
+    final String? refundTag = vm.isRefundEntry
+        ? 'Refund'
+        : (vm.isFullyRefunded
+            ? 'Refunded'
+            : (vm.isPartiallyRefunded ? 'Partial Refund' : null));
+
+    final String? feeContextTag = (!hasAdditiveFeeFormula &&
+            vm.feeCents > 0 &&
+            !vm.isMixedCurrency)
+        ? 'Bank fee ${_formatVmCents(vm, vm.feeCents)}'
+        : (hasAdditiveFeeFormula &&
+                (vm.transactionType == UnifiedTransactionType.lend ||
+                    vm.transactionType ==
+                        UnifiedTransactionType.smsSplitReceivable)
+            ? 'Your bank fee'
+            : null);
+
+    final rawParts = <String>[
+      if (vm.categoryName != null) vm.categoryName!,
+      if (vm.accountsDisplayLabel != null) vm.accountsDisplayLabel!,
+      if (vm.counterpartyName != null)
+        vm.counterpartyName!
+      else if (vm.isUnassignedReceivable)
+        'Unassigned person',
+      if (contextLabel != null) contextLabel,
+      if (originTag != null) originTag,
+      if (statusTag != null) statusTag,
+      if (refundTag != null) refundTag,
+      if (vm.isCorrected && !vm.isSuperseded) 'Edited',
+      if (feeContextTag != null) feeContextTag,
+    ];
+
+    final deduped = _dedupeMetadataParts(rawParts, title: vm.title);
+    return deduped.isEmpty ? vm.typeLabel : deduped.join(' · ');
+  }
+
+  String _buildManualSplitMetadataText(
+    UnifiedManualSplitPortionFeedItem item,
+    UnifiedTransactionViewModel parentVm,
+  ) {
+    final String? statusTag = item.isSuperseded
+        ? 'Superseded'
+        : (item.isVoided
+            ? 'Voided'
+            : (parentVm.status == UnifiedTransactionStatus.legacyNonEtb
+                ? 'Legacy (${parentVm.currencyCode ?? 'Non-ETB'})'
+                : (parentVm.status ==
+                        UnifiedTransactionStatus.needsCurrencyReview
+                    ? 'Legacy · Unclassified'
+                    : null)));
+
+    final rawParts = <String>[
+      if (item.categoryName != null) item.categoryName!,
+      if (item.primaryAccountName != null) item.primaryAccountName!,
+      if (item.counterpartyName != null) item.counterpartyName!,
+      if (item.allocationKind == UnifiedManualSplitAllocationKind.receivable)
+        'Receivable',
+      item.splitBadgeLabel,
+      if (statusTag != null) statusTag,
+      if (item.isCorrected && !item.isSuperseded) 'Edited',
+      if (item.parentFeeCents > 0 && !parentVm.isMixedCurrency)
+        'Your parent fee ${_formatVmCents(parentVm, item.parentFeeCents)}',
+    ];
+
+    final deduped = _dedupeMetadataParts(rawParts, title: item.title);
+    return deduped.isEmpty ? item.typeLabel : deduped.join(' · ');
+  }
+
+  List<String> _dedupeMetadataParts(
+    List<String> parts, {
+    required String title,
+  }) {
+    final seen = <String>{title.trim().toLowerCase()};
+    final result = <String>[];
+    for (final part in parts) {
+      final trimmed = part.trim();
+      if (trimmed.isEmpty) continue;
+      final key = trimmed.toLowerCase();
+      if (seen.add(key)) {
+        result.add(trimmed);
+      }
+    }
+    return result;
+  }
+
+  List<_LedgerDateGroup> _buildDateGroups(
+    List<_TransactionFeedEntry> entries,
+  ) {
+    final groups = <_LedgerDateGroup>[];
+    for (final entry in entries) {
+      if (groups.isEmpty || !_isSameDateGroup(groups.last.anchor, entry)) {
+        groups.add(
+          _LedgerDateGroup(
+            anchor: entry,
+            parsedDate: entry.parsedDate,
+            fallbackLabel: entry.occurrenceDate,
+            entries: [entry],
+          ),
+        );
+      } else {
+        groups.last.entries.add(entry);
+      }
+    }
+    return groups;
+  }
+}
+
+final RegExp _ethiopianIsoDatePattern = RegExp(
+  r'^(?:(?:EC|E\.C\.|ዓ\.ም\.?)\s*)?(\d{4}-\d{2}-\d{2})(?:\s*(?:EC|E\.C\.|ዓ\.ም\.?))?$',
+  caseSensitive: false,
+);
+
+final RegExp _ethiopianNamedDatePattern = RegExp(
+  r'^([^\s\d,]+)\s+(\d{1,2}),?\s+(\d{4})(?:\s*(?:EC|E\.C\.|ዓ\.ም\.?))?$',
+  caseSensitive: false,
+);
+
+final RegExp _ethiopianEraMarkerPattern = RegExp(
+  r'(?:\bEC\b|E\.C\.|ዓ\.ም\.?)',
+  caseSensitive: false,
+);
+
+/// Parses canonical Gregorian `YYYY-MM-DD`, ISO-8601 timestamps (normalized to
+/// `Africa/Addis_Ababa`, UTC+3), and explicit Ethiopian calendar strings via
+/// existing shared date utilities. Returns `null` for unparseable dates so
+/// callers fall back safely to lexical comparison.
+CalendarDate? _parseLedgerCalendarDate(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return null;
+
+  final sharedParsed =
+      SharedDateFormatter.tryParseFlexibleToCalendarDate(trimmed);
+  if (sharedParsed != null) return sharedParsed;
+
+  final isoMatch = _ethiopianIsoDatePattern.firstMatch(trimmed);
+  if (isoMatch != null) {
+    final isoPart = isoMatch.group(1)!;
+    final hasEraMarker = _ethiopianEraMarkerPattern.hasMatch(trimmed);
+    final monthPart = int.tryParse(isoPart.substring(5, 7));
+    if (hasEraMarker || monthPart == 13) {
+      try {
+        return EthiopianDate.parse(isoPart).toCalendarDate();
+      } on FormatException {
+        return null;
+      } on ArgumentError {
+        return null;
+      }
+    }
+  }
+
+  final namedMatch = _ethiopianNamedDatePattern.firstMatch(trimmed);
+  if (namedMatch != null) {
+    final monthToken = namedMatch.group(1)!;
+    final day = int.tryParse(namedMatch.group(2)!);
+    final year = int.tryParse(namedMatch.group(3)!);
+    if (day != null && year != null) {
+      final monthTokenLower = monthToken.toLowerCase();
+      var monthIndex = CalendarMetadata.ethiopianEnglishMonths
+          .indexWhere((m) => m.toLowerCase() == monthTokenLower);
+      if (monthIndex < 0) {
+        monthIndex =
+            CalendarMetadata.ethiopianAmharicMonths.indexOf(monthToken);
+      }
+      if (monthIndex >= 0) {
+        try {
+          return EthiopianDate(
+            year: year,
+            month: monthIndex + 1,
+            day: day,
+          ).toCalendarDate();
+        } on FormatException {
+          return null;
+        } on ArgumentError {
+          return null;
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+bool _isSameDateGroup(_TransactionFeedEntry a, _TransactionFeedEntry b) {
+  final aDate = a.parsedDate;
+  final bDate = b.parsedDate;
+  if (aDate != null && bDate != null) {
+    return aDate.jdn == bDate.jdn;
+  }
+  return aDate == null &&
+      bDate == null &&
+      a.occurrenceDate.trim() == b.occurrenceDate.trim();
+}
+
+int _compareFeedEntries(_TransactionFeedEntry a, _TransactionFeedEntry b) {
+  final aDate = a.parsedDate;
+  final bDate = b.parsedDate;
+  if (aDate != null && bDate != null) {
+    final jdnCmp = bDate.jdn.compareTo(aDate.jdn);
+    if (jdnCmp != 0) return jdnCmp;
+  } else if (aDate != null) {
+    return -1;
+  } else if (bDate != null) {
+    return 1;
+  } else {
+    final lexCmp = b.occurrenceDate.trim().compareTo(a.occurrenceDate.trim());
+    if (lexCmp != 0) return lexCmp;
+  }
+  final createdCmp = b.createdAt.compareTo(a.createdAt);
+  if (createdCmp != 0) return createdCmp;
+  return a.portionOrder.compareTo(b.portionOrder);
+}
+
+class _LedgerDateGroup {
+  final _TransactionFeedEntry anchor;
+  final CalendarDate? parsedDate;
+  final String fallbackLabel;
+  final List<_TransactionFeedEntry> entries;
+
+  _LedgerDateGroup({
+    required this.anchor,
+    required this.parsedDate,
+    required this.fallbackLabel,
+    required this.entries,
+  });
 }
 
 class _TransactionLeadingBadge extends StatelessWidget {
@@ -2487,21 +2252,30 @@ class _TransactionFeedEntry {
   final UnifiedTransactionViewModel? vm;
   final UnifiedManualSplitPortionFeedItem? portion;
   final UnifiedTransactionViewModel? parentVm;
+  final CalendarDate? parsedDate;
 
   const _TransactionFeedEntry._({
     this.vm,
     this.portion,
     this.parentVm,
+    required this.parsedDate,
   });
 
   factory _TransactionFeedEntry.ledger(UnifiedTransactionViewModel vm) =>
-      _TransactionFeedEntry._(vm: vm);
+      _TransactionFeedEntry._(
+        vm: vm,
+        parsedDate: _parseLedgerCalendarDate(vm.occurrenceDate),
+      );
 
   factory _TransactionFeedEntry.manualPortion({
     required UnifiedManualSplitPortionFeedItem item,
     required UnifiedTransactionViewModel parentVm,
   }) =>
-      _TransactionFeedEntry._(portion: item, parentVm: parentVm);
+      _TransactionFeedEntry._(
+        portion: item,
+        parentVm: parentVm,
+        parsedDate: _parseLedgerCalendarDate(item.occurrenceDate),
+      );
 
   bool get isManualPortion => portion != null && parentVm != null;
   bool get isEtb => isManualPortion ? portion!.isEtb : vm!.isEtb;
@@ -2511,26 +2285,6 @@ class _TransactionFeedEntry {
   DateTime get createdAt =>
       isManualPortion ? portion!.createdAt : vm!.createdAt;
   int get portionOrder => isManualPortion ? portion!.portionIndex : -1;
-}
-
-class _TxQuickActionSpec {
-  final String id;
-  final String label;
-  final IconData icon;
-  final bool isPrimary;
-  final bool isTinted;
-  final String? tooltip;
-  final VoidCallback onTap;
-
-  const _TxQuickActionSpec({
-    required this.id,
-    required this.label,
-    required this.icon,
-    this.isPrimary = false,
-    this.isTinted = false,
-    this.tooltip,
-    required this.onTap,
-  });
 }
 
 class _FinanceFilterChip extends StatelessWidget {

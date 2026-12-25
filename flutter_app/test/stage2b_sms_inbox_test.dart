@@ -499,7 +499,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(overviewOpened, 1);
 
-        // Transactions entry point: max 3 preview rows + See All (4), no duplicate quick action.
+        // Transactions entry point: single compact pending SMS banner, no inline preview rows or duplicate quick action.
         var txOpened = 0;
         await tester.pumpWidget(
           _wrap(
@@ -510,20 +510,20 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        final previewRows = find.byWidgetPredicate(
-          (w) =>
-              w.key is ValueKey<String> &&
-              (w.key as ValueKey<String>)
-                  .value
-                  .startsWith('tx_needs_review_') &&
-              (w.key as ValueKey<String>).value != 'tx_needs_review_section',
+        expect(
+          find.byKey(const ValueKey<String>('tx_needs_review_section')),
+          findsNothing,
         );
-        expect(previewRows, findsNWidgets(3));
-        expect(find.text('See All (4)'), findsOneWidget);
+        expect(find.text('See All (4)'), findsNothing);
         expect(find.text('SMS Import'), findsNothing);
-        await tester.ensureVisible(find.text('See All (4)'));
+        final bannerFinder =
+            find.byKey(FinanceTransactionsTab.pendingSmsBannerKey);
+        expect(bannerFinder, findsOneWidget);
+        expect(find.text('4 pending SMS drafts to review'), findsOneWidget);
+        expect(find.text('Review'), findsOneWidget);
+        await tester.ensureVisible(bannerFinder);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('See All (4)'));
+        await tester.tap(bannerFinder);
         await tester.pump();
         expect(txOpened, 1);
 

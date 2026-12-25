@@ -451,11 +451,31 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.byKey(const ValueKey<String>('tx_needs_review_section')),
-            findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('tx_needs_review_section')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
+          findsOneWidget,
+        );
+        expect(find.text('2 pending SMS drafts to review'), findsOneWidget);
+        expect(find.text('Review'), findsOneWidget);
+
+        // Tapping banner opens canonical SMS Inbox with both drafts.
+        await tester.tap(find.byKey(FinanceTransactionsTab.pendingSmsBannerKey));
+        await tester.pumpAndSettle();
+        expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
         expect(find.text('Needs Review (2)'), findsOneWidget);
-        expect(find.text('Split (2)'), findsOneWidget);
-        expect(find.text('Needs attention'), findsOneWidget);
+        expect(
+          find.byKey(ValueKey<String>('sms_inbox_row_$splitDraftId')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(ValueKey<String>('sms_inbox_row_$missingAccountDraftId')),
+          findsOneWidget,
+        );
+        expect(find.text('Select account'), findsOneWidget);
       },
     );
   });

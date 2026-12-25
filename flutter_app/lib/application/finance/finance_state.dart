@@ -2,6 +2,7 @@ import '../../core/date/shared_date.dart';
 import '../../core/interfaces/platform_service_interfaces.dart';
 import '../../domain/finance/double_entry_engine.dart';
 import '../../domain/finance/finance_models.dart';
+import '../../domain/finance/finance_reconciliation.dart';
 import '../../domain/finance/finance_sms_models.dart';
 import '../../domain/finance/financial_engine.dart';
 
@@ -554,12 +555,29 @@ class FinanceModuleState {
   List<RecurringRuleModel> get activeRecurringRules =>
       recurringRules.where((r) => r.isActive).toList(growable: false);
 
+  /// Raw `needsReview` SMS drafts retained for callers inspecting individual
+  /// unreviewed database records. For actionable review item counts that
+  /// exclude non-ledger notices and already-linked approved counterparts and
+  /// count matched pending transfer pairs as one item, use
+  /// [pendingSmsReviewPartition] or [pendingSmsDraftCount].
   List<FinanceSmsDraftModel> get pendingSmsDrafts => smsDrafts
       .where((d) => d.status == SmsDraftStatus.needsReview)
       .toList(growable: false);
 
-  int get pendingSmsDraftCount =>
-      smsDrafts.where((d) => d.status == SmsDraftStatus.needsReview).length;
+  /// Authoritative partition of actionable pending SMS review items matching
+  /// the canonical SMS Inbox Needs Review rules.
+  PendingSmsReviewPartition get pendingSmsReviewPartition =>
+      FinanceReconciliationHelper.partitionPendingSmsReviewItems(
+        drafts: smsDrafts,
+        accounts: accounts,
+        entries: journalEntries,
+        postings: postings,
+      );
+
+  /// Authoritative count of actionable pending SMS review items across Finance
+  /// (Transactions banner, SMS Inbox icon, navigation badges, and Inbox Needs
+  /// Review tab).
+  int get pendingSmsDraftCount => pendingSmsReviewPartition.needsReviewCount;
 
   bool get isAnyFilterActive =>
       typeFilter != 'all' ||

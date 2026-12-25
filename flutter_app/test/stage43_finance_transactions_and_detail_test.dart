@@ -290,15 +290,15 @@ void main() {
         );
         expect(find.text(dualToday), findsWidgets);
 
-        // Needs Review expanded by default, showing DaywellListRow items, and collapses on tap.
-        expect(find.text('Needs Review (1)'), findsOneWidget);
-        expect(find.textContaining('Artisan Coffee'), findsOneWidget);
-        await tester.tap(find.text('Needs Review (1)'));
-        await _settle(tester);
+        // Stage C4: compact pending SMS banner replaces inline Needs Review card.
+        expect(
+          find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
+          findsOneWidget,
+        );
+        expect(find.text('1 pending SMS draft to review'), findsOneWidget);
+        expect(find.text('Review'), findsOneWidget);
+        expect(find.text('Needs Review (1)'), findsNothing);
         expect(find.textContaining('Artisan Coffee'), findsNothing);
-        await tester.tap(find.text('Needs Review (1)'));
-        await _settle(tester);
-        expect(find.textContaining('Artisan Coffee'), findsOneWidget);
 
         // Search expands on icon tap and filters transactions via DaywellSearchField.finance.
         await tester.tap(

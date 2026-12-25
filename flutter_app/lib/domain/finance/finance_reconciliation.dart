@@ -142,6 +142,14 @@ typedef MatchedPendingTransferPairsResult = ({
   Set<String> pairedDraftIds,
 });
 
+typedef PendingSmsReviewPartition = ({
+  MatchedPendingTransferPairsResult matchedPairs,
+  Map<String, MatchedApprovedTransferCounterpart> linkedByDraftId,
+  List<FinanceSmsDraftModel> linkedDrafts,
+  List<FinanceSmsDraftModel> pendingSingles,
+  int needsReviewCount,
+});
+
 class FinanceReconciliationHelper {
   /// Default time window for pairing two pending SMS messages belonging to one
   /// own-account transfer (15 minutes, within the 10–20 minute arrival range).
@@ -662,6 +670,66 @@ class FinanceReconciliationHelper {
     return (
       pairs: List<MatchedPendingTransferPair>.unmodifiable(pairs),
       pairedDraftIds: Set<String>.unmodifiable(pairedDraftIds),
+    );
+  }
+
+  /// Authoritative partition of actionable pending SMS review items used by
+  /// Finance counts, the Transactions banner, and the canonical SMS Inbox.
+  ///
+  /// Excludes non-`needsReview` drafts (`approved`, `dismissed`,
+  /// `unrecognized`), non-ledger notices (`isNonLedgerNotice`), and
+  /// already-linked approved transfer counterparts. Counts each matched pending
+  /// transfer pair as exactly one review item.
+  static PendingSmsReviewPartition partitionPendingSmsReviewItems({
+    required List<FinanceSmsDraftModel> drafts,
+    required List<AccountModel> accounts,
+    List<JournalEntryModel>? entries,
+    List<PostingModel>? postings,
+    Map<String, SmsDraftEditOverride> editOverrides = const {},
+    Map<String, SmsApprovalClassification> classificationOverrides = const {},
+    Duration matchWindow = defaultPendingTransferMatchWindow,
+  }) {
+    final matchedPairs = buildMatchedPendingTransferPairs(
+      drafts: drafts,
+      accounts: accounts,
+      editOverrides: editOverrides,
+      classificationOverrides: classificationOverrides,
+      matchWindow: matchWindow,
+    );
+
+    final linkedByDraftId = <String, MatchedApprovedTransferCounterpart>{};
+    final linkedDrafts = <FinanceSmsDraftModel>[];
+    final pendingSingles = <FinanceSmsDraftModel>[];
+
+    for (final d in drafts) {
+      if (d.status != SmsDraftStatus.needsReview ||
+          d.isNonLedgerNotice ||
+          matchedPairs.pairedDraftIds.contains(d.id)) {
+        continue;
+      }
+      final linked = findMatchedApprovedTransferCounterpart(
+        draft: d,
+        allDrafts: drafts,
+        accounts: accounts,
+        entries: entries,
+        postings: postings,
+      );
+      if (linked != null) {
+        linkedByDraftId[d.id] = linked;
+        linkedDrafts.add(d);
+      } else {
+        pendingSingles.add(d);
+      }
+    }
+
+    return (
+      matchedPairs: matchedPairs,
+      linkedByDraftId: Map<String, MatchedApprovedTransferCounterpart>.unmodifiable(
+        linkedByDraftId,
+      ),
+      linkedDrafts: List<FinanceSmsDraftModel>.unmodifiable(linkedDrafts),
+      pendingSingles: List<FinanceSmsDraftModel>.unmodifiable(pendingSingles),
+      needsReviewCount: matchedPairs.pairs.length + pendingSingles.length,
     );
   }
 

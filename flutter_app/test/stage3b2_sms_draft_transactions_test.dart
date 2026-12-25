@@ -585,14 +585,17 @@ void main() {
         // Start in All Transactions (2 opening balances + 1 Posted Dinner)
         expect(find.byType(FinanceTransactionsTab), findsOneWidget);
         expect(find.text('All (3)'), findsOneWidget);
-        expect(find.text('Needs Review (1)'), findsOneWidget);
+        expect(find.text('Needs Review (1)'), findsNothing);
+        expect(find.text('Not in balances yet'), findsNothing);
+        expect(find.text('-310.00 ETB'), findsNothing);
 
-        // Expanded by default; clearly separated from posted history
-        expect(find.text('-310.00 ETB'), findsOneWidget);
+        // Compact conditional pending SMS banner links to canonical SMS Inbox
         expect(
-          find.text('Not in balances yet'),
+          find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
           findsOneWidget,
         );
+        expect(find.text('1 pending SMS draft to review'), findsOneWidget);
+        expect(find.text('Review'), findsOneWidget);
 
         final txListScrollable = find
             .descendant(
@@ -610,13 +613,23 @@ void main() {
         );
         expect(postedDinnerFinder, findsOneWidget);
 
-        // Tapping pending row opens dedicated full-screen review experience
-        final pendingAmountFinder = find.text('-310.00 ETB');
+        // Tapping banner opens canonical SMS Inbox landed on Needs Review
+        final bannerFinder =
+            find.byKey(FinanceTransactionsTab.pendingSmsBannerKey);
         await tester.scrollUntilVisible(
-          pendingAmountFinder,
+          bannerFinder,
           -150,
           scrollable: txListScrollable,
         );
+        await tester.ensureVisible(bannerFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(bannerFinder);
+        await tester.pumpAndSettle();
+        expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
+        expect(find.text('Needs Review (1)'), findsOneWidget);
+
+        // Tapping pending row inside SMS Inbox opens dedicated review experience
+        final pendingAmountFinder = find.text('-310.00 ETB');
         await tester.ensureVisible(pendingAmountFinder);
         await tester.pumpAndSettle();
         await tester.tap(pendingAmountFinder);
@@ -627,16 +640,16 @@ void main() {
           findsOneWidget,
         );
 
-        // Back button returns cleanly to All Transactions
+        // Back from draft review returns to SMS Inbox; pop returns to All Transactions
         await tester
             .tap(find.byKey(const ValueKey<String>('sms_review_back_btn')));
         await tester.pumpAndSettle();
+        expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
         expect(find.byType(FinanceTransactionsTab), findsOneWidget);
         expect(find.text('All (3)'), findsOneWidget);
-        expect(
-          find.byType(FinanceSmsDraftsSheet),
-          findsNothing,
-        );
+        expect(find.byType(FinanceSmsDraftsSheet), findsNothing);
         await tester.scrollUntilVisible(
           postedDinnerFinder,
           150,

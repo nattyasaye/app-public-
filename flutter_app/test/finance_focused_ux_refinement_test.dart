@@ -309,7 +309,7 @@ void main() {
     );
 
     testWidgets(
-      'Transactions hosts quick recording actions and reuses '
+      'Transactions hosts single Record FAB and picker reusing '
       'FinanceComposerSheet and SMS review callback',
       (WidgetTester tester) async {
         final fixture = await _createRefinementFixture(tester);
@@ -325,28 +325,39 @@ void main() {
         );
         await _settle(tester);
 
-        for (final id in const ['expense', 'income', 'transfer', 'more']) {
-          final finder = find.byKey(FinanceTransactionsTab.quickActionKey(id));
-          expect(finder, findsOneWidget);
-          expect(tester.getSize(finder).height, greaterThanOrEqualTo(48.0));
+        final fab = find.byKey(FinanceTransactionsTab.recordFabKey);
+        expect(fab, findsOneWidget);
+        expect(tester.getSize(fab).height, greaterThanOrEqualTo(48.0));
+
+        await tester.tap(fab);
+        await _settle(tester);
+        final sheet = find.byType(BottomSheet);
+        for (final label in const [
+          'Expense',
+          'Income',
+          'Transfer',
+          'Split Expense',
+          'Lend',
+          'Borrow',
+        ]) {
+          expect(
+            find.descendant(of: sheet, matching: find.text(label)),
+            findsOneWidget,
+          );
         }
+        expect(
+          find.descendant(of: sheet, matching: find.text('SMS Import')),
+          findsNothing,
+        );
 
         await tester.tap(
-          find.byKey(FinanceTransactionsTab.quickActionKey('expense')),
+          find.descendant(of: sheet, matching: find.text('Expense')),
         );
         await _settle(tester);
         expect(find.byType(FinanceComposerSheet), findsOneWidget);
         await tester.binding.handlePopRoute();
         await _settle(tester);
 
-        await tester.tap(
-          find.byKey(FinanceTransactionsTab.quickActionKey('more')),
-        );
-        await _settle(tester);
-        expect(find.text('Split Expense'), findsOneWidget);
-        expect(find.text('Lend'), findsOneWidget);
-        expect(find.text('Borrow'), findsOneWidget);
-        expect(find.text('SMS Import'), findsNothing);
         final smsInboxButton = find.byTooltip('SMS Inbox');
         expect(smsInboxButton, findsOneWidget);
         expect(

@@ -694,11 +694,16 @@ void main() {
         ),
       );
       await settle(tester);
-      final expenseBtn =
-          find.byKey(FinanceTransactionsTab.quickActionKey('expense'));
-      await tester.ensureVisible(expenseBtn);
+      final recordFab = find.byKey(FinanceTransactionsTab.recordFabKey);
+      expect(recordFab, findsOneWidget);
+      await tester.tap(recordFab);
       await settle(tester);
-      await tester.tap(expenseBtn);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('Expense'),
+        ),
+      );
       await settle(tester);
       expect(find.byType(FinanceComposerSheet), findsOneWidget);
 
@@ -706,9 +711,14 @@ void main() {
       await settle(tester);
       expect(find.byType(FinanceComposerSheet), findsNothing);
 
-      await tester.ensureVisible(expenseBtn);
+      await tester.tap(recordFab);
       await settle(tester);
-      await tester.tap(expenseBtn);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('Expense'),
+        ),
+      );
       await settle(tester);
       await tester.enterText(
         find

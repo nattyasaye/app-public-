@@ -250,15 +250,20 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(FinanceWorkspaceNavPanel), findsOneWidget);
 
-        // Quick-record Expense action inside Finance Transactions opens FinanceComposerSheet.
+        // Floating Record (+) FAB inside Finance Transactions opens picker -> FinanceComposerSheet.
         final txNav = find.byKey(
           FinanceWorkspaceNavPanel.itemKey(FinanceDestination.allTransactions),
         );
         await tester.ensureVisible(txNav);
         await tester.tap(txNav);
         await tester.pumpAndSettle();
+        await tester.tap(find.byKey(FinanceTransactionsTab.recordFabKey));
+        await tester.pumpAndSettle();
         await tester.tap(
-          find.byKey(FinanceTransactionsTab.quickActionKey('expense')),
+          find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.text('Expense'),
+          ),
         );
         await tester.pumpAndSettle();
         expect(find.byType(FinanceComposerSheet), findsOneWidget);

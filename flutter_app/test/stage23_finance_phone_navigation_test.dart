@@ -519,8 +519,13 @@ void main() {
           ),
         );
         await _settle(tester);
+        await tester.tap(find.byKey(FinanceTransactionsTab.recordFabKey));
+        await _settle(tester);
         await tester.tap(
-          find.byKey(FinanceTransactionsTab.quickActionKey('expense')),
+          find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.text('Expense'),
+          ),
         );
         await _settle(tester);
         expect(find.byType(FinanceComposerSheet), findsOneWidget);
@@ -610,8 +615,14 @@ void main() {
         );
         await _settle(tester);
         expect(find.byType(FinanceTransactionsTab), findsOneWidget);
-        expect(find.text('Needs Review (1)'), findsOneWidget);
-        await tester.tap(find.byTooltip('SMS Inbox (1)'));
+        expect(find.text('Needs Review (1)'), findsNothing);
+        expect(
+          find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
+          findsOneWidget,
+        );
+        expect(find.text('1 pending SMS draft to review'), findsOneWidget);
+        expect(find.text('Review'), findsOneWidget);
+        await tester.tap(find.byKey(FinanceTransactionsTab.pendingSmsBannerKey));
         await _settle(tester);
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
 

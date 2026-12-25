@@ -2189,38 +2189,19 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               _workingEdit!.effectiveClassification;
         }
 
-        final matchedRes =
-            FinanceReconciliationHelper.buildMatchedPendingTransferPairs(
+        final pendingPartition =
+            FinanceReconciliationHelper.partitionPendingSmsReviewItems(
           drafts: drafts,
           accounts: state.accounts,
+          entries: state.journalEntries,
+          postings: state.postings,
           editOverrides: editOverrides,
           classificationOverrides: classificationOverrides,
         );
-
-        final linkedByDraftId = <String, MatchedApprovedTransferCounterpart>{};
-        final linkedDrafts = <FinanceSmsDraftModel>[];
-        final pendingSingles = <FinanceSmsDraftModel>[];
-        for (final d in drafts) {
-          if (d.status != SmsDraftStatus.needsReview ||
-              d.isNonLedgerNotice ||
-              matchedRes.pairedDraftIds.contains(d.id)) {
-            continue;
-          }
-          final linked = FinanceReconciliationHelper
-              .findMatchedApprovedTransferCounterpart(
-            draft: d,
-            allDrafts: drafts,
-            accounts: state.accounts,
-            entries: state.journalEntries,
-            postings: state.postings,
-          );
-          if (linked != null) {
-            linkedByDraftId[d.id] = linked;
-            linkedDrafts.add(d);
-          } else {
-            pendingSingles.add(d);
-          }
-        }
+        final matchedRes = pendingPartition.matchedPairs;
+        final linkedByDraftId = pendingPartition.linkedByDraftId;
+        final linkedDrafts = pendingPartition.linkedDrafts;
+        final pendingSingles = pendingPartition.pendingSingles;
 
         final checkFirstDrafts = <FinanceSmsDraftModel>[];
         final readyDrafts = <FinanceSmsDraftModel>[];
@@ -2274,9 +2255,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             .where((d) => d.status == SmsDraftStatus.dismissed)
             .toList(growable: false);
 
-        final needsReviewCount = checkFirstDrafts.length +
-            matchedRes.pairs.length +
-            readyDrafts.length;
+        final needsReviewCount = pendingPartition.needsReviewCount;
         final noticesCount = noticeDrafts.length;
         final historyCount = approvedDrafts.length +
             linkedDrafts.length +

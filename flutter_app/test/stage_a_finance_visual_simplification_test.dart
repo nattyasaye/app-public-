@@ -11,7 +11,6 @@ import 'package:personal_management_app/ui/screens/finance/finance_composer_shee
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
 import 'package:personal_management_app/ui/screens/finance/sms_transaction_review_screen.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_transaction_detail_sheet.dart';
-import 'package:personal_management_app/ui/widgets/finance/sms_inbox_row.dart';
 import 'package:personal_management_app/ui/widgets/finance/sms_review_edit_sheets.dart';
 import 'package:personal_management_app/ui/widgets/finance/sms_vertical_split_editor.dart';
 
@@ -126,7 +125,7 @@ void main() {
 
   group('Stage A — Finance Visual Simplification', () {
     testWidgets(
-      'Needs Review preview reuses calm SmsInboxRow (max 3), omits Drafts badge, and preserves See All (N)',
+      'Transactions shows single compact pending SMS banner without inline Needs Review preview rows',
       (WidgetTester tester) async {
         final fixture = await _createFixture(tester);
         await tester.runAsync(() async {
@@ -152,13 +151,18 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.byKey(const ValueKey<String>('tx_needs_review_section')),
+          find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
           findsOneWidget,
         );
-        expect(find.text('Not in balances yet'), findsOneWidget);
+        expect(find.text('5 pending SMS drafts to review'), findsOneWidget);
+        expect(find.text('Review'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('tx_needs_review_section')),
+          findsNothing,
+        );
+        expect(find.text('Not in balances yet'), findsNothing);
         expect(find.text('Drafts'), findsNothing);
-        expect(find.byType(SmsInboxRow), findsNWidgets(3));
-        expect(find.text('See All (5)'), findsOneWidget);
+        expect(find.text('See All (5)'), findsNothing);
       },
     );
 
