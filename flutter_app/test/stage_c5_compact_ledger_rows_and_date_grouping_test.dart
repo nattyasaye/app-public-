@@ -411,8 +411,11 @@ void main() {
         await _settle(tester);
 
         // Reveal voided and superseded rows through More Filters -> Show Voided.
-        await tester
-            .tap(find.byKey(FinanceTransactionsTab.moreFiltersButtonKey));
+        final moreFiltersChip =
+            find.byKey(FinanceTransactionsTab.moreFiltersButtonKey);
+        await tester.ensureVisible(moreFiltersChip);
+        await _settle(tester);
+        await tester.tap(moreFiltersChip);
         await _settle(tester);
         final showVoidedSwitch =
             find.byKey(FinanceTransactionsTab.showVoidedSwitchKey);
@@ -589,9 +592,15 @@ void main() {
           await c.loadAll();
         });
 
+        // Use a taller phone-width surface so all 4 date sections fit onstage
+        // simultaneously for the count and vertical-order assertions.
+        const tallPhone = Size(393, 1400);
+        tester.view.physicalSize = tallPhone;
+        tester.view.devicePixelRatio = 1.0;
         await tester.pumpWidget(
           _wrapHost(
             FinanceTransactionsTab(controller: fixture.controller),
+            surfaceSize: tallPhone,
           ),
         );
         await _settle(tester);
