@@ -251,10 +251,10 @@ void main() {
         final listCtx = tester.element(find.byType(ListView).first);
         expect(DaywellFinanceTheme.isActive(listCtx), isTrue);
 
-        // Uses Stage C2 collapsible search, unified filter chips, grouped sections & rows.
+        // Stage C7: standalone search toggle removed; search hidden until pull/More.
         expect(
           find.byKey(FinanceTransactionsTab.searchToggleButtonKey),
-          findsOneWidget,
+          findsNothing,
         );
         expect(find.byType(DaywellSearchField), findsNothing);
         expect(
@@ -290,20 +290,17 @@ void main() {
         );
         expect(find.text(dualToday), findsWidgets);
 
-        // Stage C4: compact pending SMS banner replaces inline Needs Review card.
+        // Stage C7: pending SMS banner permanently removed from Transactions list.
         expect(
           find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
-          findsOneWidget,
+          findsNothing,
         );
-        expect(find.text('1 pending SMS draft to review'), findsOneWidget);
-        expect(find.text('Review'), findsOneWidget);
+        expect(find.textContaining('pending SMS draft'), findsNothing);
         expect(find.text('Needs Review (1)'), findsNothing);
         expect(find.textContaining('Artisan Coffee'), findsNothing);
 
-        // Search expands on icon tap and filters transactions via DaywellSearchField.finance.
-        await tester.tap(
-          find.byKey(FinanceTransactionsTab.searchToggleButtonKey),
-        );
+        // Search expands on pull-down gesture and filters transactions via DaywellSearchField.finance.
+        await tester.drag(find.byType(ListView).first, const Offset(0, 180));
         await _settle(tester);
         expect(find.byType(DaywellSearchField), findsOneWidget);
         await tester.enterText(

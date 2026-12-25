@@ -556,7 +556,9 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(FinanceView.phoneMoreButtonKey));
+        await tester.tap(find.byKey(FinanceView.phoneMoreMenuButtonKey));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Finance Tools'));
         await tester.pumpAndSettle();
         final peopleNav = find.byKey(
           FinancePhoneMoreScreen.destinationKey(
@@ -1162,7 +1164,7 @@ void main() {
         await tester.tap(allTxNav);
         await tester.pumpAndSettle();
         await tester.tap(
-          find.byKey(FinanceTransactionsTab.searchToggleButtonKey),
+          find.byKey(FinanceView.wideSearchButtonKey),
         );
         await tester.pumpAndSettle();
         await tester.enterText(
@@ -1183,7 +1185,7 @@ void main() {
             .evaluate()
             .isEmpty) {
           await tester.tap(
-            find.byKey(FinanceTransactionsTab.searchToggleButtonKey),
+            find.byKey(FinanceView.wideSearchButtonKey),
           );
           await tester.pumpAndSettle();
         }

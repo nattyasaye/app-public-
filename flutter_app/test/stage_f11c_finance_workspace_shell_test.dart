@@ -300,8 +300,10 @@ void main() {
         expect(find.byType(FinancePhoneSectionControl), findsOneWidget);
         expect(find.byType(FinanceOverviewTab), findsOneWidget);
 
-        // Open dedicated More screen via Finance navigation bar button.
-        await tester.tap(find.byKey(FinanceView.phoneMoreButtonKey));
+        // Open dedicated Finance Tools screen via Stage C7 header overflow menu.
+        await tester.tap(find.byKey(FinanceView.phoneMoreMenuButtonKey));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Finance Tools'));
         await tester.pumpAndSettle();
         expect(find.byType(FinancePhoneMoreScreen), findsOneWidget);
 

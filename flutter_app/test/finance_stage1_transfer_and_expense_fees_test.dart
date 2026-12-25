@@ -425,24 +425,19 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(
-          find.descendant(
-            of: expenseRow,
-            matching: find.text('1,000.00 ETB'),
-          ),
-          findsOneWidget,
-        );
+        // Stage C7: ledger rows omit inline principal+fee formulas and display
+        // the single right-aligned total; full breakdown stays in detail sheet.
         expect(
           find.descendant(
             of: expenseRow,
             matching: find.text('1,000.00 + 15.00 = 1,015.00 ETB'),
           ),
-          findsOneWidget,
+          findsNothing,
         );
         expect(
           find.descendant(
-            of: transferRow,
-            matching: find.text('200.00 ETB'),
+            of: expenseRow,
+            matching: find.text('-1,015.00 ETB'),
           ),
           findsOneWidget,
         );
@@ -451,8 +446,24 @@ void main() {
             of: transferRow,
             matching: find.text('200.00 + 5.00 = 205.00 ETB'),
           ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: transferRow,
+            matching: find.text('205.00 ETB'),
+          ),
           findsOneWidget,
         );
+
+        await tester.tap(expenseRow);
+        await tester.pumpAndSettle();
+        expect(find.text('Expense Fee Breakdown'), findsOneWidget);
+        expect(find.text('1,000.00 ETB'), findsOneWidget);
+        expect(find.text('15.00 ETB'), findsOneWidget);
+        expect(find.text('Total deduction'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
       },
     );
 

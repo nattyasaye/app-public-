@@ -9,6 +9,7 @@ import 'package:personal_management_app/data/repositories/finance_repository.dar
 import 'package:personal_management_app/ui/screens/finance/finance_composer_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
 import 'package:personal_management_app/ui/screens/finance/sms_transaction_review_screen.dart';
+import 'package:personal_management_app/ui/screens/finance_view.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_transaction_detail_sheet.dart';
 import 'package:personal_management_app/ui/widgets/finance/sms_review_edit_sheets.dart';
 import 'package:personal_management_app/ui/widgets/finance/sms_vertical_split_editor.dart';
@@ -142,8 +143,9 @@ void main() {
 
         await tester.pumpWidget(
           _wrap(
-            FinanceTransactionsTab(
+            FinanceView(
               controller: fixture.controller,
+              requestedTab: (tabIndex: 1, nonce: 1),
             ),
           ),
         );
@@ -151,10 +153,9 @@ void main() {
 
         expect(
           find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
-          findsOneWidget,
+          findsNothing,
         );
-        expect(find.text('5 pending SMS drafts to review'), findsOneWidget);
-        expect(find.text('Review'), findsOneWidget);
+        expect(find.textContaining('pending SMS draft'), findsNothing);
         expect(
           find.byKey(const ValueKey<String>('tx_needs_review_section')),
           findsNothing,
@@ -162,6 +163,15 @@ void main() {
         expect(find.text('Not in balances yet'), findsNothing);
         expect(find.text('Drafts'), findsNothing);
         expect(find.text('See All (5)'), findsNothing);
+        expect(find.byKey(FinanceView.phoneSmsInboxBadgeKey), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(FinanceView.phoneSmsInboxBadgeKey),
+            matching: find.text('5'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byTooltip('SMS Inbox (5)'), findsOneWidget);
       },
     );
 

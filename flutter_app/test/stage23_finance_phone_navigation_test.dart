@@ -379,7 +379,9 @@ void main() {
         await _settle(tester);
         expect(find.byType(FinanceAccountsTab), findsOneWidget);
 
-        await tester.tap(find.byKey(FinanceView.phoneMoreButtonKey));
+        await tester.tap(find.byKey(FinanceView.phoneMoreMenuButtonKey));
+        await _settle(tester);
+        await tester.tap(find.text('Finance Tools'));
         await _settle(tester);
         expect(find.byType(FinancePhoneMoreScreen), findsOneWidget);
 
@@ -459,7 +461,9 @@ void main() {
         expect(find.byType(FinanceAccountsTab), findsOneWidget);
 
         // Verify Re-open Account Setup confirmation resets setup while keeping accounts intact.
-        await tester.tap(find.byKey(FinanceView.phoneMoreButtonKey));
+        await tester.tap(find.byKey(FinanceView.phoneMoreMenuButtonKey));
+        await _settle(tester);
+        await tester.tap(find.text('Finance Tools'));
         await _settle(tester);
         final setupRow = find.byKey(FinancePhoneMoreScreen.reopenSetupKey);
         await tester.scrollUntilVisible(
@@ -618,12 +622,11 @@ void main() {
         expect(find.text('Needs Review (1)'), findsNothing);
         expect(
           find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
-          findsOneWidget,
+          findsNothing,
         );
-        expect(find.text('1 pending SMS draft to review'), findsOneWidget);
-        expect(find.text('Review'), findsOneWidget);
-        await tester
-            .tap(find.byKey(FinanceTransactionsTab.pendingSmsBannerKey));
+        expect(find.byKey(FinanceView.phoneSmsInboxBadgeKey), findsOneWidget);
+        expect(find.byTooltip('SMS Inbox (1)'), findsOneWidget);
+        await tester.tap(find.byKey(FinanceView.phoneSmsInboxButtonKey));
         await _settle(tester);
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
 
@@ -648,7 +651,9 @@ void main() {
           findsNothing,
         );
 
-        await tester.tap(find.byKey(FinanceView.phoneMoreButtonKey));
+        await tester.tap(find.byKey(FinanceView.phoneMoreMenuButtonKey));
+        await _settle(tester);
+        await tester.tap(find.text('Finance Tools'));
         await _settle(tester);
         await tester.tap(
           find.byKey(FinancePhoneMoreScreen.accountManagementKey),
@@ -745,7 +750,11 @@ void main() {
           greaterThanOrEqualTo(48.0),
         );
         expect(
-          tester.getSize(find.byKey(FinanceView.phoneMoreButtonKey)).height,
+          tester.getSize(find.byKey(FinanceView.phoneSmsInboxButtonKey)).height,
+          greaterThanOrEqualTo(48.0),
+        );
+        expect(
+          tester.getSize(find.byKey(FinanceView.phoneMoreMenuButtonKey)).height,
           greaterThanOrEqualTo(48.0),
         );
 

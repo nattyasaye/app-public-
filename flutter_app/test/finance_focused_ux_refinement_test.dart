@@ -15,6 +15,7 @@ import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_workflo
 import 'package:personal_management_app/ui/screens/finance/finance_accounts_tab.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_composer_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_overview_tab.dart';
+import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
 import 'package:personal_management_app/ui/screens/finance_view.dart';
 import 'package:personal_management_app/ui/widgets/daily_rhythm_workflow_widgets.dart';
@@ -358,7 +359,14 @@ void main() {
         await tester.binding.handlePopRoute();
         await _settle(tester);
 
-        final smsInboxButton = find.byTooltip('SMS Inbox');
+        // Stage C7: SMS Inbox button lives in the parent FinanceView header
+        // rather than a duplicate sub-header inside FinanceTransactionsTab.
+        expect(find.byTooltip('SMS Inbox'), findsNothing);
+        await tester.pumpWidget(
+          _wrapHost(FinanceView(controller: fixture.finance)),
+        );
+        await _settle(tester);
+        final smsInboxButton = find.byKey(FinanceView.phoneSmsInboxButtonKey);
         expect(smsInboxButton, findsOneWidget);
         expect(
           tester.getSize(smsInboxButton).height,
@@ -366,7 +374,10 @@ void main() {
         );
         await tester.tap(smsInboxButton);
         await _settle(tester);
-        expect(smsOpened, 1);
+        expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await _settle(tester);
+        expect(smsOpened, 0);
       },
     );
 
@@ -686,7 +697,9 @@ void main() {
         );
         await _settle(tester);
 
-        await tester.tap(find.byKey(FinanceView.phoneMoreButtonKey));
+        await tester.tap(find.byKey(FinanceView.phoneMoreMenuButtonKey));
+        await _settle(tester);
+        await tester.tap(find.text('Finance Tools'));
         await _settle(tester);
         final resetRow = find.byKey(FinancePhoneMoreScreen.resetDailyReviewKey);
         await tester.scrollUntilVisible(

@@ -10,6 +10,8 @@ import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
+import 'package:personal_management_app/ui/screens/finance_view.dart';
+import 'package:personal_management_app/ui/widgets/finance/finance_phone_navigation.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -151,16 +153,25 @@ Future<void> _insertDraft(
 void main() {
   setUpAll(configureSqliteForHostTests);
 
-  group('Stage C4 — Conditional SMS Pending-Drafts Banner', () {
+  group('Stage C4 — Pending SMS Draft Count (Stage C7 Header Badge)', () {
     testWidgets(
-      '1. Hidden with zero reserved vertical space when actionable count is 0; appears cleanly when count becomes 1',
+      '1. In-list banner is removed; parent header SMS Inbox badge is hidden at 0 and appears cleanly at 1',
       (WidgetTester tester) async {
         await tester.binding.setSurfaceSize(const Size(393, 852));
         addTearDown(() => tester.binding.setSurfaceSize(null));
 
         final fixture = await _createFixture(tester);
         await tester.pumpWidget(
-          _wrapHost(FinanceTransactionsTab(controller: fixture.controller)),
+          _wrapHost(FinanceView(controller: fixture.controller)),
+        );
+        await _settle(tester);
+
+        await tester.tap(
+          find.byKey(
+            FinancePhoneSectionControl.segmentKey(
+              FinancePrimarySection.transactions,
+            ),
+          ),
         );
         await _settle(tester);
 
@@ -168,8 +179,11 @@ void main() {
           find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
           findsNothing,
         );
-        final firstRowTopWithoutBanner =
-            tester.getTopLeft(find.text('Weekly Groceries')).dy;
+        expect(
+          find.byKey(FinanceView.phoneSmsInboxBadgeKey),
+          findsNothing,
+        );
+        expect(find.byTooltip('SMS Inbox'), findsOneWidget);
 
         final ts = DateTime.utc(2026, 11, 20, 10, 0);
         await tester.runAsync(() async {
@@ -184,19 +198,19 @@ void main() {
         });
         await _settle(tester);
 
-        final bannerFinder =
-            find.byKey(FinanceTransactionsTab.pendingSmsBannerKey);
-        expect(bannerFinder, findsOneWidget);
-        expect(find.text('1 pending SMS draft to review'), findsOneWidget);
-        expect(find.text('Review'), findsOneWidget);
+        expect(
+          find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
+          findsNothing,
+        );
         expect(
           find.byKey(const ValueKey<String>('tx_needs_review_section')),
           findsNothing,
         );
-
-        final firstRowTopWithBanner =
-            tester.getTopLeft(find.text('Weekly Groceries')).dy;
-        expect(firstRowTopWithBanner, greaterThan(firstRowTopWithoutBanner));
+        expect(
+          find.byKey(FinanceView.phoneSmsInboxBadgeKey),
+          findsOneWidget,
+        );
+        expect(find.byTooltip('SMS Inbox (1)'), findsOneWidget);
       },
     );
 
@@ -300,17 +314,25 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapHost(FinanceTransactionsTab(controller: fixture.controller)),
+          _wrapHost(FinanceView(controller: fixture.controller)),
         );
         await _settle(tester);
 
-        // Stage C4.1: pendingSmsDraftCount, banner, and SMS Inbox icon tooltip
-        // all share the authoritative count (2), excluding the non-ledger notice
-        // and already-linked approved transfer counterpart.
+        // Stage C4.1 + C7: pendingSmsDraftCount and header SMS Inbox badge/tooltip
+        // share the authoritative count (2), with no in-list banner.
         expect(fixture.controller.state.pendingSmsDraftCount, 2);
-        expect(find.text('2 pending SMS drafts to review'), findsOneWidget);
-        expect(find.text('Review'), findsOneWidget);
+        expect(
+          find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
+          findsNothing,
+        );
         expect(find.byTooltip('SMS Inbox (2)'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(FinanceView.phoneSmsInboxBadgeKey),
+            matching: find.text('2'),
+          ),
+          findsOneWidget,
+        );
       },
     );
 
@@ -334,34 +356,29 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapHost(FinanceTransactionsTab(controller: fixture.controller)),
+          _wrapHost(FinanceView(controller: fixture.controller)),
         );
         await _settle(tester);
-        expect(find.text('1 pending SMS draft to review'), findsOneWidget);
+        expect(find.byKey(FinanceView.phoneSmsInboxBadgeKey), findsOneWidget);
 
         await tester.runAsync(
           () => fixture.controller.dismissSmsDraft('c4-toggle'),
         );
         await _settle(tester);
-        expect(
-          find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
-          findsNothing,
-        );
+        expect(find.byKey(FinanceView.phoneSmsInboxBadgeKey), findsNothing);
+        expect(find.byTooltip('SMS Inbox'), findsOneWidget);
 
         await tester.runAsync(
           () => fixture.controller.restoreSmsDraft('c4-toggle'),
         );
         await _settle(tester);
-        expect(
-          find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
-          findsOneWidget,
-        );
-        expect(find.text('1 pending SMS draft to review'), findsOneWidget);
+        expect(find.byKey(FinanceView.phoneSmsInboxBadgeKey), findsOneWidget);
+        expect(find.byTooltip('SMS Inbox (1)'), findsOneWidget);
       },
     );
 
     testWidgets(
-      '4. Tap invokes onOpenSmsDrafts callback when provided, otherwise opens FinanceSmsDraftsSheet on Needs Review',
+      '4. Header SMS Inbox button opens SMS drafts workflow on Needs Review',
       (WidgetTester tester) async {
         await tester.binding.setSurfaceSize(const Size(393, 852));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -379,28 +396,15 @@ void main() {
           await fixture.controller.loadAll();
         });
 
-        var callbackCount = 0;
         await tester.pumpWidget(
-          _wrapHost(
-            FinanceTransactionsTab(
-              controller: fixture.controller,
-              onOpenSmsDrafts: () => callbackCount += 1,
-            ),
-          ),
+          _wrapHost(FinanceView(controller: fixture.controller)),
         );
         await _settle(tester);
-        await tester
-            .tap(find.byKey(FinanceTransactionsTab.pendingSmsBannerKey));
-        await _settle(tester);
-        expect(callbackCount, 1);
-
-        // Standalone path without callback opens FinanceSmsDraftsSheet directly.
-        await tester.pumpWidget(
-          _wrapHost(FinanceTransactionsTab(controller: fixture.controller)),
+        expect(
+          find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
+          findsNothing,
         );
-        await _settle(tester);
-        await tester
-            .tap(find.byKey(FinanceTransactionsTab.pendingSmsBannerKey));
+        await tester.tap(find.byKey(FinanceView.phoneSmsInboxButtonKey));
         await _settle(tester);
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
         expect(find.text('Needs Review (1)'), findsOneWidget);
@@ -408,12 +412,11 @@ void main() {
         await tester.binding.handlePopRoute();
         await _settle(tester);
         expect(find.byType(FinanceSmsDraftsSheet), findsNothing);
-        expect(find.byType(FinanceTransactionsTab), findsOneWidget);
       },
     );
 
     testWidgets(
-      '5. Hidden in voidedOnly and legacyOnly view modes; >=48dp touch target, TalkBack button semantics, and no overflow at 320dp/393dp with 1.3x and 1.6x text scale',
+      '5. Banner remains absent in all view modes; header SMS Inbox button meets >=48dp touch target and TalkBack semantics without overflow',
       (WidgetTester tester) async {
         final fixture = await _createFixture(tester);
         final ts = DateTime.utc(2026, 11, 20, 18, 0);
@@ -429,6 +432,7 @@ void main() {
         });
 
         for (final mode in [
+          FinanceTransactionsViewMode.all,
           FinanceTransactionsViewMode.voidedOnly,
           FinanceTransactionsViewMode.legacyOnly,
         ]) {
@@ -459,30 +463,25 @@ void main() {
             await tester.binding.setSurfaceSize(cfg.size);
             await tester.pumpWidget(
               _wrapHost(
-                FinanceTransactionsTab(controller: fixture.controller),
+                FinanceView(controller: fixture.controller),
                 textScale: cfg.scale,
               ),
             );
             await _settle(tester);
             expect(tester.takeException(), isNull);
 
-            final bannerFinder =
-                find.byKey(FinanceTransactionsTab.pendingSmsBannerKey);
-            expect(bannerFinder, findsOneWidget);
-            final bannerRect = tester.getRect(bannerFinder);
-            expect(bannerRect.height, greaterThanOrEqualTo(48.0));
+            final smsBtnFinder =
+                find.byKey(FinanceView.phoneSmsInboxButtonKey);
+            expect(smsBtnFinder, findsOneWidget);
+            final rect = tester.getRect(smsBtnFinder);
+            expect(rect.height, greaterThanOrEqualTo(48.0));
+            expect(rect.width, greaterThanOrEqualTo(48.0));
 
-            // Does not overlap the floating Record (+) button.
-            final fabFinder = find.byKey(FinanceTransactionsTab.recordFabKey);
-            expect(fabFinder, findsOneWidget);
-            expect(bannerRect.overlaps(tester.getRect(fabFinder)), isFalse);
-
-            final semNode = tester.getSemantics(bannerFinder);
+            final semNode = tester.getSemantics(smsBtnFinder);
             final data = semNode.getSemanticsData();
             expect(data.hasFlag(SemanticsFlag.isButton), isTrue);
             expect(data.hasAction(SemanticsAction.tap), isTrue);
-            expect(data.label, contains('1 pending SMS draft to review'));
-            expect(data.label, contains('Review'));
+            expect(data.label, contains('1'));
           }
 
           await tester.binding.setSurfaceSize(null);

@@ -12,6 +12,7 @@ import 'package:personal_management_app/ui/screens/finance/finance_navigation.da
 import 'package:personal_management_app/ui/screens/finance/finance_overview_tab.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
+import 'package:personal_management_app/ui/screens/finance_view.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_account_sheets.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_phone_navigation.dart';
 import 'package:personal_management_app/ui/widgets/finance/sms_inbox_row.dart';
@@ -503,9 +504,9 @@ void main() {
         var txOpened = 0;
         await tester.pumpWidget(
           _wrap(
-            FinanceTransactionsTab(
+            FinanceView(
               controller: fixture.controller,
-              onOpenSmsDrafts: () => txOpened += 1,
+              requestedTab: (tabIndex: 1, nonce: 1),
             ),
           ),
         );
@@ -516,16 +517,19 @@ void main() {
         );
         expect(find.text('See All (4)'), findsNothing);
         expect(find.text('SMS Import'), findsNothing);
-        final bannerFinder =
-            find.byKey(FinanceTransactionsTab.pendingSmsBannerKey);
-        expect(bannerFinder, findsOneWidget);
-        expect(find.text('4 pending SMS drafts to review'), findsOneWidget);
-        expect(find.text('Review'), findsOneWidget);
-        await tester.ensureVisible(bannerFinder);
+        expect(
+          find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
+          findsNothing,
+        );
+        expect(find.textContaining('pending SMS draft'), findsNothing);
+        expect(find.byKey(FinanceView.phoneSmsInboxBadgeKey), findsOneWidget);
+        expect(find.byTooltip('SMS Inbox (4)'), findsOneWidget);
+        await tester.tap(find.byKey(FinanceView.phoneSmsInboxButtonKey));
         await tester.pumpAndSettle();
-        await tester.tap(bannerFinder);
-        await tester.pump();
-        expect(txOpened, 1);
+        expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(txOpened, 0);
 
         // More tab entry point.
         var moreOpened = 0;

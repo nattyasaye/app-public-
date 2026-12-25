@@ -43,6 +43,7 @@ class DaywellListRow extends StatelessWidget {
   final String? semanticLabel;
   final String? semanticHint;
   final Map<CustomSemanticsAction, VoidCallback>? customSemanticsActions;
+  final double? trailingSpacing;
 
   const DaywellListRow({
     super.key,
@@ -76,6 +77,7 @@ class DaywellListRow extends StatelessWidget {
     this.semanticLabel,
     this.semanticHint,
     this.customSemanticsActions,
+    this.trailingSpacing,
   }) : assert(
           title != null || titleWidget != null,
           'DaywellListRow requires either title or titleWidget.',
@@ -273,7 +275,7 @@ class DaywellListRow extends StatelessWidget {
               ],
               bodyColumn,
               if (hasTrailingCluster) ...[
-                SizedBox(width: metrics.spacingSm),
+                SizedBox(width: trailingSpacing ?? metrics.spacingSm),
                 Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.end,
@@ -352,7 +354,7 @@ class DaywellListRow extends StatelessWidget {
             ],
             Expanded(child: bodyColumn),
             if (hasTrailingCluster) ...[
-              SizedBox(width: metrics.spacingSm),
+              SizedBox(width: trailingSpacing ?? metrics.spacingSm),
               ConstrainedBox(
                 constraints: BoxConstraints(
                   maxWidth: constraints.maxWidth * 0.45,

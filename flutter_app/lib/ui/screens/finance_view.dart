@@ -13,6 +13,7 @@ import '../app_state.dart';
 import '../shell/daywell_shell_routes.dart';
 import '../widgets/finance/finance_modal_theme.dart';
 import '../widgets/finance/finance_phone_navigation.dart';
+import '../widgets/finance/finance_shared_widgets.dart';
 import '../widgets/finance/finance_workspace_content_host.dart';
 import '../widgets/finance/finance_workspace_nav_panel.dart';
 import '../widgets/shared_ui_widgets.dart';
@@ -41,6 +42,14 @@ class FinanceView extends StatefulWidget {
       ValueKey<String>('finance_phone_back_btn');
   static const Key accountManagementButtonKey =
       ValueKey<String>('finance_account_management_btn');
+  static const Key phoneSmsInboxButtonKey =
+      ValueKey<String>('finance_phone_sms_inbox_btn');
+  static const Key phoneSmsInboxBadgeKey =
+      ValueKey<String>('finance_phone_sms_inbox_badge');
+  static const Key phoneMoreMenuButtonKey =
+      ValueKey<String>('finance_phone_more_menu_btn');
+  static const Key wideSearchButtonKey =
+      ValueKey<String>('finance_wide_search_btn');
 
   final AppStateManager? state;
   final FinanceController? controller;
@@ -101,6 +110,22 @@ class _FinanceViewState extends State<FinanceView> {
   int _peopleFocusNonce = 0;
   int? _lastHandledPeopleFocusNonce;
   String? _selectedAccountId;
+  int _transactionsSearchNonce = 0;
+  int? _pendingTransactionsSearchNonce;
+
+  bool _isTransactionsDestination(FinanceDestination destination) {
+    return destination == FinanceDestination.allTransactions ||
+        destination == FinanceDestination.voidedEntries ||
+        destination == FinanceDestination.legacyArchive;
+  }
+
+  void _requestTransactionsSearch() {
+    if (!mounted) return;
+    setState(() {
+      _transactionsSearchNonce += 1;
+      _pendingTransactionsSearchNonce = _transactionsSearchNonce;
+    });
+  }
 
   @override
   void initState() {
@@ -246,7 +271,8 @@ class _FinanceViewState extends State<FinanceView> {
         _pendingShowVoidedNonce == null &&
         _pendingPeopleFocus == null &&
         _pendingTransactionInspect == null &&
-        _pendingSmsDraftInspect == null) {
+        _pendingSmsDraftInspect == null &&
+        _pendingTransactionsSearchNonce == null) {
       return;
     }
     setState(() {
@@ -256,6 +282,7 @@ class _FinanceViewState extends State<FinanceView> {
       _pendingPeopleFocus = null;
       _pendingTransactionInspect = null;
       _pendingSmsDraftInspect = null;
+      _pendingTransactionsSearchNonce = null;
       _destinationHistory.resetTo(section.destination);
     });
   }
@@ -265,6 +292,7 @@ class _FinanceViewState extends State<FinanceView> {
     setState(() {
       _showingPhoneMore = true;
       _moreReturnAnchorLength = null;
+      _pendingTransactionsSearchNonce = null;
     });
   }
 
@@ -280,6 +308,7 @@ class _FinanceViewState extends State<FinanceView> {
       _pendingPeopleFocus = null;
       _pendingTransactionInspect = null;
       _pendingSmsDraftInspect = null;
+      _pendingTransactionsSearchNonce = null;
       if (_destinationHistory.current == destination) {
         _moreReturnAnchorLength = null;
       } else {
@@ -348,7 +377,8 @@ class _FinanceViewState extends State<FinanceView> {
         (!preserveShowVoidedNonce && _pendingShowVoidedNonce != null) ||
         (!preservePeopleFocus && _pendingPeopleFocus != null) ||
         (!preserveTransactionInspect && _pendingTransactionInspect != null) ||
-        (!preserveSmsDraftInspect && _pendingSmsDraftInspect != null);
+        (!preserveSmsDraftInspect && _pendingSmsDraftInspect != null) ||
+        _pendingTransactionsSearchNonce != null;
     if (!shouldUpdate) return;
     setState(() {
       _showingPhoneMore = false;
@@ -368,6 +398,7 @@ class _FinanceViewState extends State<FinanceView> {
       if (!preserveSmsDraftInspect) {
         _pendingSmsDraftInspect = null;
       }
+      _pendingTransactionsSearchNonce = null;
       _destinationHistory.record(destination);
     });
   }
@@ -394,6 +425,7 @@ class _FinanceViewState extends State<FinanceView> {
         _pendingPeopleFocus = null;
         _pendingTransactionInspect = null;
         _pendingSmsDraftInspect = null;
+        _pendingTransactionsSearchNonce = null;
         _destinationHistory.pop();
         if (_moreReturnAnchorLength != null &&
             _destinationHistory.entries.length <= _moreReturnAnchorLength!) {
@@ -454,6 +486,7 @@ class _FinanceViewState extends State<FinanceView> {
         _moreReturnAnchorLength = null;
         _pendingShowVoidedNonce = null;
         _pendingTransactionInspect = null;
+        _pendingTransactionsSearchNonce = null;
         _pendingPeopleFocus = widget.requestedPeopleFocus;
         _destinationHistory.record(FinanceDestination.debtsParties);
       });
@@ -464,6 +497,7 @@ class _FinanceViewState extends State<FinanceView> {
         _moreReturnAnchorLength = null;
         _pendingShowVoidedNonce = null;
         _pendingTransactionInspect = null;
+        _pendingTransactionsSearchNonce = null;
         _destinationHistory.record(FinanceDestination.voidedEntries);
       });
     } else if (transactionInspectUpdated) {
@@ -474,6 +508,7 @@ class _FinanceViewState extends State<FinanceView> {
         _moreReturnAnchorLength = null;
         _pendingShowVoidedNonce = null;
         _pendingPeopleFocus = null;
+        _pendingTransactionsSearchNonce = null;
         _pendingTransactionInspect = widget.requestedTransactionInspect;
         _destinationHistory.resetTo(FinanceDestination.allTransactions);
       });
@@ -503,56 +538,102 @@ class _FinanceViewState extends State<FinanceView> {
 
   List<Widget> _buildTrailingActionBar(
     BuildContext scopedContext, {
-    required bool includePhoneMore,
+    required FinanceModuleState financeState,
+    required FinanceDestination activeDestination,
+    required bool includePrimaryHeaderActions,
   }) {
     final semantic = scopedContext.daywellColors;
     final metrics = scopedContext.daywellMetrics;
+    final bool canSearchTransactions =
+        _isTransactionsDestination(activeDestination);
 
-    return <Widget>[
-      if (includePhoneMore)
-        Semantics(
-          button: true,
-          label: 'Finance Tools',
-          child: Material(
-            color: semantic.groupedSecondaryBackground,
-            borderRadius: BorderRadius.circular(metrics.smallRadius),
-            child: InkWell(
-              key: FinanceView.phoneMoreButtonKey,
-              borderRadius: BorderRadius.circular(metrics.smallRadius),
-              onTap: _openPhoneMore,
-              child: Container(
-                constraints: BoxConstraints(minHeight: metrics.minTouchTarget),
-                padding: EdgeInsets.symmetric(
-                  horizontal: metrics.spacingCompact,
-                  vertical: metrics.spacingXs,
-                ),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(metrics.smallRadius),
-                  border: Border.all(
-                    color: semantic.separator,
-                    width: scopedContext.daywellHairline,
+    if (includePrimaryHeaderActions) {
+      return <Widget>[
+        _FinanceHeaderSmsButton(
+          buttonKey: FinanceView.phoneSmsInboxButtonKey,
+          badgeKey: FinanceView.phoneSmsInboxBadgeKey,
+          pendingCount: financeState.pendingSmsDraftCount,
+          onPressed: _openSmsImportScreen,
+        ),
+        FinanceOverflowMenuButton<_FinanceHeaderMenuAction>(
+          key: FinanceView.phoneMoreMenuButtonKey,
+          tooltip: 'More',
+          onSelected: (_FinanceHeaderMenuAction action) {
+            switch (action) {
+              case _FinanceHeaderMenuAction.searchTransactions:
+                _requestTransactionsSearch();
+              case _FinanceHeaderMenuAction.financeTools:
+                _openPhoneMore();
+              case _FinanceHeaderMenuAction.moreSettings:
+                widget.onOpenMore?.call();
+            }
+          },
+          itemBuilder: (BuildContext menuCtx) {
+            final menuSemantic = menuCtx.daywellColors;
+            Widget buildMenuRow(IconData icon, String label) {
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    icon,
+                    size: DaywellIconSize.sm,
+                    color: menuSemantic.labelSecondary,
+                  ),
+                  SizedBox(width: metrics.spacingSm),
+                  Flexible(
+                    child: Text(
+                      label,
+                      style: DaywellTypography.subhead(
+                        color: menuSemantic.labelPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            }
+
+            return <PopupMenuEntry<_FinanceHeaderMenuAction>>[
+              if (canSearchTransactions)
+                PopupMenuItem<_FinanceHeaderMenuAction>(
+                  value: _FinanceHeaderMenuAction.searchTransactions,
+                  height: metrics.minTouchTarget,
+                  child: buildMenuRow(
+                    DaywellIcons.search,
+                    'Search transactions',
                   ),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      DaywellIcons.dashboard,
-                      size: DaywellIconSize.sm,
-                      color: semantic.tint,
-                    ),
-                    SizedBox(width: metrics.spacingXs),
-                    Text(
-                      'Tools',
-                      style: DaywellTypography.subhead(
-                        color: semantic.tint,
-                      ).copyWith(fontWeight: FontWeight.w600),
-                    ),
-                  ],
+              PopupMenuItem<_FinanceHeaderMenuAction>(
+                value: _FinanceHeaderMenuAction.financeTools,
+                height: metrics.minTouchTarget,
+                child: buildMenuRow(
+                  DaywellIcons.dashboard,
+                  'Finance Tools',
                 ),
               ),
-            ),
-          ),
+              if (widget.onOpenMore != null)
+                PopupMenuItem<_FinanceHeaderMenuAction>(
+                  value: _FinanceHeaderMenuAction.moreSettings,
+                  height: metrics.minTouchTarget,
+                  child: buildMenuRow(
+                    DaywellIcons.navMoreSelected,
+                    'More & Settings',
+                  ),
+                ),
+            ];
+          },
+        ),
+      ];
+    }
+
+    return <Widget>[
+      if (canSearchTransactions)
+        DaywellIconButton(
+          key: FinanceView.wideSearchButtonKey,
+          icon: DaywellIcons.search,
+          tooltip: 'Search transactions',
+          semanticLabel: 'Search transactions',
+          foregroundColor: semantic.labelPrimary,
+          onPressed: _requestTransactionsSearch,
         ),
       if (widget.onOpenMore != null)
         DaywellIconButton(
@@ -589,7 +670,9 @@ class _FinanceViewState extends State<FinanceView> {
         title: _titleForDestination(activeDestination),
         actions: _buildTrailingActionBar(
           scopedContext,
-          includePhoneMore: false,
+          financeState: financeState,
+          activeDestination: activeDestination,
+          includePrimaryHeaderActions: false,
         ),
       );
     }
@@ -621,7 +704,9 @@ class _FinanceViewState extends State<FinanceView> {
       ),
       actions: _buildTrailingActionBar(
         scopedContext,
-        includePhoneMore: !_showingPhoneMore,
+        financeState: financeState,
+        activeDestination: activeDestination,
+        includePrimaryHeaderActions: !_showingPhoneMore,
       ),
       bottom: (!_showingPhoneMore && primarySection != null)
           ? FinancePhoneSectionControl(
@@ -753,6 +838,16 @@ class _FinanceViewState extends State<FinanceView> {
                           ),
                           actions: [
                             if (financeState.isSetupCompleted &&
+                                _isTransactionsDestination(activeDestination))
+                              DaywellIconButton(
+                                key: FinanceView.wideSearchButtonKey,
+                                icon: DaywellIcons.search,
+                                tooltip: 'Search transactions',
+                                semanticLabel: 'Search transactions',
+                                foregroundColor: semantic.labelPrimary,
+                                onPressed: _requestTransactionsSearch,
+                              ),
+                            if (financeState.isSetupCompleted &&
                                 activeDestination ==
                                     FinanceDestination.accounts)
                               DaywellIconButton(
@@ -821,6 +916,10 @@ class _FinanceViewState extends State<FinanceView> {
                                       FinanceDestination.smsDrafts
                                   ? _pendingSmsDraftInspect
                                   : null,
+                              requestedTransactionsSearchNonce:
+                                  _isTransactionsDestination(activeDestination)
+                                      ? _pendingTransactionsSearchNonce
+                                      : null,
                               onInspectSmsDraft: _openSmsDraftDetail,
                               onOpenSmsImport: _openSmsImportScreen,
                               onOpenSmsReviewInTransactions:
@@ -917,6 +1016,91 @@ class _FinanceViewState extends State<FinanceView> {
           },
         ),
       ),
+    );
+  }
+}
+
+enum _FinanceHeaderMenuAction {
+  searchTransactions,
+  financeTools,
+  moreSettings,
+}
+
+class _FinanceHeaderSmsButton extends StatelessWidget {
+  final Key buttonKey;
+  final Key badgeKey;
+  final int pendingCount;
+  final VoidCallback onPressed;
+
+  const _FinanceHeaderSmsButton({
+    required this.buttonKey,
+    required this.badgeKey,
+    required this.pendingCount,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final colorScheme = Theme.of(context).colorScheme;
+    final bool showBadge = pendingCount > 0;
+    final String badgeText = pendingCount > 99 ? '99+' : '$pendingCount';
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        DaywellIconButton(
+          key: buttonKey,
+          icon: DaywellIcons.sms,
+          tooltip: showBadge ? 'SMS Inbox ($pendingCount)' : 'SMS Inbox',
+          semanticLabel: showBadge
+              ? 'SMS Inbox, $pendingCount awaiting review'
+              : 'SMS Inbox',
+          foregroundColor: semantic.labelPrimary,
+          onPressed: onPressed,
+        ),
+        if (showBadge)
+          PositionedDirectional(
+            top: 4,
+            end: 4,
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: Container(
+                  key: badgeKey,
+                  constraints: const BoxConstraints(
+                    minWidth: 18,
+                    minHeight: 18,
+                  ),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: metrics.spacingXs,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: semantic.tint,
+                    borderRadius:
+                        BorderRadius.circular(metrics.smallRadius + 6),
+                    border: Border.all(
+                      color: semantic.groupedBackground,
+                      width: 1.5,
+                    ),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    badgeText,
+                    style: DaywellTypography.caption2(
+                      color: colorScheme.onPrimary,
+                    ).copyWith(
+                      fontWeight: FontWeight.w700,
+                      height: 1.0,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

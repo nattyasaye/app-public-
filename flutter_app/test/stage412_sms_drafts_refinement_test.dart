@@ -9,6 +9,7 @@ import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
+import 'package:personal_management_app/ui/screens/finance_view.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -352,15 +353,17 @@ void main() {
         expect(find.text('Ignore'), findsOneWidget);
         expect(find.text('Approve & Record Transaction'), findsNothing);
 
-        // Verify Stage C4/C4.1 banner opens SMS Inbox with fee context
-        // while keeping the non-ledger notice excluded from Needs Review.
+        // Stage C7: pending SMS banner is removed from Transactions; parent
+        // header SMS Inbox badge opens review with fee context while excluding
+        // the non-ledger notice from Needs Review.
         tester.view.physicalSize = const Size(420, 920);
         await tester.pumpWidget(
           MaterialApp(
             theme: DaywellTheme.light,
             home: Scaffold(
-              body: FinanceTransactionsTab(
+              body: FinanceView(
                 controller: fixture.controller,
+                requestedTab: (tabIndex: 1, nonce: 1),
               ),
             ),
           ),
@@ -373,13 +376,13 @@ void main() {
         );
         expect(
           find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
-          findsOneWidget,
+          findsNothing,
         );
-        expect(find.text('1 pending SMS draft to review'), findsOneWidget);
-        expect(find.text('Review'), findsOneWidget);
+        expect(find.textContaining('pending SMS draft'), findsNothing);
+        expect(find.byKey(FinanceView.phoneSmsInboxBadgeKey), findsOneWidget);
+        expect(find.byTooltip('SMS Inbox (1)'), findsOneWidget);
 
-        await tester
-            .tap(find.byKey(FinanceTransactionsTab.pendingSmsBannerKey));
+        await tester.tap(find.byKey(FinanceView.phoneSmsInboxButtonKey));
         await tester.pumpAndSettle();
 
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);

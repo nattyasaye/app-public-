@@ -133,7 +133,7 @@ void main() {
 
   group('Stage C5 — Compact Ledger Rows & Exact Principal/Fee Formula', () {
     testWidgets(
-      '1. displays exact principal 60.00 ETB above prominent 60.00 + 0.61 = 60.61 ETB formula on quiet two-line row',
+      '1. displays single right-aligned total -60.61 ETB with no inline fee formula while preserving TalkBack breakdown',
       (WidgetTester tester) async {
         final fixture = await _createFixture(tester);
         await tester.runAsync(() async {
@@ -164,34 +164,26 @@ void main() {
         final rowWidget = tester.widget<DaywellListRow>(rowFinder);
         expect(rowWidget.showChevron, isFalse);
 
-        final principalFinder = find.descendant(
+        // Stage C7: inline principal+fee formula removed; single right-aligned amount shown.
+        expect(
+          find.descendant(
+            of: rowFinder,
+            matching: find.text('60.00 + 0.61 = 60.61 ETB'),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: rowFinder,
+            matching: find.textContaining(' = '),
+          ),
+          findsNothing,
+        );
+        final amountFinder = find.descendant(
           of: rowFinder,
-          matching: find.text('60.00 ETB'),
+          matching: find.text('-60.61 ETB'),
         );
-        final formulaFinder = find.descendant(
-          of: rowFinder,
-          matching: find.text('60.00 + 0.61 = 60.61 ETB'),
-        );
-        expect(principalFinder, findsOneWidget);
-        expect(formulaFinder, findsOneWidget);
-
-        final principalText = tester.widget<Text>(principalFinder);
-        final formulaAmountFinder = find.ancestor(
-          of: formulaFinder,
-          matching: find.byType(FinanceAmountText),
-        );
-        final formulaWidget =
-            tester.widget<FinanceAmountText>(formulaAmountFinder);
-        final principalSize = principalText.style?.fontSize ?? 0;
-        expect(principalSize, greaterThan(0));
-        expect(formulaWidget.isProminent, isTrue);
-        // Principal top line uses footnote (13sp) < prominent headline (17sp).
-        expect(principalSize, lessThan(17));
-
-        // Vertical hierarchy: principal appears above formula on the row.
-        final principalRect = tester.getRect(principalFinder);
-        final formulaRect = tester.getRect(formulaFinder);
-        expect(principalRect.top, lessThan(formulaRect.top));
+        expect(amountFinder, findsOneWidget);
 
         // Row keeps concise context without repeating title.
         expect(
@@ -201,6 +193,12 @@ void main() {
           ),
           findsOneWidget,
         );
+
+        // TalkBack semantic label still exposes full principal/fee/total breakdown.
+        final semData = tester.getSemantics(rowFinder).getSemanticsData();
+        expect(semData.label, contains('60.00 ETB'));
+        expect(semData.label, contains('0.61 ETB'));
+        expect(semData.label, contains('60.61 ETB'));
       },
     );
 
@@ -255,11 +253,10 @@ void main() {
         expect(find.text('500.00 ETB'), findsOneWidget);
         expect(find.text('-500.00 ETB'), findsNothing);
 
-        // Transfer with fee shows additive formula cleanly.
-        expect(find.text('200.00 ETB'), findsOneWidget);
-        expect(find.text('200.00 + 5.00 = 205.00 ETB'), findsOneWidget);
-        // Only the fee transfer produces a formula.
-        expect(find.textContaining(' = '), findsOneWidget);
+        // Stage C7: transfer with fee shows single amount with no inline formula.
+        expect(find.text('205.00 ETB'), findsOneWidget);
+        expect(find.text('200.00 + 5.00 = 205.00 ETB'), findsNothing);
+        expect(find.textContaining(' = '), findsNothing);
       },
     );
 
@@ -426,9 +423,9 @@ void main() {
         await tester.binding.handlePopRoute();
         await _settle(tester);
 
-        // Lend row: formula + "Your bank fee" + "Lent".
-        expect(find.text('500.00 ETB'), findsOneWidget);
-        expect(find.text('500.00 + 3.00 = 503.00 ETB'), findsOneWidget);
+        // Lend row: single total amount (no inline formula) + "Your bank fee" + "Lent".
+        expect(find.text('500.00 + 3.00 = 503.00 ETB'), findsNothing);
+        expect(find.textContaining('503.00 ETB'), findsOneWidget);
         expect(find.textContaining('Your bank fee'), findsOneWidget);
         expect(find.textContaining('Lent'), findsOneWidget);
 
@@ -725,8 +722,7 @@ void main() {
         // Nov 12, Nov 10, and Sep 1 (2 seeded opening balances).
         expect(find.byType(DaywellGroupedSection), findsNWidgets(3));
 
-        await tester
-            .tap(find.byKey(FinanceTransactionsTab.searchToggleButtonKey));
+        await tester.drag(find.byType(ListView).first, const Offset(0, 180));
         await _settle(tester);
         await tester.enterText(
           find.byKey(FinanceTransactionsTab.searchFieldKey),

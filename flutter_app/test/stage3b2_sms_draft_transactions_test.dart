@@ -589,13 +589,14 @@ void main() {
         expect(find.text('Not in balances yet'), findsNothing);
         expect(find.text('\u2212310.00 ETB'), findsNothing);
 
-        // Compact conditional pending SMS banner links to canonical SMS Inbox
+        // Stage C7: pending SMS banner removed from Transactions list; badge lives in header.
         expect(
           find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
-          findsOneWidget,
+          findsNothing,
         );
-        expect(find.text('1 pending SMS draft to review'), findsOneWidget);
-        expect(find.text('Review'), findsOneWidget);
+        expect(find.textContaining('pending SMS draft'), findsNothing);
+        expect(find.byKey(FinanceView.phoneSmsInboxBadgeKey), findsOneWidget);
+        expect(find.byTooltip('SMS Inbox (1)'), findsOneWidget);
 
         final txListScrollable = find
             .descendant(
@@ -613,17 +614,8 @@ void main() {
         );
         expect(postedDinnerFinder, findsOneWidget);
 
-        // Tapping banner opens canonical SMS Inbox landed on Needs Review
-        final bannerFinder =
-            find.byKey(FinanceTransactionsTab.pendingSmsBannerKey);
-        await tester.scrollUntilVisible(
-          bannerFinder,
-          -150,
-          scrollable: txListScrollable,
-        );
-        await tester.ensureVisible(bannerFinder);
-        await tester.pumpAndSettle();
-        await tester.tap(bannerFinder);
+        // Tapping header SMS Inbox button opens canonical SMS Inbox landed on Needs Review.
+        await tester.tap(find.byKey(FinanceView.phoneSmsInboxButtonKey));
         await tester.pumpAndSettle();
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
         expect(find.text('Needs Review (1)'), findsOneWidget);

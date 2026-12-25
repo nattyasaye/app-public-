@@ -223,3 +223,17 @@ Every future Flutter UI module or UI modification MUST:
 4. Consume `DaywellTheme`, `DaywellTypography`, `context.daywellColors`, `context.daywellMetrics`, `context.daywellHairline`, `DaywellIcons`, `DaywellIconSize`, and `shared_ui_widgets.dart` / `finance_shared_widgets.dart` primitives (and opt migrated Finance surfaces into `flutter.iosMigrated` only when their migration stage lands).
 5. Keep loading, empty, error, confirmation, and validation patterns standardized (`DaywellContentState`, `DaywellStatusBanner`, `DaywellConfirmationDialog`, `DaywellUnsavedChangesDialog`, `DaywellEmptyState`), and preserve accessibility (`48dp` interactive touch targets, contrast >= 4.5:1 per `E1`–`E3`, system text scaling, Ethiopic script legibility).
 6. Run `npm run check-ui`, `npm run lint`, and `npm test` locally, plus `dart format`, `flutter analyze`, and `flutter test` in CI/Flutter environments, and update `ui-design-system.md` **within the same stage**.
+
+### 7.3 Finance Stage C7 — Transactions Visual Cleanup & Ledger Refinement
+- **Status:** `Implemented` (code, affected test compatibility updates, and Stage C7/C7.1 widget tests complete; Flutter verification — `dart format`, `flutter analyze`, `flutter test`, APK build, and physical-device review — remains **Unverified** in this local container because Flutter/Dart SDKs are not installed and must run in CI).
+- **Header & Navigation Hierarchy (Phone `<600dp`):**
+  - `FinanceView` primary phone header exposes strictly two actions: SMS Inbox (`DaywellIcons.sms`, circular badge rendered only when `pendingSmsDraftCount > 0`) and More (`•••`, `FinanceOverflowMenuButton`) containing *Search transactions* (on Transactions destinations), *Finance Tools*, and *More & Settings*.
+  - `FinanceTransactionsTab` omits the duplicate `Transactions` sub-header, standalone search/SMS icon row, permanent pending SMS banner, and permanent Daily Finance Review card (underlying `DailyRhythmController` scheduling/completion/undo/reset flows remain unchanged).
+- **Search & Filter Strip:**
+  - Search is hidden by default and revealed via pull-down at the top of the list (both `ClampingScrollPhysics` overscroll and `BouncingScrollPhysics` negative offset) or *More → Search transactions* (plus wide-layout AppBar search button). `Cancel` clears query, dismisses focus, and collapses the bar.
+  - Filter chip strip sits directly beneath the segmented control with `metrics.screenMarginHorizontal` (`16px`) outer padding, `metrics.spacingSm` (`8px`) chip gaps, and `>=48dp` interactive targets.
+- **Ledger Row & Spacing Contracts:**
+  - `DaywellListRow` gained an optional `trailingSpacing` parameter (defaulting to `metrics.spacingSm`, leaving non-Finance modules unchanged); Transactions rows pass `metrics.spacingCompact` (`12px`).
+  - Transactions rows use a 3-slot anatomy: circular leading icon (`BoxShape.circle`, `36dp`), 1-line title + compact subtitle (dropping redundant `SMS`, `Edited`, and ordinary `Bank fee` tags while keeping special-case context), and a single right-aligned tabular amount with no inline principal-plus-fee formula and no trailing chevron. Full principal/fee/total breakdowns remain in `FinanceTransactionDetailSheet` and TalkBack semantics.
+  - Inset-grouped date sections (`DaywellGroupedSection.finance`) retain dual Ethiopian/Gregorian headers with separators indented to the text column (`DaywellGroupedSection.leadingIconSeparatorIndent`).
+

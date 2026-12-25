@@ -325,13 +325,17 @@ void main() {
             findsOneWidget);
         expect(find.byType(FinanceOverviewTab), findsOneWidget);
 
-        // Approved Finance-specific header cleanup hides + Record and Quick
-        // Capture while keeping Finance More and global More & Settings.
+        // Stage C7: primary phone header keeps strictly SMS Inbox + More menu
+        // (housing Finance Tools and global More & Settings); no + Record or Quick Capture.
         expect(find.byKey(FinanceView.recordButtonKey), findsNothing);
         expect(find.byKey(FinanceView.quickCaptureButtonKey), findsNothing);
-        expect(find.byKey(FinanceView.moreSettingsButtonKey), findsOneWidget);
+        expect(find.byKey(FinanceView.phoneSmsInboxButtonKey), findsOneWidget);
+        expect(find.byKey(FinanceView.phoneMoreMenuButtonKey), findsOneWidget);
 
-        await tester.tap(find.byKey(FinanceView.moreSettingsButtonKey));
+        await tester.tap(find.byKey(FinanceView.phoneMoreMenuButtonKey));
+        await _settle(tester);
+        await tester.tap(find.text('More & Settings'));
+        await _settle(tester);
         expect(quickCaptureOpened, 0);
         expect(moreSettingsOpened, 1);
 
@@ -354,8 +358,10 @@ void main() {
         await _settle(tester);
         expect(find.byType(FinancePlanTab), findsOneWidget);
 
-        // Open More screen built on Stage 3 DaywellGroupedSection + DaywellListRow.
-        await tester.tap(find.byKey(FinanceView.phoneMoreButtonKey));
+        // Open Finance Tools screen via Stage C7 header overflow menu.
+        await tester.tap(find.byKey(FinanceView.phoneMoreMenuButtonKey));
+        await _settle(tester);
+        await tester.tap(find.text('Finance Tools'));
         await _settle(tester);
         expect(find.byType(FinancePhoneMoreScreen), findsOneWidget);
         final moreScrollable = find
@@ -447,7 +453,9 @@ void main() {
         );
         expect(tester.takeException(), isNull);
 
-        await tester.tap(find.byKey(FinanceView.phoneMoreButtonKey));
+        await tester.tap(find.byKey(FinanceView.phoneMoreMenuButtonKey));
+        await _settle(tester);
+        await tester.tap(find.text('Finance Tools'));
         await _settle(tester);
         expect(find.byType(FinancePhoneMoreScreen), findsOneWidget);
         final darkMoreScrollable = find

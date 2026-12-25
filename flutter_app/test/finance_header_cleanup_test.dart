@@ -167,27 +167,27 @@ void main() {
         expect(find.byTooltip('Quick Capture'), findsNothing);
         expect(find.byTooltip('1-Tap Quick Capture'), findsNothing);
 
-        // Finance header uses compact single-row mode with Finance identity
-        // aligned directly beside Finance More and global More & Settings.
+        // Stage C7: compact single-row phone header with strictly 2 actions:
+        // SMS Inbox and More menu (•••).
         final navBar = tester.widget<DaywellNavBar>(find.byType(DaywellNavBar));
         expect(navBar.largeTitle, isFalse);
         final financeTitle = find.descendant(
           of: find.byType(DaywellNavBar),
           matching: find.text('Finance'),
         );
-        final phoneMore = find.byKey(FinanceView.phoneMoreButtonKey);
-        final globalMore = find.byKey(FinanceView.moreSettingsButtonKey);
+        final smsInbox = find.byKey(FinanceView.phoneSmsInboxButtonKey);
+        final moreMenu = find.byKey(FinanceView.phoneMoreMenuButtonKey);
         expect(financeTitle, findsOneWidget);
-        expect(phoneMore, findsOneWidget);
-        expect(globalMore, findsOneWidget);
+        expect(smsInbox, findsOneWidget);
+        expect(moreMenu, findsOneWidget);
+        expect(find.byKey(FinanceView.phoneMoreButtonKey), findsNothing);
         expect(
-          (tester.getCenter(financeTitle).dy - tester.getCenter(globalMore).dy)
+          (tester.getCenter(financeTitle).dy - tester.getCenter(moreMenu).dy)
               .abs(),
           lessThan(4.0),
         );
         expect(
-          (tester.getCenter(phoneMore).dy - tester.getCenter(globalMore).dy)
-              .abs(),
+          (tester.getCenter(smsInbox).dy - tester.getCenter(moreMenu).dy).abs(),
           lessThan(4.0),
         );
 
@@ -220,8 +220,10 @@ void main() {
         await _settle(tester);
         expect(find.byType(FinanceComposerSheet), findsNothing);
 
-        // Finance More destination remains accessible.
-        await tester.tap(phoneMore);
+        // Finance Tools destination remains accessible via header More menu.
+        await tester.tap(moreMenu);
+        await _settle(tester);
+        await tester.tap(find.text('Finance Tools'));
         await _settle(tester);
         expect(find.byType(FinancePhoneMoreScreen), findsOneWidget);
         expect(
@@ -235,8 +237,9 @@ void main() {
         expect(find.byKey(FinanceView.recordButtonKey), findsNothing);
         expect(find.byKey(FinanceView.quickCaptureButtonKey), findsNothing);
 
-        // Global More & Settings remains accessible from Finance.
-        await tester.tap(globalMore);
+        // Global More & Settings remains accessible from Finance Tools header.
+        final globalMoreOnTools = find.byKey(FinanceView.moreSettingsButtonKey);
+        await tester.tap(globalMoreOnTools);
         await _settle(tester);
         expect(find.byType(MoreView), findsOneWidget);
         expect(shell.activeSecondaryRoute, DaywellSecondaryRoute.more);
@@ -640,12 +643,12 @@ void main() {
           findsOneWidget,
         );
 
-        // Return to Finance -> shortcuts remain hidden.
+        // Return to Finance -> shortcuts remain hidden; 2-action header preserved.
         await tapBottomTab('Finance');
         expect(find.byKey(FinanceView.recordButtonKey), findsNothing);
         expect(find.byKey(FinanceView.quickCaptureButtonKey), findsNothing);
-        expect(find.byKey(FinanceView.phoneMoreButtonKey), findsOneWidget);
-        expect(find.byKey(FinanceView.moreSettingsButtonKey), findsOneWidget);
+        expect(find.byKey(FinanceView.phoneSmsInboxButtonKey), findsOneWidget);
+        expect(find.byKey(FinanceView.phoneMoreMenuButtonKey), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
@@ -691,8 +694,8 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(find.byKey(FinanceView.phoneMoreButtonKey), findsOneWidget);
-        expect(find.byKey(FinanceView.moreSettingsButtonKey), findsOneWidget);
+        expect(find.byKey(FinanceView.phoneSmsInboxButtonKey), findsOneWidget);
+        expect(find.byKey(FinanceView.phoneMoreMenuButtonKey), findsOneWidget);
         expect(find.byKey(FinanceView.recordButtonKey), findsNothing);
         expect(find.byKey(FinanceView.quickCaptureButtonKey), findsNothing);
         expect(find.byType(NavigationBar), findsOneWidget);

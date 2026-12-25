@@ -360,8 +360,10 @@ void main() {
         // so BOA Savings 4321 is first and CBE Checking 1111 is second.
         expect(selectedBeforeMore, 'acc-cbe');
 
-        // Enter Finance More and verify all 8 secondary destinations + setup row.
-        await tester.tap(find.byKey(FinanceView.phoneMoreButtonKey));
+        // Enter Finance Tools via Stage C7 overflow menu and verify all 8 secondary destinations + setup row.
+        await tester.tap(find.byKey(FinanceView.phoneMoreMenuButtonKey));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Finance Tools'));
         await tester.pumpAndSettle();
         expect(find.byType(FinancePhoneMoreScreen), findsOneWidget);
 
@@ -468,7 +470,9 @@ void main() {
         expect(selectedAfterMore, 'acc-cbe');
 
         // Re-open Account Setup keeps accounts safe and presents setup wizard.
-        await tester.tap(find.byKey(FinanceView.phoneMoreButtonKey));
+        await tester.tap(find.byKey(FinanceView.phoneMoreMenuButtonKey));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Finance Tools'));
         await tester.pumpAndSettle();
         final setupRow = find.byKey(FinancePhoneMoreScreen.reopenSetupKey);
         await tester.scrollUntilVisible(

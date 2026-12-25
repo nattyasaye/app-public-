@@ -32,6 +32,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
   final int? requestedShowVoidedNonce;
   final ({String entryId, int nonce})? requestedTransactionInspect;
   final ({String draftId, int nonce})? requestedSmsDraftInspect;
+  final int? requestedTransactionsSearchNonce;
   final void Function(String draftId)? onInspectSmsDraft;
   final VoidCallback? onOpenSmsImport;
   final VoidCallback? onOpenSmsReviewInTransactions;
@@ -83,6 +84,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
     this.requestedShowVoidedNonce,
     this.requestedTransactionInspect,
     this.requestedSmsDraftInspect,
+    this.requestedTransactionsSearchNonce,
     this.onInspectSmsDraft,
     this.onOpenSmsImport,
     this.onOpenSmsReviewInTransactions,
@@ -133,6 +135,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           dailyRhythmController: dailyRhythmController,
           requestedShowVoidedNonce: requestedShowVoidedNonce,
           requestedInspectEntry: requestedTransactionInspect,
+          requestedSearchOpenNonce: requestedTransactionsSearchNonce,
           viewMode: FinanceTransactionsViewMode.all,
           onOpenSmsDrafts: onOpenSmsImport ??
               () => onSelectDestination(FinanceDestination.smsDrafts),
@@ -223,6 +226,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           key: key,
           controller: controller,
           dailyRhythmController: dailyRhythmController,
+          requestedSearchOpenNonce: requestedTransactionsSearchNonce,
           viewMode: FinanceTransactionsViewMode.voidedOnly,
           isolateFilterState: true,
           onOpenSmsDrafts: onOpenSmsImport ??
@@ -234,6 +238,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           key: key,
           controller: controller,
           dailyRhythmController: dailyRhythmController,
+          requestedSearchOpenNonce: requestedTransactionsSearchNonce,
           viewMode: FinanceTransactionsViewMode.legacyOnly,
           isolateFilterState: true,
           onOpenSmsDrafts: onOpenSmsImport ??

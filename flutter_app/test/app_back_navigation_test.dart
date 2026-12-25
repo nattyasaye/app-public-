@@ -480,7 +480,9 @@ void main() {
       await settle(tester);
       expect(find.byType(FinanceTransactionsTab), findsOneWidget);
 
-      await tester.tap(find.byKey(FinanceView.phoneMoreButtonKey));
+      await tester.tap(find.byKey(FinanceView.phoneMoreMenuButtonKey));
+      await settle(tester);
+      await tester.tap(find.text('Finance Tools'));
       await settle(tester);
       expect(find.byType(FinancePhoneMoreScreen), findsOneWidget);
       final reportsNav = find.byKey(

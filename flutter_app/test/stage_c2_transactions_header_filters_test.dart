@@ -147,49 +147,43 @@ Future<({AppDatabase db, FinanceController controller})> _createFixture(
 void main() {
   group('Stage C2 — Transactions Header and Unified Filters', () {
     testWidgets(
-      '1. Title row keeps title, Search, and SMS Inbox; collapsible search preserves query on icon toggle and clears on Cancel/Clear',
+      '1. Duplicate sub-header and search/SMS rows are removed; pull-to-search opens Search transactions, Clear keeps open, Cancel clears and closes',
       (WidgetTester tester) async {
         await tester.binding.setSurfaceSize(const Size(393, 852));
         addTearDown(() => unawaited(tester.binding.setSurfaceSize(null)));
 
         final fixture = await _createFixture(tester);
-        var smsInboxOpened = 0;
 
         await tester.pumpWidget(
           _wrapHost(
             FinanceTransactionsTab(
               controller: fixture.controller,
-              onOpenSmsDrafts: () => smsInboxOpened += 1,
+              onOpenSmsDrafts: () {},
             ),
             disableAnimations: true,
           ),
         );
         await _settle(tester);
 
-        // Minimal title row: Transactions + Search + SMS Inbox; no + Record pill.
-        expect(find.text('Transactions'), findsOneWidget);
+        // Stage C7: no duplicate Transactions sub-header, no standalone search/SMS icon row, no + Record pill.
+        expect(find.text('Transactions'), findsNothing);
         expect(find.text('+ Record'), findsNothing);
         expect(
           find.byKey(FinanceTransactionsTab.searchToggleButtonKey),
-          findsOneWidget,
+          findsNothing,
         );
         expect(
           find.byKey(FinanceTransactionsTab.smsInboxButtonKey),
-          findsOneWidget,
+          findsNothing,
         );
         expect(find.byType(DaywellSearchField), findsNothing);
 
-        // SMS Inbox callback fires identically.
-        await tester.tap(find.byKey(FinanceTransactionsTab.smsInboxButtonKey));
-        await _settle(tester);
-        expect(smsInboxOpened, 1);
-
-        // Expand search -> DaywellSearchField appears with Cancel control.
-        await tester
-            .tap(find.byKey(FinanceTransactionsTab.searchToggleButtonKey));
+        // Pull down at top of list to reveal Search transactions field with Cancel control.
+        await tester.drag(find.byType(ListView).first, const Offset(0, 180));
         await _settle(tester);
         expect(
             find.byKey(FinanceTransactionsTab.searchFieldKey), findsOneWidget);
+        expect(find.text('Search transactions...'), findsOneWidget);
         expect(find.text('Cancel'), findsOneWidget);
 
         // Type query and confirm filtering.
@@ -217,7 +211,7 @@ void main() {
             find.byKey(FinanceTransactionsTab.searchFieldKey), findsOneWidget);
         expect(find.text('Monthly Salary'), findsOneWidget);
 
-        // Re-enter query, collapse via header Search toggle -> query retained!
+        // Re-enter query; Cancel clears query, closes search, and restores rows.
         await tester.enterText(
           find.descendant(
             of: find.byKey(FinanceTransactionsTab.searchFieldKey),
@@ -226,19 +220,6 @@ void main() {
           'Monthly Salary',
         );
         await _settle(tester);
-        await tester
-            .tap(find.byKey(FinanceTransactionsTab.searchToggleButtonKey));
-        await _settle(tester);
-        expect(find.byType(DaywellSearchField), findsNothing);
-        expect(fixture.controller.state.searchQuery, 'Monthly Salary');
-        expect(find.text('Weekly Groceries'), findsNothing);
-
-        // Re-open search -> query still present; Cancel closes AND clears query.
-        await tester
-            .tap(find.byKey(FinanceTransactionsTab.searchToggleButtonKey));
-        await _settle(tester);
-        expect(
-            find.byKey(FinanceTransactionsTab.searchFieldKey), findsOneWidget);
         await tester.tap(find.text('Cancel'));
         await _settle(tester);
         expect(find.byType(DaywellSearchField), findsNothing);
@@ -500,23 +481,15 @@ void main() {
               expect(
                 tester
                     .getSize(
-                      find.byKey(FinanceTransactionsTab.searchToggleButtonKey),
-                    )
-                    .height,
-                greaterThanOrEqualTo(48.0),
-              );
-              expect(
-                tester
-                    .getSize(
-                      find.byKey(FinanceTransactionsTab.smsInboxButtonKey),
-                    )
-                    .height,
-                greaterThanOrEqualTo(48.0),
-              );
-              expect(
-                tester
-                    .getSize(
                       find.byKey(FinanceTransactionsTab.filterChipKey('all')),
+                    )
+                    .height,
+                greaterThanOrEqualTo(48.0),
+              );
+              expect(
+                tester
+                    .getSize(
+                      find.byKey(FinanceTransactionsTab.moreFiltersButtonKey),
                     )
                     .height,
                 greaterThanOrEqualTo(48.0),
@@ -539,7 +512,7 @@ void main() {
     );
 
     testWidgets(
-      '5. voidedOnly and legacyOnly modes render scoped titles and hide Show Voided inside More Filters',
+      '5. voidedOnly and legacyOnly modes omit duplicate sub-header and hide Show Voided inside More Filters',
       (WidgetTester tester) async {
         await tester.binding.setSurfaceSize(const Size(393, 852));
         addTearDown(() => unawaited(tester.binding.setSurfaceSize(null)));
@@ -555,7 +528,8 @@ void main() {
           ),
         );
         await _settle(tester);
-        expect(find.text('Voided Entries'), findsOneWidget);
+        // Secondary title is rendered by parent FinanceView nav bar, not duplicated in tab.
+        expect(find.text('Voided Entries'), findsNothing);
         final moreChip = find.byKey(
           FinanceTransactionsTab.moreFiltersButtonKey,
         );
@@ -579,7 +553,7 @@ void main() {
           ),
         );
         await _settle(tester);
-        expect(find.text('Legacy Archive'), findsOneWidget);
+        expect(find.text('Legacy Archive'), findsNothing);
         await tester.ensureVisible(moreChip);
         await _settle(tester);
         await tester.tap(moreChip);

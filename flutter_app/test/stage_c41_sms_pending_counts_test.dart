@@ -9,6 +9,7 @@ import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
+import 'package:personal_management_app/ui/screens/finance_view.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_phone_navigation.dart';
 
 import 'support/sqlite_test_helper.dart';
@@ -166,14 +167,16 @@ void main() {
         expect(fixture.controller.state.pendingSmsDraftCount, 2);
 
         await tester.pumpWidget(
-          _wrapHost(FinanceTransactionsTab(controller: fixture.controller)),
+          _wrapHost(FinanceView(controller: fixture.controller)),
         );
         await _settle(tester);
-        expect(find.text('2 pending SMS drafts to review'), findsOneWidget);
+        expect(
+          find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
+          findsNothing,
+        );
         expect(find.byTooltip('SMS Inbox (2)'), findsOneWidget);
 
-        await tester
-            .tap(find.byKey(FinanceTransactionsTab.pendingSmsBannerKey));
+        await tester.tap(find.byKey(FinanceView.phoneSmsInboxButtonKey));
         await _settle(tester);
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
         expect(find.text('Needs Review (2)'), findsOneWidget);
@@ -240,13 +243,16 @@ void main() {
         expect(state.pendingSmsDraftCount, 1);
 
         await tester.pumpWidget(
-          _wrapHost(FinanceTransactionsTab(controller: fixture.controller)),
+          _wrapHost(FinanceView(controller: fixture.controller)),
         );
         await _settle(tester);
-        expect(find.text('1 pending SMS draft to review'), findsOneWidget);
+        expect(
+          find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
+          findsNothing,
+        );
         expect(find.byTooltip('SMS Inbox (1)'), findsOneWidget);
 
-        await tester.tap(find.byKey(FinanceTransactionsTab.smsInboxButtonKey));
+        await tester.tap(find.byKey(FinanceView.phoneSmsInboxButtonKey));
         await _settle(tester);
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
         expect(find.text('Needs Review (1)'), findsOneWidget);
@@ -380,14 +386,16 @@ void main() {
         expect(state.pendingSmsDraftCount, 2);
 
         await tester.pumpWidget(
-          _wrapHost(FinanceTransactionsTab(controller: fixture.controller)),
+          _wrapHost(FinanceView(controller: fixture.controller)),
         );
         await _settle(tester);
-        expect(find.text('2 pending SMS drafts to review'), findsOneWidget);
+        expect(
+          find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
+          findsNothing,
+        );
         expect(find.byTooltip('SMS Inbox (2)'), findsOneWidget);
 
-        await tester
-            .tap(find.byKey(FinanceTransactionsTab.pendingSmsBannerKey));
+        await tester.tap(find.byKey(FinanceView.phoneSmsInboxButtonKey));
         await _settle(tester);
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
         expect(find.text('Needs Review (2)'), findsOneWidget);
@@ -432,11 +440,14 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapHost(FinanceTransactionsTab(controller: fixture.controller)),
+          _wrapHost(FinanceView(controller: fixture.controller)),
         );
         await _settle(tester);
         expect(fixture.controller.state.pendingSmsDraftCount, 1);
-        expect(find.text('1 pending SMS draft to review'), findsOneWidget);
+        expect(
+          find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
+          findsNothing,
+        );
         expect(find.byTooltip('SMS Inbox (1)'), findsOneWidget);
 
         // Ignoring one leg breaks the pair; the remaining active leg still counts as 1.
@@ -449,19 +460,15 @@ void main() {
           isEmpty,
         );
         expect(fixture.controller.state.pendingSmsDraftCount, 1);
-        expect(find.text('1 pending SMS draft to review'), findsOneWidget);
         expect(find.byTooltip('SMS Inbox (1)'), findsOneWidget);
 
-        // Ignoring the remaining leg collapses banner and clears icon badge count.
+        // Ignoring the remaining leg hides the badge and resets icon tooltip.
         await tester.runAsync(
           () => fixture.controller.dismissSmsDraft('c41-ir-out'),
         );
         await _settle(tester);
         expect(fixture.controller.state.pendingSmsDraftCount, 0);
-        expect(
-          find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
-          findsNothing,
-        );
+        expect(find.byKey(FinanceView.phoneSmsInboxBadgeKey), findsNothing);
         expect(find.byTooltip('SMS Inbox'), findsOneWidget);
 
         // Restoring both re-forms the matched pair and counts as 1 again.
@@ -477,7 +484,7 @@ void main() {
           1,
         );
         expect(fixture.controller.state.pendingSmsDraftCount, 1);
-        expect(find.text('1 pending SMS draft to review'), findsOneWidget);
+        expect(find.byKey(FinanceView.phoneSmsInboxBadgeKey), findsOneWidget);
         expect(find.byTooltip('SMS Inbox (1)'), findsOneWidget);
       },
     );

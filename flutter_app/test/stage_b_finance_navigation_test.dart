@@ -159,25 +159,24 @@ void main() {
         );
         await _settle(tester);
 
-        final toolsBtn = find.byKey(FinanceView.phoneMoreButtonKey);
-        final globalMoreBtn = find.byKey(FinanceView.moreSettingsButtonKey);
-        expect(toolsBtn, findsOneWidget);
-        expect(globalMoreBtn, findsOneWidget);
-        expect(
-          find.descendant(of: toolsBtn, matching: find.text('Tools')),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(of: toolsBtn, matching: find.text('More')),
-          findsNothing,
-        );
-        expect(find.byTooltip('More & Settings'), findsOneWidget);
+        final smsBtn = find.byKey(FinanceView.phoneSmsInboxButtonKey);
+        final moreMenuBtn = find.byKey(FinanceView.phoneMoreMenuButtonKey);
+        expect(smsBtn, findsOneWidget);
+        expect(moreMenuBtn, findsOneWidget);
+        expect(find.byKey(FinanceView.phoneMoreButtonKey), findsNothing);
+        expect(find.byKey(FinanceView.moreSettingsButtonKey), findsNothing);
 
-        await tester.tap(globalMoreBtn);
+        await tester.tap(moreMenuBtn);
+        await _settle(tester);
+        expect(find.text('Finance Tools'), findsOneWidget);
+        expect(find.text('More & Settings'), findsOneWidget);
+        await tester.tap(find.text('More & Settings'));
         await _settle(tester);
         expect(moreOpened, 1);
 
-        await tester.tap(toolsBtn);
+        await tester.tap(moreMenuBtn);
+        await _settle(tester);
+        await tester.tap(find.text('Finance Tools'));
         await _settle(tester);
         expect(find.byType(FinancePhoneMoreScreen), findsOneWidget);
         expect(find.text('Finance Tools'), findsOneWidget);

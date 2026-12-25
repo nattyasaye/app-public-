@@ -9,6 +9,7 @@ import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
+import 'package:personal_management_app/ui/screens/finance_view.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
@@ -443,8 +444,9 @@ void main() {
           MaterialApp(
             theme: DaywellTheme.light,
             home: Scaffold(
-              body: FinanceTransactionsTab(
+              body: FinanceView(
                 controller: fixture.controller,
+                requestedTab: (tabIndex: 1, nonce: 1),
               ),
             ),
           ),
@@ -457,14 +459,14 @@ void main() {
         );
         expect(
           find.byKey(FinanceTransactionsTab.pendingSmsBannerKey),
-          findsOneWidget,
+          findsNothing,
         );
-        expect(find.text('2 pending SMS drafts to review'), findsOneWidget);
-        expect(find.text('Review'), findsOneWidget);
+        expect(find.textContaining('pending SMS draft'), findsNothing);
+        expect(find.byKey(FinanceView.phoneSmsInboxBadgeKey), findsOneWidget);
+        expect(find.byTooltip('SMS Inbox (2)'), findsOneWidget);
 
-        // Tapping banner opens canonical SMS Inbox with both drafts.
-        await tester
-            .tap(find.byKey(FinanceTransactionsTab.pendingSmsBannerKey));
+        // Tapping header SMS Inbox opens canonical SMS Inbox with both drafts.
+        await tester.tap(find.byKey(FinanceView.phoneSmsInboxButtonKey));
         await tester.pumpAndSettle();
         expect(find.byType(FinanceSmsDraftsSheet), findsOneWidget);
         expect(find.text('Needs Review (2)'), findsOneWidget);
