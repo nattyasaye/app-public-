@@ -15,14 +15,14 @@ const String _kCbeId = 'acc-cbe';
 const String _kFoodCatId = 'cat-food';
 const String _kTransportCatId = 'cat-transport';
 const String _kFeeSms =
-    'Dear Customer, you have paid ETB 300.00 to Sample Cafe '
-    'with service charge of ETB 2.00 and VAT(15%) of ETB 0.30. '
-    'Total debited ETB 302.30 from account 1****5678 on 22/11/2026 10:20:00. '
+    'Dear Customer, your account 1****5678 has been debited with ETB 300.00 '
+    'to Sample Cafe. Service charge ETB 2.00 and VAT(15%) of ETB 0.30. '
+    'Total debited ETB 302.30. On 22/11/2026 10:20:00. '
     'Your current balance is ETB 9,697.70. '
     'https://apps.cbe.com.et:100/?id=FT26326SPLIT1';
 const String _kNoFeeSms =
-    'Dear Customer, you have paid ETB 300.00 to Corner Market '
-    'from account 1****5678 on 22/11/2026 11:05:00. '
+    'Dear Customer, your account 1****5678 has been debited with ETB 300.00 '
+    'to Corner Market. On 22/11/2026 11:05:00. '
     'Your current balance is ETB 9,397.70. '
     'https://apps.cbe.com.et:100/?id=FT26326SPLIT2';
 
@@ -543,13 +543,19 @@ void main() {
             findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        await tester.tap(
-          find.byKey(const ValueKey<String>('sms_split_indicator_2')),
+        final split3Dot = find.byKey(
+          const ValueKey<String>('sms_split_indicator_2'),
         );
+        await tester.ensureVisible(split3Dot);
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-3')),
+        await tester.tap(split3Dot);
+        await tester.pumpAndSettle();
+        final split3Row = find.byKey(
+          ValueKey<String>('sms_split_row_${draft.id}_split-3'),
         );
+        await tester.ensureVisible(split3Row);
+        await tester.pumpAndSettle();
+        await tester.tap(split3Row);
         await tester.pumpAndSettle();
 
         expect(
