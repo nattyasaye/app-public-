@@ -4681,8 +4681,8 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                             !FinanceSmsParsers.validateSmsSplitAllocations(
                               originalCents: totalReportedCents,
                               feeCents: feesCents,
-                              allocations: FinanceSmsParsers
-                                  .normalizeSplitFeeOwnership(
+                              allocations:
+                                  FinanceSmsParsers.normalizeSplitFeeOwnership(
                                 allocations: working.splitAllocations!,
                                 feeCents: feesCents,
                               ),
