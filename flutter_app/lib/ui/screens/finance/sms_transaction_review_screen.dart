@@ -611,7 +611,10 @@ class _SmsTransactionReviewScreenState
       reviewedSplitAllocations:
           selectedClass == SmsApprovalClassification.expense &&
                   values.isSplitActive
-              ? values.splitAllocations
+              ? FinanceSmsParsers.normalizeSplitFeeOwnership(
+                  allocations: values.splitAllocations!,
+                  feeCents: resolved.feeCents,
+                )
               : null,
       clearReviewedSplitAllocations:
           selectedClass != SmsApprovalClassification.expense ||
@@ -1514,16 +1517,13 @@ class _SmsTransactionReviewScreenState
                             ],
                           ),
                         );
-                        final amountTrigger = buildInlineHeroTrigger(
+                        final amountSummary = Padding(
                           key: const ValueKey<String>(
-                            'sms_review_amount_trigger',
+                            'sms_review_split_amount_summary',
                           ),
-                          semanticLabel:
-                              'Edit amount and fee: $principalText${resolved.feeCents > 0 ? ', fee $feeText' : ''}',
-                          onTap: () => _openAmountAndFeeEditor(
-                            draft,
-                            state,
-                            focusFee: false,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: metrics.spacingXs,
+                            vertical: metrics.spacingXxs,
                           ),
                           child: Column(
                             crossAxisAlignment: stackHeader
@@ -1532,15 +1532,13 @@ class _SmsTransactionReviewScreenState
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               FinanceAmountText(
-                                text: FinanceUiFormatters.formatEtbCents(
-                                  resolved.totalOutflowCents,
-                                ),
+                                text: principalText,
                                 tone: amountTone,
                                 maxLines: stackHeader ? 2 : 1,
                               ),
                               if (resolved.feeCents > 0)
                                 Text(
-                                  'Incl. $feeText fee',
+                                  'Fee $feeText · Total $totalText',
                                   style: DaywellTypography.withTabularFigures(
                                     DaywellTypography.caption2(
                                       color: semantic.labelSecondary,
@@ -1555,7 +1553,7 @@ class _SmsTransactionReviewScreenState
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               descTrigger,
-                              amountTrigger,
+                              amountSummary,
                             ],
                           );
                         }
@@ -1564,7 +1562,7 @@ class _SmsTransactionReviewScreenState
                           children: [
                             Expanded(child: descTrigger),
                             SizedBox(width: metrics.spacingXs),
-                            amountTrigger,
+                            amountSummary,
                           ],
                         );
                       },
@@ -2239,6 +2237,7 @@ class _SmsTransactionReviewScreenState
         isOnlyFeeOwner: false,
         feeCents: resolved.feeCents,
         feeCategoryName: feeCatName,
+        sourceAccountName: _accountName(state.accounts, values.accountId, ''),
         defaultOccurrenceDate: values.occurrenceDate,
         categories: state.categories,
         destAccounts: destAccounts,
@@ -2561,6 +2560,16 @@ class _SmsTransactionReviewScreenState
         principalTotalCents: resolved.principalCents,
         feeCents: resolved.feeCents,
       );
+      var otherEditableSum = 0;
+      if (currentSplit.length >= 3 && idx < currentSplit.length - 1) {
+        for (var i = 0; i < currentSplit.length - 1; i++) {
+          if (i == idx) continue;
+          otherEditableSum += FinanceSmsParsers.extractSplitPrincipalCents(
+            currentSplit[i],
+            resolved.feeCents,
+          );
+        }
+      }
       setState(() => _selectedSplitIndex = idx);
 
       final res = await showSmsSplitAllocationSheet(
@@ -2580,6 +2589,11 @@ class _SmsTransactionReviewScreenState
         isOnlyFeeOwner: resolved.feeCents > 0 && idx == currentOwnerIdx,
         feeCents: resolved.feeCents,
         feeCategoryName: feeCatName,
+        sourceAccountName: _accountName(state.accounts, values.accountId, ''),
+        otherEditablePrincipalsCents:
+            currentSplit.length >= 3 && idx < currentSplit.length - 1
+                ? otherEditableSum
+                : null,
         defaultOccurrenceDate: values.occurrenceDate,
         categories: state.categories,
         destAccounts: destAccounts,

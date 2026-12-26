@@ -169,7 +169,22 @@ class _SmsVerticalSplitEditorState extends State<SmsVerticalSplitEditor> {
           if (!mounted || !_pageController.hasClients) return;
           _pageController.jumpToPage(_currentIndex);
         });
+      } else {
+        _pageController.dispose();
+        _pageController = PageController(
+          initialPage: _currentIndex,
+          viewportFraction: _cardViewportFraction,
+        );
       }
+      return;
+    }
+    if (oldWidget.allocations.length < 2 && widget.allocations.length >= 2) {
+      _currentIndex = nextClamped;
+      _pageController.dispose();
+      _pageController = PageController(
+        initialPage: _currentIndex,
+        viewportFraction: _cardViewportFraction,
+      );
       return;
     }
     if (nextClamped != _currentIndex ||
@@ -302,21 +317,36 @@ class _SmsVerticalSplitEditorState extends State<SmsVerticalSplitEditor> {
     return baseViewportHeight + issueExtra + scaledExtra;
   }
 
+  /// Filters out ordinary arithmetic total-mismatch or manual fee-assignment
+  /// errors because the principal-only editor auto-balances totals and fee
+  /// ownership. Only genuine data-integrity errors remain visible here.
   List<String> _crossAllocationErrors(List<int> principals) {
     if (widget.validation.errors.isEmpty) return const <String>[];
     final rowPrefix = RegExp(r'^Portion (\d+):');
+    bool isOrdinaryBalanceOrFeeError(String msg) {
+      final lower = msg.toLowerCase();
+      return lower.contains('must be allocated before approval') ||
+          lower.contains('exceeds bank deduction') ||
+          lower.contains('which portion covers the bank transfer fee') ||
+          lower.contains('only one split portion can cover');
+    }
+
     return [
       for (final err in widget.validation.errors)
-        if (() {
-          final match = rowPrefix.firstMatch(err);
-          if (match == null) return true;
-          final idx = int.tryParse(match.group(1) ?? '');
-          if (idx == null || idx < 1 || idx > widget.allocations.length) {
-            return true;
-          }
-          return _rowIssue(widget.allocations[idx - 1], principals[idx - 1]) ==
-              null;
-        }())
+        if (!isOrdinaryBalanceOrFeeError(err) &&
+            (() {
+              final match = rowPrefix.firstMatch(err);
+              if (match == null) return true;
+              final idx = int.tryParse(match.group(1) ?? '');
+              if (idx == null || idx < 1 || idx > widget.allocations.length) {
+                return true;
+              }
+              return _rowIssue(
+                    widget.allocations[idx - 1],
+                    principals[idx - 1],
+                  ) ==
+                  null;
+            }()))
           err,
     ];
   }
@@ -358,8 +388,6 @@ class _SmsVerticalSplitEditorState extends State<SmsVerticalSplitEditor> {
       for (final row in widget.allocations)
         FinanceSmsParsers.extractSplitPrincipalCents(row, widget.feeCents),
     ];
-    final principalSum = principals.fold<int>(0, (sum, p) => sum + p);
-    final principalDiff = _effectivePrincipalTotalCents - principalSum;
     final hasAnyIssue = [
       for (var i = 0; i < count; i++)
         _rowIssue(widget.allocations[i], principals[i]) != null,
@@ -475,27 +503,11 @@ class _SmsVerticalSplitEditorState extends State<SmsVerticalSplitEditor> {
           children: [
             Expanded(
               child: Text(
-                principalDiff == 0
-                    ? 'Principal total: '
-                        '${FinanceUiFormatters.formatEtbCents(_effectivePrincipalTotalCents)}'
-                    : (principalDiff > 0
-                        ? 'Remaining principal: '
-                            '${FinanceUiFormatters.formatEtbCents(principalDiff)}'
-                        : 'Over principal by '
-                            '${FinanceUiFormatters.formatEtbCents(-principalDiff)}'),
-                key: principalDiff != 0
-                    ? const ValueKey<String>('sms_split_remaining_row')
-                    : null,
+                'Principal total: '
+                '${FinanceUiFormatters.formatEtbCents(_effectivePrincipalTotalCents)}',
                 style: DaywellTypography.withTabularFigures(
-                  DaywellTypography.caption1(
-                    color: principalDiff == 0
-                        ? semantic.labelSecondary
-                        : semantic.error,
-                  ),
-                ).copyWith(
-                  fontWeight:
-                      principalDiff == 0 ? FontWeight.w500 : FontWeight.w600,
-                ),
+                  DaywellTypography.caption1(color: semantic.labelSecondary),
+                ).copyWith(fontWeight: FontWeight.w500),
               ),
             ),
             SizedBox(width: metrics.spacingSm),
@@ -557,20 +569,22 @@ class _SmsVerticalSplitEditorState extends State<SmsVerticalSplitEditor> {
               key: ValueKey<String>('sms_split_indicator_$i'),
               borderRadius: BorderRadius.circular(metrics.smallRadius),
               onTap: () => _goToPage(i),
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: metrics.spacingXxs,
-                  vertical: metrics.spacingXs,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minWidth: 28.0,
+                  minHeight: 48.0,
                 ),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  width: i == safeIndex ? 18.0 : 7.0,
-                  height: 7.0,
-                  decoration: BoxDecoration(
-                    color: i == safeIndex
-                        ? semantic.tint
-                        : semantic.separatorOpaque,
-                    borderRadius: BorderRadius.circular(4.0),
+                child: Center(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    width: i == safeIndex ? 18.0 : 7.0,
+                    height: 7.0,
+                    decoration: BoxDecoration(
+                      color: i == safeIndex
+                          ? semantic.tint
+                          : semantic.separatorOpaque,
+                      borderRadius: BorderRadius.circular(4.0),
+                    ),
                   ),
                 ),
               ),
@@ -599,11 +613,13 @@ class _SmsVerticalSplitEditorState extends State<SmsVerticalSplitEditor> {
     final issue = _rowIssue(row, principalCents);
     final amountText = FinanceUiFormatters.formatEtbCents(principalCents);
 
-    final tone = switch (row.type) {
-      SmsSplitAllocationType.personalExpense => FinanceAmountTone.expense,
-      SmsSplitAllocationType.receivable => FinanceAmountTone.neutral,
-      SmsSplitAllocationType.transfer => FinanceAmountTone.transfer,
-    };
+    final tone = isAutoCalculated
+        ? FinanceAmountTone.neutral
+        : switch (row.type) {
+            SmsSplitAllocationType.personalExpense => FinanceAmountTone.expense,
+            SmsSplitAllocationType.receivable => FinanceAmountTone.neutral,
+            SmsSplitAllocationType.transfer => FinanceAmountTone.transfer,
+          };
 
     return Semantics(
       button: true,
@@ -611,7 +627,9 @@ class _SmsVerticalSplitEditorState extends State<SmsVerticalSplitEditor> {
           '${bearsFee ? ', fee included' : ''}'
           '${isAutoCalculated ? ', auto-calculated' : ''}',
       child: Material(
-        color: semantic.groupedSecondaryBackground,
+        color: isAutoCalculated
+            ? semantic.groupedBackground
+            : semantic.groupedSecondaryBackground,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(metrics.cardRadius),
           side: BorderSide(
@@ -652,6 +670,12 @@ class _SmsVerticalSplitEditorState extends State<SmsVerticalSplitEditor> {
                     ),
                     if (isAutoCalculated) ...[
                       SizedBox(width: metrics.spacingXs),
+                      Icon(
+                        DaywellIcons.lock,
+                        size: DaywellIconSize.xs,
+                        color: semantic.labelTertiary,
+                      ),
+                      SizedBox(width: metrics.spacingXxs),
                       Text(
                         'Auto-calculated',
                         style: DaywellTypography.caption2(
@@ -668,31 +692,28 @@ class _SmsVerticalSplitEditorState extends State<SmsVerticalSplitEditor> {
                       child: FinanceAmountText(
                         text: amountText,
                         tone: tone,
+                        isMuted: isAutoCalculated,
                         maxLines: 1,
                       ),
                     ),
                     if (bearsFee) ...[
                       SizedBox(width: metrics.spacingXs),
-                      Container(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: metrics.spacingXs,
-                          vertical: metrics.spacingXxs,
-                        ),
-                        decoration: BoxDecoration(
-                          color: semantic.groupedBackground,
-                          borderRadius:
-                              BorderRadius.circular(metrics.smallRadius),
-                          border: Border.all(
-                            color: semantic.separator,
-                            width: hairline,
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            DaywellIcons.check,
+                            size: DaywellIconSize.xs,
+                            color: semantic.tint,
                           ),
-                        ),
-                        child: Text(
-                          'Fee included',
-                          style: DaywellTypography.caption2(
-                            color: semantic.labelSecondary,
-                          ).copyWith(fontWeight: FontWeight.w600),
-                        ),
+                          SizedBox(width: metrics.spacingXxs),
+                          Text(
+                            'Fee included',
+                            style: DaywellTypography.caption2(
+                              color: semantic.labelSecondary,
+                            ).copyWith(fontWeight: FontWeight.w600),
+                          ),
+                        ],
                       ),
                     ],
                   ],
@@ -757,6 +778,8 @@ Future<SmsSplitAllocationSheetResult?> showSmsSplitAllocationSheet(
   required bool isOnlyFeeOwner,
   required int feeCents,
   required String feeCategoryName,
+  String? sourceAccountName,
+  int? otherEditablePrincipalsCents,
   required CalendarDate defaultOccurrenceDate,
   required List<TransactionCategoryModel> categories,
   required List<AccountModel> destAccounts,
@@ -788,6 +811,8 @@ Future<SmsSplitAllocationSheetResult?> showSmsSplitAllocationSheet(
       isOnlyFeeOwner: isOnlyFeeOwner,
       feeCents: feeCents,
       feeCategoryName: feeCategoryName,
+      sourceAccountName: sourceAccountName,
+      otherEditablePrincipalsCents: otherEditablePrincipalsCents,
       defaultOccurrenceDate: defaultOccurrenceDate,
       categories: categories,
       destAccounts: destAccounts,
@@ -814,6 +839,8 @@ class _SmsSplitAllocationSheetBody extends StatefulWidget {
   final bool isOnlyFeeOwner;
   final int feeCents;
   final String feeCategoryName;
+  final String? sourceAccountName;
+  final int? otherEditablePrincipalsCents;
   final CalendarDate defaultOccurrenceDate;
   final List<TransactionCategoryModel> categories;
   final List<AccountModel> destAccounts;
@@ -837,6 +864,8 @@ class _SmsSplitAllocationSheetBody extends StatefulWidget {
     required this.isOnlyFeeOwner,
     required this.feeCents,
     required this.feeCategoryName,
+    this.sourceAccountName,
+    this.otherEditablePrincipalsCents,
     required this.defaultOccurrenceDate,
     required this.categories,
     required this.destAccounts,
@@ -861,6 +890,7 @@ class _SmsSplitAllocationSheetBodyState
   String? _dueDate;
   late bool _includeFee;
   late List<PartyModel> _parties;
+  String? _amountError;
   String? _error;
   String? _feeHint;
 
@@ -934,16 +964,16 @@ class _SmsSplitAllocationSheetBodyState
     final principal = _parsedPrincipalCents;
     if (!widget.isAutoCalculatedFinal) {
       if (principal == null || principal <= 0) {
-        setState(
-          () => _error = 'Enter a valid principal greater than zero in ETB.',
-        );
+        setState(() {
+          _amountError = 'Enter a principal amount greater than zero.';
+          _error = null;
+        });
         return;
       }
       if (principal >= widget.principalTotalCents) {
         setState(() {
-          _error = 'Enter less than '
-              '${FinanceUiFormatters.formatEtbCents(widget.principalTotalCents)}'
-              ' so the remaining split stays above 0.00 ETB.';
+          _amountError = 'Amount must be less than the available principal.';
+          _error = null;
         });
         return;
       }
@@ -953,11 +983,11 @@ class _SmsSplitAllocationSheetBodyState
           widget.maxEditablePrincipalCents,
         );
         setState(() {
-          _error = widget.maxEditablePrincipalCents > 0
-              ? 'Max $maxLabel so Split ${widget.totalAllocations} stays '
-                  'above 0.00 ETB.'
-              : 'Reduce an earlier split so Split ${widget.totalAllocations} '
-                  'stays above 0.00 ETB.';
+          _amountError = widget.maxEditablePrincipalCents > 0
+              ? 'Amount must be less than the available principal (max '
+                  '$maxLabel).'
+              : 'Amount must be less than the available principal.';
+          _error = null;
         });
         return;
       }
@@ -1008,7 +1038,10 @@ class _SmsSplitAllocationSheetBodyState
           text: origText,
           selection: TextSelection.collapsed(offset: origText.length),
         );
-        setState(() => _error = null);
+        setState(() {
+          _amountError = null;
+          _error = null;
+        });
         return;
       }
     }
@@ -1064,11 +1097,18 @@ class _SmsSplitAllocationSheetBodyState
         ? widget.principalTotalCents - parsed
         : null;
 
+    final int? otherEditableCents = widget.otherEditablePrincipalsCents ??
+        (widget.totalAllocations >= 3 && widget.maxEditablePrincipalCents > 0
+            ? (widget.principalTotalCents -
+                widget.maxEditablePrincipalCents -
+                1)
+            : null);
     final int? autoFinalPreviewCents = (!widget.isAutoCalculatedFinal &&
             widget.totalAllocations >= 3 &&
             parsed != null &&
-            parsed > 0)
-        ? widget.maxEditablePrincipalCents + 1 - parsed
+            parsed > 0 &&
+            otherEditableCents != null)
+        ? widget.principalTotalCents - otherEditableCents - parsed
         : null;
 
     final showRemove = !widget.isNew && widget.canRemove;
@@ -1212,12 +1252,16 @@ class _SmsSplitAllocationSheetBodyState
                   controller: _amountCtrl,
                   label: 'Principal amount (ETB)',
                   hintText: '0.00',
+                  errorText: _amountError,
                   autofocus: widget.isNew,
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
-                  onChanged: (_) => setState(() => _error = null),
+                  onChanged: (_) => setState(() {
+                    _amountError = null;
+                    _error = null;
+                  }),
                 ),
-                if (siblingPreviewCents != null) ...[
+                if (siblingPreviewCents != null && _amountError == null) ...[
                   SizedBox(height: metrics.spacingXs),
                   Text(
                     siblingPreviewCents > 0
@@ -1226,8 +1270,7 @@ class _SmsSplitAllocationSheetBodyState
                                 '${FinanceUiFormatters.formatEtbCents(siblingPreviewCents)}.'
                             : 'Split 2 will update to '
                                 '${FinanceUiFormatters.formatEtbCents(siblingPreviewCents)}.')
-                        : 'Must be less than '
-                            '${FinanceUiFormatters.formatEtbCents(widget.principalTotalCents)}.',
+                        : 'Amount must be less than the available principal.',
                     style: DaywellTypography.caption1(
                       color: siblingPreviewCents > 0
                           ? semantic.labelSecondary
@@ -1235,16 +1278,13 @@ class _SmsSplitAllocationSheetBodyState
                     ),
                   ),
                 ],
-                if (autoFinalPreviewCents != null) ...[
+                if (autoFinalPreviewCents != null && _amountError == null) ...[
                   SizedBox(height: metrics.spacingXs),
                   Text(
                     autoFinalPreviewCents > 0
                         ? 'Split ${widget.totalAllocations} will update to '
                             '${FinanceUiFormatters.formatEtbCents(autoFinalPreviewCents)}.'
-                        : 'Max '
-                            '${FinanceUiFormatters.formatEtbCents(widget.maxEditablePrincipalCents)}'
-                            ' so Split ${widget.totalAllocations} stays above '
-                            '0.00 ETB.',
+                        : 'Amount must be less than the available principal.',
                     style: DaywellTypography.caption1(
                       color: autoFinalPreviewCents > 0
                           ? semantic.labelSecondary
@@ -1264,6 +1304,15 @@ class _SmsSplitAllocationSheetBodyState
               SizedBox(height: metrics.spacingCompact),
               DaywellGroupedSection.finance(
                 children: [
+                  if (widget.sourceAccountName != null &&
+                      widget.sourceAccountName!.trim().isNotEmpty)
+                    DaywellListRow(
+                      key:
+                          const ValueKey<String>('sms_split_sheet_account_row'),
+                      contentPadding: compactRowPadding,
+                      title: 'Account',
+                      trailingValue: widget.sourceAccountName!.trim(),
+                    ),
                   DaywellListRow(
                     key: const ValueKey<String>('sms_split_sheet_date_row'),
                     contentPadding: compactRowPadding,
@@ -1400,8 +1449,7 @@ class _SmsSplitAllocationSheetBodyState
                     DaywellSwitchTile.finance(
                       key: const ValueKey<String>('sms_split_sheet_fee_toggle'),
                       title: 'Include transaction fee',
-                      subtitle: '${FinanceUiFormatters.formatEtbCents(widget.feeCents)}'
-                          ' stays your expense (${widget.feeCategoryName}).',
+                      subtitle: 'Stays your expense (${widget.feeCategoryName})',
                       value: _includeFee,
                       onChanged: (v) {
                         if (!v && widget.isOnlyFeeOwner) {

@@ -586,5 +586,263 @@ void main() {
         expect(find.text('Updated final'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'Inline validation rejects > principal with exact copy, hides ordinary '
+      'mismatch banners, and keeps Account row read-only',
+      (WidgetTester tester) async {
+        final fixture = await _createFixture(tester);
+        await tester.runAsync(() async {
+          await fixture.controller.importSmsMessages(
+            rawMessages: const [_kFeeSms],
+            receivedAtUtc: DateTime.utc(2026, 11, 22, 10, 20),
+          );
+          final imported = fixture.controller.state.smsDrafts.single;
+          await fixture.controller.updateSmsDraftReview(
+            draftId: imported.id,
+            reviewedSplitAllocations: const [
+              SmsSplitAllocationModel(
+                id: 'split-1',
+                type: SmsSplitAllocationType.personalExpense,
+                amountCents: 10230,
+                occurrenceDate: '2026-11-22',
+                categoryId: _kFoodCatId,
+                description: 'Part 1',
+                feeAssigned: true,
+              ),
+              SmsSplitAllocationModel(
+                id: 'split-2',
+                type: SmsSplitAllocationType.personalExpense,
+                amountCents: 12000,
+                occurrenceDate: '2026-11-22',
+                categoryId: _kTransportCatId,
+                description: 'Part 2',
+              ),
+              SmsSplitAllocationModel(
+                id: 'split-3',
+                type: SmsSplitAllocationType.personalExpense,
+                amountCents: 8000,
+                occurrenceDate: '2026-11-22',
+                categoryId: _kFoodCatId,
+                description: 'Part 3',
+              ),
+            ],
+          );
+        });
+        final draft = fixture.controller.state.smsDrafts.single;
+
+        await tester.pumpWidget(
+          _wrap(
+            SmsTransactionReviewScreen(
+              controller: fixture.controller,
+              draftId: draft.id,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Split-mode parent summary displays parsed principal read-only.
+        expect(
+          find.byKey(
+            const ValueKey<String>('sms_review_split_amount_summary'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('sms_review_amount_trigger')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('sms_split_validation_banner')),
+          findsNothing,
+        );
+
+        // Open Split 1 and enter > principal total (350.00 > 300.00).
+        await tester.tap(
+          find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-1')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('sms_split_sheet_account_row')),
+          findsOneWidget,
+        );
+        expect(find.text('CBE Main'), findsWidgets);
+
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('sms_split_sheet_amount_field')),
+          '350.00',
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_split_sheet_save_btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Amount must be less than the available principal.'),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('sms_split_sheet_error_banner')),
+          findsNothing,
+        );
+
+        // Enter value making Split 3 <= 0 (180.00 + 120.00 = 300.00).
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('sms_split_sheet_amount_field')),
+          '180.00',
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_split_sheet_save_btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining(
+            'Amount must be less than the available principal',
+          ),
+          findsOneWidget,
+        );
+
+        // Cancel preserves previous valid values (100.00 / 120.00 / 80.00).
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_split_sheet_cancel_btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('100.00 ETB'), findsWidgets);
+        expect(find.text('120.00 ETB'), findsWidgets);
+        expect(find.text('80.00 ETB'), findsWidgets);
+      },
+    );
+
+    testWidgets(
+      '4-split horizontal swipe works and Save/Reopen preserves fee ownership '
+      'and principal values',
+      (WidgetTester tester) async {
+        final fixture = await _createFixture(tester);
+        await tester.runAsync(() async {
+          await fixture.controller.importSmsMessages(
+            rawMessages: const [_kFeeSms],
+            receivedAtUtc: DateTime.utc(2026, 11, 22, 10, 20),
+          );
+          final imported = fixture.controller.state.smsDrafts.single;
+          await fixture.controller.updateSmsDraftReview(
+            draftId: imported.id,
+            reviewedSplitAllocations: const [
+              SmsSplitAllocationModel(
+                id: 'split-1',
+                type: SmsSplitAllocationType.personalExpense,
+                amountCents: 6230,
+                occurrenceDate: '2026-11-22',
+                categoryId: _kFoodCatId,
+                description: 'One',
+                feeAssigned: true,
+              ),
+              SmsSplitAllocationModel(
+                id: 'split-2',
+                type: SmsSplitAllocationType.personalExpense,
+                amountCents: 7000,
+                occurrenceDate: '2026-11-22',
+                categoryId: _kTransportCatId,
+                description: 'Two',
+              ),
+              SmsSplitAllocationModel(
+                id: 'split-3',
+                type: SmsSplitAllocationType.personalExpense,
+                amountCents: 8000,
+                occurrenceDate: '2026-11-22',
+                categoryId: _kFoodCatId,
+                description: 'Three',
+              ),
+              SmsSplitAllocationModel(
+                id: 'split-4',
+                type: SmsSplitAllocationType.personalExpense,
+                amountCents: 9000,
+                occurrenceDate: '2026-11-22',
+                categoryId: _kTransportCatId,
+                description: 'Four',
+              ),
+            ],
+          );
+        });
+        final draft = fixture.controller.state.smsDrafts.single;
+
+        await tester.pumpWidget(
+          _wrap(
+            SmsTransactionReviewScreen(
+              key: const ValueKey<String>('review_open_1'),
+              controller: fixture.controller,
+              draftId: draft.id,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('1 of 4'), findsOneWidget);
+        expect(find.text('Max 4 splits'), findsOneWidget);
+
+        final pageView =
+            find.byKey(ValueKey<String>('sms_split_pageview_${draft.id}'));
+        await tester.drag(pageView, const Offset(-280, 0));
+        await tester.pumpAndSettle();
+        expect(find.text('2 of 4'), findsOneWidget);
+
+        // Move fee toggle onto Split 2 without changing principals.
+        await tester.tap(
+          find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-2')),
+        );
+        await tester.pumpAndSettle();
+        final feeToggle = find.byKey(
+          const ValueKey<String>('sms_split_sheet_fee_toggle'),
+        );
+        await tester.ensureVisible(feeToggle);
+        await tester.tap(feeToggle);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_split_sheet_save_btn')),
+        );
+        await tester.pumpAndSettle();
+
+        // Active card stays on Split 2.
+        expect(find.text('2 of 4'), findsOneWidget);
+
+        // Save edits to SQLite.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_review_save_btn')),
+        );
+        await tester.pumpAndSettle();
+
+        // Mount fresh review screen (reopen) and verify persisted values & fee owner.
+        await tester.pumpWidget(
+          _wrap(
+            SmsTransactionReviewScreen(
+              key: const ValueKey<String>('review_open_2'),
+              controller: fixture.controller,
+              draftId: draft.id,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final reopened = fixture.controller.state.smsDrafts.single;
+        final savedSplits = reopened.reviewedSplitAllocations!;
+        expect(savedSplits.length, 4);
+        expect(savedSplits[0].feeAssigned, isFalse);
+        expect(savedSplits[1].feeAssigned, isTrue);
+        expect(
+          FinanceSmsParsers.extractSplitPrincipalCents(savedSplits[0], 230),
+          6000,
+        );
+        expect(
+          FinanceSmsParsers.extractSplitPrincipalCents(savedSplits[1], 230),
+          7000,
+        );
+        expect(
+          FinanceSmsParsers.extractSplitPrincipalCents(savedSplits[2], 230),
+          8000,
+        );
+        expect(
+          FinanceSmsParsers.extractSplitPrincipalCents(savedSplits[3], 230),
+          9000,
+        );
+      },
+    );
   });
 }

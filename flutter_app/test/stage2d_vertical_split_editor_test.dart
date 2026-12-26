@@ -152,8 +152,12 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(
-          find.byKey(const ValueKey<String>('sms_split_sheet_error_banner')),
+          find.text('Enter a principal amount greater than zero.'),
           findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('sms_split_sheet_error_banner')),
+          findsNothing,
         );
 
         // Save valid second allocation (100.00 -> splits into 200.00 + 100.00).

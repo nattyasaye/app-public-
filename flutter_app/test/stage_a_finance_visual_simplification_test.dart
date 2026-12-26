@@ -530,12 +530,16 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.textContaining('unallocated'), findsNothing);
         expect(
+          find.textContaining('must be allocated before approval'),
+          findsNothing,
+        );
+        expect(
           find.byKey(const ValueKey<String>('sms_split_remaining_row')),
-          findsOneWidget,
+          findsNothing,
         );
         expect(
           find.byKey(const ValueKey<String>('sms_split_validation_banner')),
-          findsOneWidget,
+          findsNothing,
         );
 
         // Amount & Fee sheet omits Live calculation header and keeps Fee category accessible.
