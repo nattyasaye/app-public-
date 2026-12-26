@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../core/date/shared_date.dart';
 import '../finance/double_entry_engine.dart';
 import '../finance/finance_sms_models.dart';
@@ -248,6 +250,112 @@ class DailyRhythmFinanceDaySummary {
   });
 }
 
+/// Lifecycle phase for the in-app Transactions Daily Finance review reminder
+/// (Stage C8.1).
+enum DailyFinanceReviewReminderPhase {
+  /// Hidden strictly before 20:00 EAT or once today's review is confirmed
+  /// (`closed_with_transactions` or `closed_no_transactions`).
+  hidden,
+
+  /// Eligible and not currently snoozed for today.
+  active,
+
+  /// Eligible and snoozed for today until [DailyFinanceReviewSnooze.snoozedUntilUtc].
+  /// The bottom-left pill remains visible and reopens immediately when tapped.
+  snoozed,
+}
+
+/// Device-local persisted snooze state for the Daily Finance review reminder
+/// stored under `app_settings` key [DailyRhythmWorkflows.financeReviewReminderSnoozeKey].
+class DailyFinanceReviewSnooze {
+  /// Canonical `YYYY-MM-DD` civil date in Africa/Addis_Ababa (UTC+3).
+  final String dateIso;
+
+  /// Exact UTC instant when the 2-hour snooze window expires.
+  final DateTime snoozedUntilUtc;
+
+  const DailyFinanceReviewSnooze({
+    required this.dateIso,
+    required this.snoozedUntilUtc,
+  });
+
+  /// Returns `true` strictly when this snooze belongs to [todayIso] and
+  /// [nowUtc] is strictly before [snoozedUntilUtc].
+  bool isActive({
+    required String todayIso,
+    required DateTime nowUtc,
+  }) {
+    return dateIso == todayIso &&
+        nowUtc.toUtc().isBefore(snoozedUntilUtc.toUtc());
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'dateIso': dateIso,
+        'snoozedUntilUtc': snoozedUntilUtc.toUtc().toIso8601String(),
+      };
+
+  String encode() => jsonEncode(toJson());
+
+  /// Safely decodes a persisted JSON payload, returning `null` if blank,
+  /// malformed, or containing an invalid date or UTC timestamp.
+  static DailyFinanceReviewSnooze? tryDecode(String? raw) {
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(trimmed);
+      if (decoded is! Map) return null;
+      final rawDate = decoded['dateIso'];
+      final rawUntil = decoded['snoozedUntilUtc'];
+      if (rawDate is! String || rawUntil is! String) return null;
+      final parsedDate = CalendarDate.tryParse(rawDate);
+      final parsedUntil = EthiopiaClock.tryParseInstantUtc(rawUntil);
+      if (parsedDate == null || parsedUntil == null) return null;
+      return DailyFinanceReviewSnooze(
+        dateIso: parsedDate.toIsoString(),
+        snoozedUntilUtc: parsedUntil.toUtc(),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DailyFinanceReviewSnooze &&
+          dateIso == other.dateIso &&
+          snoozedUntilUtc.toUtc() == other.snoozedUntilUtc.toUtc());
+
+  @override
+  int get hashCode => Object.hash(dateIso, snoozedUntilUtc.toUtc());
+}
+
+/// Deterministic evaluation of the Transactions Daily Finance review reminder.
+class DailyFinanceReviewReminderEvaluation {
+  final DailyFinanceReviewReminderPhase phase;
+  final String todayIso;
+  final bool isEligible;
+  final bool needsReconfirmation;
+  final DateTime? snoozedUntilUtc;
+  final bool shouldClearStaleSnooze;
+
+  const DailyFinanceReviewReminderEvaluation({
+    required this.phase,
+    required this.todayIso,
+    required this.isEligible,
+    required this.needsReconfirmation,
+    required this.snoozedUntilUtc,
+    required this.shouldClearStaleSnooze,
+  });
+
+  bool get isVisible => phase != DailyFinanceReviewReminderPhase.hidden;
+
+  bool get isSnoozed => phase == DailyFinanceReviewReminderPhase.snoozed;
+
+  bool get shouldAutoPresent => phase == DailyFinanceReviewReminderPhase.active;
+}
+
 /// Pure Daily Rhythm module-workflow helpers aligning Tasks daily review and
 /// Finance daily close semantics between Dart and TypeScript.
 class DailyRhythmWorkflows {
@@ -470,6 +578,102 @@ class DailyRhythmWorkflows {
     }
     return !DailyRhythmFinanceCloseStatuses.isClosed(
       record.financeCloseStatus,
+    );
+  }
+
+  /// Device-local `app_settings` key storing the Daily Finance review snooze
+  /// state. Uses the `device_` prefix so `AppSettingsBackupPolicy` excludes it
+  /// from `.daywell` backups and canonical snapshots with zero schema change.
+  static const String financeReviewReminderSnoozeKey =
+      'device_daily_finance_review_snooze_v1';
+
+  /// Confirmed Stage C8.1 snooze duration (two hours).
+  static const Duration financeReviewSnoozeDuration = Duration(hours: 2);
+
+  /// Creates a date-aware 2-hour snooze record scoped to [todayIso]
+  /// (`Africa/Addis_Ababa`, UTC+3).
+  static DailyFinanceReviewSnooze createFinanceReviewSnooze({
+    required String todayIso,
+    DateTime? nowUtc,
+  }) {
+    final canonicalDate = CalendarDate.parse(todayIso).toIsoString();
+    final baseUtc = (nowUtc ?? EthiopiaClock.nowUtc()).toUtc();
+    return DailyFinanceReviewSnooze(
+      dateIso: canonicalDate,
+      snoozedUntilUtc: baseUtc.add(financeReviewSnoozeDuration),
+    );
+  }
+
+  /// Evaluates visibility, snooze suppression, and stale-snooze cleanup for
+  /// the Transactions Daily Finance review pill and popover.
+  ///
+  /// Guarantees:
+  /// - Preserves [shouldShowFinanceReviewCard] eligibility (including
+  ///   zero-transaction days and `closed_no_transactions`).
+  /// - Yesterday's snooze never causes yesterday's reminder to reappear before
+  ///   the next day's 20:00 EAT review window.
+  /// - Completing/closing today's review hides the reminder and marks any
+  ///   remaining snooze stale for cleanup.
+  static DailyFinanceReviewReminderEvaluation evaluateFinanceReviewReminder({
+    required DailyRhythmDayEntity? record,
+    required String todayIso,
+    required DailyFinanceReviewSnooze? snooze,
+    DateTime? nowUtc,
+    LocalDateTime? nowLocal,
+  }) {
+    final DateTime resolvedUtc =
+        (nowUtc ?? nowLocal?.toUtcInstant() ?? EthiopiaClock.nowUtc()).toUtc();
+    final LocalDateTime resolvedLocal =
+        nowLocal ?? LocalDateTime.fromUtcInstant(resolvedUtc);
+
+    final bool isEligible = shouldShowFinanceReviewCard(
+      record: record,
+      dateIso: todayIso,
+      nowUtc: resolvedUtc,
+      nowLocal: resolvedLocal,
+    );
+    final bool isClosedToday = record != null &&
+        record.dateIso == todayIso &&
+        DailyRhythmFinanceCloseStatuses.isClosed(record.financeCloseStatus);
+    final bool needsReconfirmation = record != null &&
+        record.dateIso == todayIso &&
+        record.financeCloseStatus ==
+            DailyRhythmFinanceCloseStatuses.needsReconfirmation;
+    final bool shouldClearStaleSnooze = snooze != null &&
+        (isClosedToday ||
+            snooze.dateIso != todayIso ||
+            !resolvedUtc.isBefore(snooze.snoozedUntilUtc.toUtc()));
+
+    if (!isEligible) {
+      return DailyFinanceReviewReminderEvaluation(
+        phase: DailyFinanceReviewReminderPhase.hidden,
+        todayIso: todayIso,
+        isEligible: false,
+        needsReconfirmation: false,
+        snoozedUntilUtc: null,
+        shouldClearStaleSnooze: shouldClearStaleSnooze,
+      );
+    }
+
+    if (snooze != null &&
+        snooze.isActive(todayIso: todayIso, nowUtc: resolvedUtc)) {
+      return DailyFinanceReviewReminderEvaluation(
+        phase: DailyFinanceReviewReminderPhase.snoozed,
+        todayIso: todayIso,
+        isEligible: true,
+        needsReconfirmation: needsReconfirmation,
+        snoozedUntilUtc: snooze.snoozedUntilUtc.toUtc(),
+        shouldClearStaleSnooze: false,
+      );
+    }
+
+    return DailyFinanceReviewReminderEvaluation(
+      phase: DailyFinanceReviewReminderPhase.active,
+      todayIso: todayIso,
+      isEligible: true,
+      needsReconfirmation: needsReconfirmation,
+      snoozedUntilUtc: null,
+      shouldClearStaleSnooze: shouldClearStaleSnooze,
     );
   }
 

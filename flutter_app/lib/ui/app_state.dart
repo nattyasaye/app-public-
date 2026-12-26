@@ -383,6 +383,8 @@ class AppStateManager extends ChangeNotifier {
     }
     dailyRhythmController = DailyRhythmController(
       repository: DriftDailyRhythmRepository(db),
+      readAppSetting: db.readAppSetting,
+      writeAppSetting: db.writeAppSetting,
     );
     tasksController = TasksController(
       repository: DriftTasksRepository(db),

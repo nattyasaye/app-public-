@@ -18,7 +18,7 @@ import 'package:personal_management_app/ui/screens/finance/finance_overview_tab.
 import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
 import 'package:personal_management_app/ui/screens/finance_view.dart';
-import 'package:personal_management_app/ui/widgets/daily_rhythm_workflow_widgets.dart';
+import 'package:personal_management_app/ui/widgets/finance/daily_finance_review_reminder.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_account_carousel.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_account_transaction_history.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_phone_navigation.dart';
@@ -528,6 +528,8 @@ void main() {
       'new relevant SMS reopens once while duplicates do not',
       (WidgetTester tester) async {
         var fakeNow = DateTime.utc(2026, 12, 19, 16, 30); // 19:30 Addis Ababa
+        EthiopiaClock.setClockForTesting(() => fakeNow);
+        addTearDown(() => EthiopiaClock.setClockForTesting(null));
         final fixture = await _createRefinementFixture(
           tester,
           nowUtc: () => fakeNow,
@@ -545,9 +547,16 @@ void main() {
         await _settle(tester);
 
         // Hidden before 20:00 UTC+3.
-        expect(find.byType(DailyFinanceCloseCard), findsNothing);
+        expect(
+          find.byKey(DailyFinanceReviewReminderPill.pillKey),
+          findsNothing,
+        );
+        expect(
+          find.byKey(DailyFinanceReviewPopover.popoverKey),
+          findsNothing,
+        );
 
-        // Advance to 20:05 UTC+3 (17:05 UTC) and rebuild -> visible.
+        // Advance to 20:05 UTC+3 (17:05 UTC) and rebuild -> pill + popover.
         fakeNow = DateTime.utc(2026, 12, 19, 17, 5);
         await tester.pumpWidget(
           _wrapHost(
@@ -560,43 +569,83 @@ void main() {
           ),
         );
         await _settle(tester);
-        expect(find.byType(DailyFinanceCloseCard), findsOneWidget);
+        expect(
+          find.byKey(DailyFinanceReviewReminderPill.pillKey),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(DailyFinanceReviewPopover.popoverKey),
+          findsOneWidget,
+        );
+        expect(find.text('No posted transactions today'), findsOneWidget);
 
-        // Confirm today's review -> hides card immediately & shows Undo.
-        await tester.tap(find.text('Confirm'));
+        // Confirm today's review -> hides reminder immediately & shows Undo.
+        await tester.tap(
+          find.byKey(DailyFinanceReviewPopover.confirmButtonKey),
+        );
         await _waitForCondition(
           tester,
           () =>
               fixture.dailyRhythm.state.dayFor('2026-12-19').isFinanceComplete,
         );
-        expect(find.byType(DailyFinanceCloseCard), findsNothing);
+        expect(
+          find.byKey(DailyFinanceReviewReminderPill.pillKey),
+          findsNothing,
+        );
+        expect(
+          find.byKey(DailyFinanceReviewPopover.popoverKey),
+          findsNothing,
+        );
         expect(find.text('Undo'), findsOneWidget);
 
-        // Undo restores the unconfirmed card.
+        // Undo restores the unconfirmed reminder.
         await tester.tap(find.text('Undo'));
         await _waitForCondition(
           tester,
           () =>
               !fixture.dailyRhythm.state.dayFor('2026-12-19').isFinanceComplete,
         );
-        expect(find.byType(DailyFinanceCloseCard), findsOneWidget);
+        expect(
+          find.byKey(DailyFinanceReviewReminderPill.pillKey),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(DailyFinanceReviewPopover.popoverKey),
+          findsOneWidget,
+        );
 
         // Confirm again and verify persistence across reload.
-        await tester.tap(find.text('Confirm'));
+        await tester.tap(
+          find.byKey(DailyFinanceReviewPopover.confirmButtonKey),
+        );
         await _waitForCondition(
           tester,
           () =>
               fixture.dailyRhythm.state.dayFor('2026-12-19').isFinanceComplete,
         );
-        expect(find.byType(DailyFinanceCloseCard), findsNothing);
+        expect(
+          find.byKey(DailyFinanceReviewReminderPill.pillKey),
+          findsNothing,
+        );
+        expect(
+          find.byKey(DailyFinanceReviewPopover.popoverKey),
+          findsNothing,
+        );
         await tester.runAsync(
           () => fixture.dailyRhythm.loadAll(todayInstant: fakeNow),
         );
         await _settle(tester);
-        expect(find.byType(DailyFinanceCloseCard), findsNothing);
+        expect(
+          find.byKey(DailyFinanceReviewReminderPill.pillKey),
+          findsNothing,
+        );
+        expect(
+          find.byKey(DailyFinanceReviewPopover.popoverKey),
+          findsNothing,
+        );
 
-        // Import 2 new relevant SMS messages at 20:15 UTC+3 -> ONE card opens,
-        // and no ledger entry is created automatically.
+        // Import 2 new relevant SMS messages at 20:15 UTC+3 -> ONE reminder
+        // opens, and no ledger entry is created automatically.
         fakeNow = DateTime.utc(2026, 12, 19, 17, 15);
         final entriesBefore = fixture.finance.state.journalEntries.length;
         const msg1 =
@@ -618,16 +667,21 @@ void main() {
           fixture.dailyRhythm.state.dayFor('2026-12-19').financeCloseStatus,
           equals(DailyRhythmFinanceCloseStatuses.needsReconfirmation),
         );
-        final verticalScrollable = find.byWidgetPredicate(
-          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        expect(
+          find.byKey(DailyFinanceReviewReminderPill.pillKey),
+          findsOneWidget,
         );
-        await tester.scrollUntilVisible(
-          find.byType(DailyFinanceCloseCard),
-          200,
-          scrollable: verticalScrollable,
+        expect(
+          find.byKey(DailyFinanceReviewPopover.popoverKey),
+          findsOneWidget,
         );
-        await _settle(tester);
-        expect(find.byType(DailyFinanceCloseCard), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(DailyFinanceReviewPopover.popoverKey),
+            matching: find.text('Reconfirm'),
+          ),
+          findsOneWidget,
+        );
         expect(
           fixture.finance.state.journalEntries.length,
           equals(entriesBefore),
@@ -635,7 +689,8 @@ void main() {
 
         // Re-confirm the refreshed review -> hidden again.
         fakeNow = DateTime.utc(2026, 12, 19, 17, 20);
-        final reconfirmButton = find.text('Reconfirm');
+        final reconfirmButton =
+            find.byKey(DailyFinanceReviewPopover.confirmButtonKey);
         await tester.ensureVisible(reconfirmButton);
         await _settle(tester);
         await tester.tap(reconfirmButton);
@@ -644,7 +699,14 @@ void main() {
           () =>
               fixture.dailyRhythm.state.dayFor('2026-12-19').isFinanceComplete,
         );
-        expect(find.byType(DailyFinanceCloseCard), findsNothing);
+        expect(
+          find.byKey(DailyFinanceReviewReminderPill.pillKey),
+          findsNothing,
+        );
+        expect(
+          find.byKey(DailyFinanceReviewPopover.popoverKey),
+          findsNothing,
+        );
 
         // Importing the same duplicate SMS messages does NOT reopen review.
         fakeNow = DateTime.utc(2026, 12, 19, 17, 25);
@@ -655,7 +717,14 @@ void main() {
           );
         });
         await _settle(tester);
-        expect(find.byType(DailyFinanceCloseCard), findsNothing);
+        expect(
+          find.byKey(DailyFinanceReviewReminderPill.pillKey),
+          findsNothing,
+        );
+        expect(
+          find.byKey(DailyFinanceReviewPopover.popoverKey),
+          findsNothing,
+        );
       },
     );
 

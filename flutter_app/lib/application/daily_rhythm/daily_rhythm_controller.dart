@@ -10,19 +10,67 @@ import '../../domain/finance/finance_sms_models.dart';
 import '../../domain/tasks/task_models.dart';
 import './daily_rhythm_state.dart';
 
+typedef DailyRhythmReadSettingFn = Future<String?> Function(String key);
+typedef DailyRhythmWriteSettingFn = Future<void> Function(
+  String key,
+  String value,
+);
+
 class DailyRhythmController extends ChangeNotifier {
   final IDailyRhythmRepository _repository;
+  final DailyRhythmReadSettingFn? _readAppSetting;
+  final DailyRhythmWriteSettingFn? _writeAppSetting;
   DailyRhythmState _state = DailyRhythmState();
   bool _isDisposed = false;
 
   DailyRhythmController({
     required IDailyRhythmRepository repository,
-  }) : _repository = repository;
+    DailyRhythmReadSettingFn? readAppSetting,
+    DailyRhythmWriteSettingFn? writeAppSetting,
+  })  : _repository = repository,
+        _readAppSetting = readAppSetting,
+        _writeAppSetting = writeAppSetting;
 
   DailyRhythmState get state => _state;
 
   void _safeNotify() {
     if (!_isDisposed) notifyListeners();
+  }
+
+  Future<DailyFinanceReviewSnooze?> _loadValidFinanceReviewSnooze({
+    required String todayIso,
+    required DateTime nowUtc,
+  }) async {
+    final readFn = _readAppSetting;
+    if (readFn == null) {
+      final existing = _state.financeReviewSnooze;
+      if (existing != null &&
+          existing.isActive(todayIso: todayIso, nowUtc: nowUtc)) {
+        return existing;
+      }
+      return null;
+    }
+
+    final raw = await readFn(
+      DailyRhythmWorkflows.financeReviewReminderSnoozeKey,
+    );
+    if (raw == null || raw.trim().isEmpty) {
+      return null;
+    }
+    final decoded = DailyFinanceReviewSnooze.tryDecode(raw);
+    if (decoded == null ||
+        decoded.dateIso != todayIso ||
+        !nowUtc.toUtc().isBefore(decoded.snoozedUntilUtc.toUtc())) {
+      await _writeEmptySnoozeSetting();
+      return null;
+    }
+    return decoded;
+  }
+
+  Future<void> _writeEmptySnoozeSetting() async {
+    final writeFn = _writeAppSetting;
+    if (writeFn == null) return;
+    await writeFn(DailyRhythmWorkflows.financeReviewReminderSnoozeKey, '');
   }
 
   Future<void> loadAll({
@@ -34,14 +82,25 @@ class DailyRhythmController extends ChangeNotifier {
     try {
       final loaded = await _repository.listDays();
       final normalized = DailyRhythmEngine.normalizeTimeline(loaded);
+      final resolvedNowUtc = (todayInstant ?? EthiopiaClock.nowUtc()).toUtc();
       final summary = DailyRhythmEngine.evaluateTimeline(
         normalized,
         today: today,
         todayInstant: todayInstant,
       );
+      final todayRecord = summary.todayRecord;
+      DailyFinanceReviewSnooze? snooze = await _loadValidFinanceReviewSnooze(
+        todayIso: summary.todayIso,
+        nowUtc: resolvedNowUtc,
+      );
+      if (snooze != null && todayRecord.isFinanceComplete) {
+        await _writeEmptySnoozeSetting();
+        snooze = null;
+      }
       _state = DailyRhythmState(
         days: normalized,
         summary: summary,
+        financeReviewSnooze: snooze,
         isLoading: false,
         isSaving: false,
       );
@@ -54,16 +113,77 @@ class DailyRhythmController extends ChangeNotifier {
     _safeNotify();
   }
 
+  /// Persists a date-aware 2-hour snooze for today's Daily Finance review
+  /// reminder under `app_settings` key
+  /// [DailyRhythmWorkflows.financeReviewReminderSnoozeKey].
+  Future<DailyFinanceReviewSnooze?> snoozeFinanceReviewReminder({
+    String? todayIso,
+    CalendarDate? today,
+    DateTime? nowUtc,
+  }) async {
+    final resolvedNowUtc = (nowUtc ?? EthiopiaClock.nowUtc()).toUtc();
+    final resolvedToday = DailyRhythmEngine.resolveToday(
+      todayIso: todayIso,
+      today: today,
+      todayInstant: resolvedNowUtc,
+    );
+    final snooze = DailyRhythmWorkflows.createFinanceReviewSnooze(
+      todayIso: resolvedToday.toIsoString(),
+      nowUtc: resolvedNowUtc,
+    );
+    try {
+      final writeFn = _writeAppSetting;
+      if (writeFn != null) {
+        await writeFn(
+          DailyRhythmWorkflows.financeReviewReminderSnoozeKey,
+          snooze.encode(),
+        );
+      }
+      _state = _state.copyWith(
+        financeReviewSnooze: snooze,
+        clearError: true,
+      );
+      _safeNotify();
+      return snooze;
+    } catch (e) {
+      _state = _state.copyWith(
+        errorMessage: 'Failed to snooze Daily Finance review reminder: $e',
+      );
+      _safeNotify();
+      return null;
+    }
+  }
+
+  /// Clears any persisted or in-memory Daily Finance review snooze state.
+  Future<void> clearFinanceReviewReminderSnooze() async {
+    try {
+      await _writeEmptySnoozeSetting();
+      if (_state.financeReviewSnooze != null) {
+        _state = _state.copyWith(clearFinanceReviewSnooze: true);
+        _safeNotify();
+      }
+    } catch (e) {
+      _state = _state.copyWith(
+        errorMessage: 'Failed to clear Daily Finance review reminder: $e',
+      );
+      _safeNotify();
+    }
+  }
+
   Future<DailyRhythmMutationResult> _commitMutation(
     DailyRhythmMutationResult result, {
     CalendarDate? today,
     DateTime? todayInstant,
+    bool clearFinanceReviewSnooze = false,
   }) async {
     if (!result.applied) return result;
     _state = _state.copyWith(isSaving: true, clearError: true);
     _safeNotify();
     try {
       final persisted = await _repository.upsertDay(result.record);
+      if (clearFinanceReviewSnooze) {
+        await _writeEmptySnoozeSetting();
+      }
       final nextDays = DailyRhythmEngine.normalizeTimeline([
         ..._state.days.where((d) => d.dateIso != persisted.dateIso),
         persisted,
@@ -76,6 +196,8 @@ class DailyRhythmController extends ChangeNotifier {
       _state = DailyRhythmState(
         days: nextDays,
         summary: summary,
+        financeReviewSnooze:
+            clearFinanceReviewSnooze ? null : _state.financeReviewSnooze,
         isLoading: false,
         isSaving: false,
       );
@@ -169,7 +291,12 @@ class DailyRhythmController extends ChangeNotifier {
       today: today,
       todayInstant: todayInstant,
     );
-    return _commitMutation(result, today: today, todayInstant: todayInstant);
+    return _commitMutation(
+      result,
+      today: today,
+      todayInstant: todayInstant,
+      clearFinanceReviewSnooze: true,
+    );
   }
 
   Future<DailyRhythmMutationResult?> handleFinanceLedgerMutation({
@@ -209,6 +336,8 @@ class DailyRhythmController extends ChangeNotifier {
       result,
       today: resolvedToday,
       todayInstant: todayInstant,
+      clearFinanceReviewSnooze: result.record.financeCloseStatus ==
+          DailyRhythmFinanceCloseStatuses.needsReconfirmation,
     );
   }
 
@@ -228,7 +357,12 @@ class DailyRhythmController extends ChangeNotifier {
       today: today,
       todayInstant: todayInstant,
     );
-    return _commitMutation(result, today: today, todayInstant: todayInstant);
+    return _commitMutation(
+      result,
+      today: today,
+      todayInstant: todayInstant,
+      clearFinanceReviewSnooze: true,
+    );
   }
 
   /// Reopens today's confirmed daily Finance review (as a single
@@ -264,6 +398,7 @@ class DailyRhythmController extends ChangeNotifier {
       result,
       today: resolvedToday,
       todayInstant: todayInstant,
+      clearFinanceReviewSnooze: true,
     );
   }
 

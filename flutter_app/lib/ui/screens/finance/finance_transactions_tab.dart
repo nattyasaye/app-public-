@@ -1,4 +1,4 @@
-import 'dart:async' show unawaited;
+import 'dart:async' show Timer, unawaited;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -8,8 +8,11 @@ import '../../../application/daily_rhythm/daily_rhythm_controller.dart';
 import '../../../application/finance/finance_controller.dart';
 import '../../../core/date/shared_date.dart';
 import '../../../core/theme/daywell_theme.dart';
+import '../../../domain/daily_rhythm/daily_rhythm_models.dart';
+import '../../../domain/daily_rhythm/daily_rhythm_workflows.dart';
 import '../../../domain/finance/finance_contracts.dart';
 import '../../../domain/finance/unified_transaction_presenter.dart';
+import '../../widgets/finance/daily_finance_review_reminder.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
 import '../../widgets/finance/finance_transaction_detail_sheet.dart';
 import '../../widgets/shared_ui_widgets.dart';
@@ -128,6 +131,13 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
   bool _isDetailSheetOpen = false;
   bool _isSwipeActionInFlight = false;
   double _pullDownAccumulated = 0.0;
+  bool _isDailyReviewPopoverOpen = false;
+  bool _isReviewActionInFlight = false;
+  String? _reviewErrorMessage;
+  String? _lastAutoOpenedReviewCycleKey;
+  String? _lastScheduledStaleClearKey;
+  Timer? _reviewReminderTimer;
+  Listenable? _mergedListenable;
 
   String _localSearchQuery = '';
   String _localTypeFilter = 'all';
@@ -346,6 +356,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
   @override
   void initState() {
     super.initState();
+    _rebuildMergedListenable();
     _searchCtrl.text = _activeSearchQuery;
     _isSearchOpen = _activeSearchQuery.trim().isNotEmpty;
     if (widget.viewMode == FinanceTransactionsViewMode.all &&
@@ -354,6 +365,13 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     }
     _maybeScheduleRequestedInspect();
     _maybeScheduleRequestedSearchOpen();
+  }
+
+  void _rebuildMergedListenable() {
+    final drCtrl = widget.dailyRhythmController;
+    _mergedListenable = drCtrl != null
+        ? Listenable.merge(<Listenable>[widget.controller, drCtrl])
+        : widget.controller;
   }
 
   void _maybeScheduleRequestedInspect() {
@@ -395,6 +413,16 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
   @override
   void didUpdateWidget(covariant FinanceTransactionsTab oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller ||
+        oldWidget.dailyRhythmController != widget.dailyRhythmController) {
+      _rebuildMergedListenable();
+    }
+    if (widget.dailyRhythmController == null ||
+        widget.viewMode != FinanceTransactionsViewMode.all ||
+        widget.nowUtcProvider != null) {
+      _reviewReminderTimer?.cancel();
+      _reviewReminderTimer = null;
+    }
     if (widget.viewMode == FinanceTransactionsViewMode.all &&
         widget.requestedShowVoidedNonce != null &&
         widget.requestedShowVoidedNonce != oldWidget.requestedShowVoidedNonce) {
@@ -447,10 +475,238 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
 
   @override
   void dispose() {
+    _reviewReminderTimer?.cancel();
+    _reviewReminderTimer = null;
     _searchCtrl.dispose();
     _searchFocusNode.dispose();
     _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _syncReviewBoundaryTimer({
+    required DateTime nowUtc,
+    required LocalDateTime nowLocal,
+    required DailyFinanceReviewReminderEvaluation evaluation,
+  }) {
+    _reviewReminderTimer?.cancel();
+    _reviewReminderTimer = null;
+    if (widget.nowUtcProvider != null ||
+        widget.dailyRhythmController == null ||
+        widget.viewMode != FinanceTransactionsViewMode.all) {
+      return;
+    }
+
+    final DateTime nextMidnightUtc = LocalDateTime(
+      date: nowLocal.date.addDays(1),
+      hour: 0,
+      minute: 0,
+      second: 0,
+    ).toUtcInstant();
+    DateTime nextBoundaryUtc = nextMidnightUtc;
+
+    if (!evaluation.isEligible &&
+        nowLocal.hour < DailyRhythmWorkflows.financeReviewStartHour) {
+      final todayWindowUtc = LocalDateTime(
+        date: nowLocal.date,
+        hour: DailyRhythmWorkflows.financeReviewStartHour,
+        minute: 0,
+        second: 0,
+      ).toUtcInstant();
+      if (todayWindowUtc.isBefore(nextBoundaryUtc)) {
+        nextBoundaryUtc = todayWindowUtc;
+      }
+    } else if (evaluation.isSnoozed && evaluation.snoozedUntilUtc != null) {
+      final snoozeEnd = evaluation.snoozedUntilUtc!.toUtc();
+      if (snoozeEnd.isAfter(nowUtc) && snoozeEnd.isBefore(nextBoundaryUtc)) {
+        nextBoundaryUtc = snoozeEnd;
+      }
+    }
+
+    final Duration rawDelay =
+        nextBoundaryUtc.difference(nowUtc) + const Duration(seconds: 1);
+    final Duration delay = rawDelay < const Duration(seconds: 1)
+        ? const Duration(seconds: 1)
+        : rawDelay;
+    _reviewReminderTimer = Timer(delay, () {
+      if (mounted) {
+        setState(() {});
+      }
+    });
+  }
+
+  void _syncDailyReviewLifecycle({
+    required DailyRhythmController drCtrl,
+    required DailyFinanceReviewReminderEvaluation evaluation,
+    required String todayIso,
+  }) {
+    final drState = drCtrl.state;
+    final persistedSnooze = drState.financeReviewSnooze;
+    if (!drState.isLoading &&
+        evaluation.shouldClearStaleSnooze &&
+        persistedSnooze != null) {
+      final clearKey = '${persistedSnooze.dateIso}|'
+          '${persistedSnooze.snoozedUntilUtc.toUtc().toIso8601String()}|'
+          '$todayIso';
+      if (clearKey != _lastScheduledStaleClearKey) {
+        _lastScheduledStaleClearKey = clearKey;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          unawaited(drCtrl.clearFinanceReviewReminderSnooze());
+        });
+      }
+    } else if (!evaluation.shouldClearStaleSnooze) {
+      _lastScheduledStaleClearKey = null;
+    }
+
+    if (!evaluation.isVisible) {
+      _lastAutoOpenedReviewCycleKey = null;
+      if (_isDailyReviewPopoverOpen || _reviewErrorMessage != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          setState(() {
+            _isDailyReviewPopoverOpen = false;
+            _reviewErrorMessage = null;
+          });
+        });
+      }
+      return;
+    }
+
+    if (drState.isLoading) return;
+
+    if (evaluation.phase == DailyFinanceReviewReminderPhase.active) {
+      final cycleKey = '$todayIso|'
+          '${evaluation.needsReconfirmation ? 'reconfirm' : 'open'}';
+      if (cycleKey != _lastAutoOpenedReviewCycleKey) {
+        _lastAutoOpenedReviewCycleKey = cycleKey;
+        if (!_isDailyReviewPopoverOpen) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            if (!_isDailyReviewPopoverOpen) {
+              setState(() {
+                _isDailyReviewPopoverOpen = true;
+                _reviewErrorMessage = null;
+              });
+            }
+          });
+        }
+      }
+    }
+  }
+
+  void _toggleDailyReviewPopover() {
+    setState(() {
+      _isDailyReviewPopoverOpen = !_isDailyReviewPopoverOpen;
+      if (!_isDailyReviewPopoverOpen) {
+        _reviewErrorMessage = null;
+      }
+    });
+  }
+
+  void _closeDailyReviewPopover() {
+    if (!_isDailyReviewPopoverOpen) return;
+    setState(() {
+      _isDailyReviewPopoverOpen = false;
+      _reviewErrorMessage = null;
+    });
+  }
+
+  Future<void> _snoozeDailyFinanceReview({
+    required DailyRhythmController drCtrl,
+    required String todayIso,
+    required DateTime nowUtc,
+  }) async {
+    if (_isReviewActionInFlight) return;
+    setState(() {
+      _isReviewActionInFlight = true;
+      _reviewErrorMessage = null;
+    });
+    try {
+      final snooze = await drCtrl.snoozeFinanceReviewReminder(
+        todayIso: todayIso,
+        nowUtc: nowUtc,
+      );
+      if (!mounted) return;
+      if (snooze == null) {
+        setState(() {
+          _reviewErrorMessage =
+              drCtrl.state.errorMessage ?? 'Could not snooze review reminder.';
+        });
+        return;
+      }
+      setState(() {
+        _isDailyReviewPopoverOpen = false;
+        _lastAutoOpenedReviewCycleKey = null;
+        _reviewErrorMessage = null;
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isReviewActionInFlight = false);
+      }
+    }
+  }
+
+  Future<void> _confirmDailyFinanceReview({
+    required DailyRhythmController drCtrl,
+    required String todayIso,
+    required DateTime nowUtc,
+  }) async {
+    if (_isReviewActionInFlight) return;
+    setState(() {
+      _isReviewActionInFlight = true;
+      _reviewErrorMessage = null;
+    });
+    final String previousStatus =
+        drCtrl.state.dayFor(todayIso).financeCloseStatus;
+    final String undoTargetStatus =
+        previousStatus == DailyRhythmFinanceCloseStatuses.needsReconfirmation
+            ? DailyRhythmFinanceCloseStatuses.needsReconfirmation
+            : DailyRhythmFinanceCloseStatuses.open;
+    try {
+      final result = await drCtrl.confirmFinanceClose(
+        dateIso: todayIso,
+        entries: widget.controller.state.journalEntries,
+        todayInstant: nowUtc,
+      );
+      if (!mounted) return;
+      final isNowClosed = drCtrl.state.dayFor(todayIso).isFinanceComplete;
+      if (!result.applied && !isNowClosed) {
+        setState(() {
+          _reviewErrorMessage = drCtrl.state.errorMessage ??
+              'Could not confirm Daily Finance review.';
+        });
+        return;
+      }
+      setState(() {
+        _isDailyReviewPopoverOpen = false;
+        _lastAutoOpenedReviewCycleKey = null;
+        _reviewErrorMessage = null;
+      });
+      var undoExecuted = false;
+      DaywellFinanceFeedback.success(
+        context,
+        message: 'Daily Finance review confirmed. Balances unchanged.',
+        clearCurrent: true,
+        actionLabel: result.applied ? 'Undo' : null,
+        onAction: result.applied
+            ? () {
+                if (undoExecuted) return;
+                undoExecuted = true;
+                unawaited(
+                  drCtrl.reopenFinanceDay(
+                    dateIso: todayIso,
+                    targetStatus: undoTargetStatus,
+                    todayInstant: nowUtc,
+                  ),
+                );
+              }
+            : null,
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isReviewActionInFlight = false);
+      }
+    }
   }
 
   String _formatVmCents(UnifiedTransactionViewModel vm, int cents) =>
@@ -468,7 +724,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: widget.controller,
+      listenable: _mergedListenable ?? widget.controller,
       builder: (BuildContext context, _) {
         if (DaywellFinanceTheme.isActive(context)) {
           return _buildContent(context);
@@ -662,6 +918,50 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       ],
     );
 
+    final DailyRhythmController? drCtrl =
+        isAllMode ? widget.dailyRhythmController : null;
+    final DateTime nowUtc =
+        (widget.nowUtcProvider?.call() ?? EthiopiaClock.nowUtc()).toUtc();
+    final LocalDateTime nowLocal = LocalDateTime.fromUtcInstant(nowUtc);
+    final String todayIso = nowLocal.date.toIsoString();
+    final DailyFinanceReviewReminderEvaluation? reminderEval = drCtrl != null
+        ? DailyRhythmWorkflows.evaluateFinanceReviewReminder(
+            record: drCtrl.state.dayFor(todayIso),
+            todayIso: todayIso,
+            snooze: drCtrl.state.financeReviewSnooze,
+            nowUtc: nowUtc,
+            nowLocal: nowLocal,
+          )
+        : null;
+    final DailyRhythmFinanceDaySummary? financeDaySummary =
+        (drCtrl != null && reminderEval != null && reminderEval.isVisible)
+            ? DailyRhythmWorkflows.inspectFinanceDay(
+                entries: state.journalEntries,
+                targetDateIso: todayIso,
+                todayInstant: nowUtc,
+              )
+            : null;
+    if (drCtrl != null && reminderEval != null) {
+      _syncDailyReviewLifecycle(
+        drCtrl: drCtrl,
+        evaluation: reminderEval,
+        todayIso: todayIso,
+      );
+      _syncReviewBoundaryTimer(
+        nowUtc: nowUtc,
+        nowLocal: nowLocal,
+        evaluation: reminderEval,
+      );
+    }
+
+    final metrics = context.daywellMetrics;
+    final double screenWidth = MediaQuery.sizeOf(context).width;
+    final double pillMaxWidth = (screenWidth -
+            (metrics.screenMarginHorizontal * 2) -
+            56.0 -
+            metrics.spacingCompact)
+        .clamp(metrics.minTouchTarget, 240.0);
+
     return ColoredBox(
       color: semantic.groupedBackground,
       child: Stack(
@@ -679,13 +979,120 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                 bottom: true,
                 child: Padding(
                   padding: EdgeInsetsDirectional.only(
-                    end: context.daywellMetrics.screenMarginHorizontal,
-                    bottom: context.daywellMetrics.spacingCompact,
+                    end: metrics.screenMarginHorizontal,
+                    bottom: metrics.spacingCompact,
                   ),
                   child: _buildRecordFab(context),
                 ),
               ),
             ),
+          if (drCtrl != null &&
+              reminderEval != null &&
+              reminderEval.isVisible) ...[
+            if (_isDailyReviewPopoverOpen)
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: _closeDailyReviewPopover,
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            if (_isDailyReviewPopoverOpen)
+              PositionedDirectional(
+                start: 0,
+                end: 0,
+                bottom: 0,
+                child: SafeArea(
+                  top: false,
+                  left: true,
+                  right: true,
+                  bottom: true,
+                  child: Padding(
+                    padding: EdgeInsetsDirectional.only(
+                      start: metrics.screenMarginHorizontal,
+                      end: metrics.screenMarginHorizontal,
+                      bottom: metrics.spacingCompact + 56.0 + metrics.spacingXs,
+                    ),
+                    child: Align(
+                      alignment: AlignmentDirectional.bottomStart,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: 320.0,
+                          maxHeight: MediaQuery.sizeOf(context).height * 0.65,
+                        ),
+                        child: SingleChildScrollView(
+                          child: DailyFinanceReviewPopover(
+                            postedTransactionCount:
+                                financeDaySummary?.transactionCount ?? 0,
+                            pendingSmsCount: state.pendingSmsDraftCount,
+                            needsReconfirmation:
+                                reminderEval.needsReconfirmation,
+                            isSnoozed: reminderEval.isSnoozed,
+                            snoozedUntilUtc: reminderEval.snoozedUntilUtc,
+                            isSaving: _isReviewActionInFlight ||
+                                drCtrl.state.isSaving,
+                            isShowingTodayFilter:
+                                _activeDatePresetFilter == 'today',
+                            errorMessage: _reviewErrorMessage,
+                            onFilterToday: () {
+                              _setDatePresetFilter('today');
+                              _closeDailyReviewPopover();
+                            },
+                            onOpenSmsDrafts: widget.onOpenSmsDrafts != null
+                                ? () {
+                                    _closeDailyReviewPopover();
+                                    widget.onOpenSmsDrafts!();
+                                  }
+                                : null,
+                            onRemindLater: () => unawaited(
+                              _snoozeDailyFinanceReview(
+                                drCtrl: drCtrl,
+                                todayIso: todayIso,
+                                nowUtc: nowUtc,
+                              ),
+                            ),
+                            onConfirm: () => unawaited(
+                              _confirmDailyFinanceReview(
+                                drCtrl: drCtrl,
+                                todayIso: todayIso,
+                                nowUtc: nowUtc,
+                              ),
+                            ),
+                            onClose: _closeDailyReviewPopover,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            PositionedDirectional(
+              start: 0,
+              bottom: 0,
+              child: SafeArea(
+                top: false,
+                left: true,
+                right: false,
+                bottom: true,
+                child: Padding(
+                  padding: EdgeInsetsDirectional.only(
+                    start: metrics.screenMarginHorizontal,
+                    bottom: metrics.spacingCompact,
+                  ),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: pillMaxWidth),
+                    child: DailyFinanceReviewReminderPill(
+                      isOpen: _isDailyReviewPopoverOpen,
+                      isSnoozed: reminderEval.isSnoozed,
+                      needsReconfirmation: reminderEval.needsReconfirmation,
+                      snoozedUntilUtc: reminderEval.snoozedUntilUtc,
+                      onPressed: _toggleDailyReviewPopover,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

@@ -1,10 +1,12 @@
 import '../../core/date/shared_date.dart';
 import '../../domain/daily_rhythm/daily_rhythm_engine.dart';
 import '../../domain/daily_rhythm/daily_rhythm_models.dart';
+import '../../domain/daily_rhythm/daily_rhythm_workflows.dart';
 
 class DailyRhythmState {
   final List<DailyRhythmDayEntity> days;
   final DailyRhythmTimelineSummary summary;
+  final DailyFinanceReviewSnooze? financeReviewSnooze;
   final bool isLoading;
   final bool isSaving;
   final String? errorMessage;
@@ -12,6 +14,7 @@ class DailyRhythmState {
   DailyRhythmState({
     this.days = const [],
     DailyRhythmTimelineSummary? summary,
+    this.financeReviewSnooze,
     this.isLoading = false,
     this.isSaving = false,
     this.errorMessage,
@@ -36,6 +39,8 @@ class DailyRhythmState {
   DailyRhythmState copyWith({
     List<DailyRhythmDayEntity>? days,
     DailyRhythmTimelineSummary? summary,
+    DailyFinanceReviewSnooze? financeReviewSnooze,
+    bool clearFinanceReviewSnooze = false,
     bool? isLoading,
     bool? isSaving,
     String? errorMessage,
@@ -45,6 +50,9 @@ class DailyRhythmState {
     return DailyRhythmState(
       days: nextDays,
       summary: summary ?? DailyRhythmEngine.evaluateTimeline(nextDays),
+      financeReviewSnooze: clearFinanceReviewSnooze
+          ? null
+          : (financeReviewSnooze ?? this.financeReviewSnooze),
       isLoading: isLoading ?? this.isLoading,
       isSaving: isSaving ?? this.isSaving,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
