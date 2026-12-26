@@ -972,7 +972,7 @@ class AppStateManager extends ChangeNotifier {
     _syncObservedNotificationPolicyBaseline();
     await Future.wait([
       financeController.loadAll(),
-      dailyRhythmController.loadAll(),
+      dailyRhythmController.loadAll(todayInstant: _nowUtcProvider().toUtc()),
       tasksController.loadAll(),
       projectsController.loadAll(),
       notesController.loadNotes(fromRestore: fromRestore),
