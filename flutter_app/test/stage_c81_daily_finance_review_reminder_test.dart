@@ -812,8 +812,8 @@ void main() {
           await drController.loadAll(todayInstant: nowUtc);
         });
 
-        final cbe = financeController.state.accounts
-            .firstWhere((a) => a.id == _kCbeId);
+        final cbe =
+            financeController.state.accounts.firstWhere((a) => a.id == _kCbeId);
         final balanceBefore =
             financeController.state.getAccountBalanceCents(cbe);
         final entriesBefore = financeController.state.journalEntries.length;

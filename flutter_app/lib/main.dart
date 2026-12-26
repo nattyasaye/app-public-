@@ -204,6 +204,8 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
   int? _requestedFinanceVoidedNonce;
   int? _requestedFinanceSmsDraftsNonce;
   int _financeSmsDraftsNonce = 0;
+  int? _requestedFinanceDailyReviewNonce;
+  int _financeDailyReviewNonce = 0;
   int? _requestedDailyRhythmFocusNonce;
   int _dailyRhythmFocusNonce = 0;
   int _financeVoidedNonceCounter = 0;
@@ -436,6 +438,9 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
             tabIndex: isDailyClose ? 1 : 0,
             nonce: ++_financeTabNonce,
           );
+          if (isDailyClose) {
+            _requestedFinanceDailyReviewNonce = ++_financeDailyReviewNonce;
+          }
         });
         _shellController.selectTab(DaywellTabId.finance);
       case NotificationCategory.smsDrafts:
@@ -762,7 +767,10 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
           requestedTab: _requestedFinanceTab,
           requestedShowVoidedNonce: _requestedFinanceVoidedNonce,
           requestedSmsDraftsNonce: _requestedFinanceSmsDraftsNonce,
+          requestedDailyReviewNonce: _requestedFinanceDailyReviewNonce,
           requestedPeopleFocus: _requestedFinancePeopleFocus,
+          onDailyReviewPopoverVisibilityChanged:
+              _state.setDailyFinanceReviewPopoverVisible,
           shellController: _shellController,
           onOpenQuickCapture: () => _openQuickCapture(),
           onOpenMore: () => _shellController.openSecondaryRoute(

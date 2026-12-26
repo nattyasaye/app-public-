@@ -33,9 +33,11 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
   final ({String entryId, int nonce})? requestedTransactionInspect;
   final ({String draftId, int nonce})? requestedSmsDraftInspect;
   final int? requestedTransactionsSearchNonce;
+  final int? requestedDailyReviewNonce;
   final void Function(String draftId)? onInspectSmsDraft;
   final VoidCallback? onOpenSmsImport;
   final VoidCallback? onOpenSmsReviewInTransactions;
+  final ValueChanged<bool>? onDailyReviewPopoverVisibilityChanged;
 
   /// Optional legacy callback invoked by [FinanceOverviewTab.onOpenPlan] when
   /// the caller needs to preserve the existing pushed Planning route during
@@ -85,9 +87,11 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
     this.requestedTransactionInspect,
     this.requestedSmsDraftInspect,
     this.requestedTransactionsSearchNonce,
+    this.requestedDailyReviewNonce,
     this.onInspectSmsDraft,
     this.onOpenSmsImport,
     this.onOpenSmsReviewInTransactions,
+    this.onDailyReviewPopoverVisibilityChanged,
     this.onOpenLegacyPlan,
     this.showPeopleErrorBanner = true,
     this.onRegisterPeopleBackHandler,
@@ -136,11 +140,14 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           requestedShowVoidedNonce: requestedShowVoidedNonce,
           requestedInspectEntry: requestedTransactionInspect,
           requestedSearchOpenNonce: requestedTransactionsSearchNonce,
+          requestedDailyReviewNonce: requestedDailyReviewNonce,
           viewMode: FinanceTransactionsViewMode.all,
           onOpenSmsDrafts: onOpenSmsImport ??
               () => onSelectDestination(FinanceDestination.smsDrafts),
           onInspectSmsDraft: onInspectSmsDraft,
           onOpenPeopleBalances: _handleOpenPeopleBalances,
+          onDailyReviewPopoverVisibilityChanged:
+              onDailyReviewPopoverVisibilityChanged,
         ),
       FinanceDestination.smsDrafts => FinanceSmsDraftsSheet(
           key: key,

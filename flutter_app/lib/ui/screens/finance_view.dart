@@ -60,8 +60,10 @@ class FinanceView extends StatefulWidget {
   final ({int tabIndex, int nonce})? requestedTab;
   final int? requestedShowVoidedNonce;
   final int? requestedSmsDraftsNonce;
+  final int? requestedDailyReviewNonce;
   final ({String entryId, int nonce})? requestedTransactionInspect;
   final PeopleBalancesFocusRequest? requestedPeopleFocus;
+  final ValueChanged<bool>? onDailyReviewPopoverVisibilityChanged;
 
   const FinanceView({
     super.key,
@@ -74,8 +76,10 @@ class FinanceView extends StatefulWidget {
     this.requestedTab,
     this.requestedShowVoidedNonce,
     this.requestedSmsDraftsNonce,
+    this.requestedDailyReviewNonce,
     this.requestedTransactionInspect,
     this.requestedPeopleFocus,
+    this.onDailyReviewPopoverVisibilityChanged,
   }) : assert(
           state != null || controller != null,
           'Either state or controller must be provided to FinanceView',
@@ -112,6 +116,8 @@ class _FinanceViewState extends State<FinanceView> {
   String? _selectedAccountId;
   int _transactionsSearchNonce = 0;
   int? _pendingTransactionsSearchNonce;
+  int? _lastHandledDailyReviewNonce;
+  int? _pendingDailyReviewNonce;
 
   bool _isTransactionsDestination(FinanceDestination destination) {
     return destination == FinanceDestination.allTransactions ||
@@ -159,6 +165,11 @@ class _FinanceViewState extends State<FinanceView> {
       _lastHandledTransactionInspectNonce =
           widget.requestedTransactionInspect!.nonce;
       _pendingTransactionInspect = widget.requestedTransactionInspect;
+      return FinanceDestination.allTransactions;
+    }
+    if (widget.requestedDailyReviewNonce != null) {
+      _lastHandledDailyReviewNonce = widget.requestedDailyReviewNonce;
+      _pendingDailyReviewNonce = widget.requestedDailyReviewNonce;
       return FinanceDestination.allTransactions;
     }
     if (widget.requestedTab != null) {
@@ -272,7 +283,8 @@ class _FinanceViewState extends State<FinanceView> {
         _pendingPeopleFocus == null &&
         _pendingTransactionInspect == null &&
         _pendingSmsDraftInspect == null &&
-        _pendingTransactionsSearchNonce == null) {
+        _pendingTransactionsSearchNonce == null &&
+        _pendingDailyReviewNonce == null) {
       return;
     }
     setState(() {
@@ -283,6 +295,7 @@ class _FinanceViewState extends State<FinanceView> {
       _pendingTransactionInspect = null;
       _pendingSmsDraftInspect = null;
       _pendingTransactionsSearchNonce = null;
+      _pendingDailyReviewNonce = null;
       _destinationHistory.resetTo(section.destination);
     });
   }
@@ -293,6 +306,7 @@ class _FinanceViewState extends State<FinanceView> {
       _showingPhoneMore = true;
       _moreReturnAnchorLength = null;
       _pendingTransactionsSearchNonce = null;
+      _pendingDailyReviewNonce = null;
     });
   }
 
@@ -309,6 +323,7 @@ class _FinanceViewState extends State<FinanceView> {
       _pendingTransactionInspect = null;
       _pendingSmsDraftInspect = null;
       _pendingTransactionsSearchNonce = null;
+      _pendingDailyReviewNonce = null;
       if (_destinationHistory.current == destination) {
         _moreReturnAnchorLength = null;
       } else {
@@ -426,6 +441,7 @@ class _FinanceViewState extends State<FinanceView> {
         _pendingTransactionInspect = null;
         _pendingSmsDraftInspect = null;
         _pendingTransactionsSearchNonce = null;
+        _pendingDailyReviewNonce = null;
         _destinationHistory.pop();
         if (_moreReturnAnchorLength != null &&
             _destinationHistory.entries.length <= _moreReturnAnchorLength!) {
@@ -464,6 +480,9 @@ class _FinanceViewState extends State<FinanceView> {
         widget.requestedTransactionInspect != null &&
             widget.requestedTransactionInspect!.nonce !=
                 _lastHandledTransactionInspectNonce;
+    final dailyReviewUpdated = widget.requestedDailyReviewNonce != null &&
+        widget.requestedDailyReviewNonce != _lastHandledDailyReviewNonce &&
+        widget.requestedDailyReviewNonce != oldWidget.requestedDailyReviewNonce;
     final requestedTabUpdated = widget.requestedTab != null &&
         widget.requestedTab != oldWidget.requestedTab;
 
@@ -487,6 +506,7 @@ class _FinanceViewState extends State<FinanceView> {
         _pendingShowVoidedNonce = null;
         _pendingTransactionInspect = null;
         _pendingTransactionsSearchNonce = null;
+        _pendingDailyReviewNonce = null;
         _pendingPeopleFocus = widget.requestedPeopleFocus;
         _destinationHistory.record(FinanceDestination.debtsParties);
       });
@@ -498,6 +518,7 @@ class _FinanceViewState extends State<FinanceView> {
         _pendingShowVoidedNonce = null;
         _pendingTransactionInspect = null;
         _pendingTransactionsSearchNonce = null;
+        _pendingDailyReviewNonce = null;
         _destinationHistory.record(FinanceDestination.voidedEntries);
       });
     } else if (transactionInspectUpdated) {
@@ -509,7 +530,20 @@ class _FinanceViewState extends State<FinanceView> {
         _pendingShowVoidedNonce = null;
         _pendingPeopleFocus = null;
         _pendingTransactionsSearchNonce = null;
+        _pendingDailyReviewNonce = null;
         _pendingTransactionInspect = widget.requestedTransactionInspect;
+        _destinationHistory.resetTo(FinanceDestination.allTransactions);
+      });
+    } else if (dailyReviewUpdated) {
+      _lastHandledDailyReviewNonce = widget.requestedDailyReviewNonce;
+      setState(() {
+        _showingPhoneMore = false;
+        _moreReturnAnchorLength = null;
+        _pendingShowVoidedNonce = null;
+        _pendingPeopleFocus = null;
+        _pendingTransactionInspect = null;
+        _pendingTransactionsSearchNonce = null;
+        _pendingDailyReviewNonce = widget.requestedDailyReviewNonce;
         _destinationHistory.resetTo(FinanceDestination.allTransactions);
       });
     } else if (requestedTabUpdated) {
@@ -920,6 +954,14 @@ class _FinanceViewState extends State<FinanceView> {
                                   _isTransactionsDestination(activeDestination)
                                       ? _pendingTransactionsSearchNonce
                                       : null,
+                              requestedDailyReviewNonce: activeDestination ==
+                                      FinanceDestination.allTransactions
+                                  ? _pendingDailyReviewNonce
+                                  : null,
+                              onDailyReviewPopoverVisibilityChanged: widget
+                                      .onDailyReviewPopoverVisibilityChanged ??
+                                  widget.state
+                                      ?.setDailyFinanceReviewPopoverVisible,
                               onInspectSmsDraft: _openSmsDraftDetail,
                               onOpenSmsImport: _openSmsImportScreen,
                               onOpenSmsReviewInTransactions:

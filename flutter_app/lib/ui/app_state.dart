@@ -25,6 +25,7 @@ import '../data/repositories/projects_repository.dart';
 import '../data/repositories/search_repository.dart';
 import '../data/repositories/tasks_repository.dart';
 import '../domain/daily_rhythm/daily_rhythm_notification_engine.dart';
+import '../domain/daily_rhythm/daily_rhythm_workflows.dart';
 import '../domain/finance/finance_notification_engine.dart';
 import '../domain/notes/note_document_codec.dart';
 import '../domain/notifications/notification_contracts.dart';
@@ -303,6 +304,8 @@ class AppStateManager extends ChangeNotifier {
   String? _lastObservedTodayFinanceCloseDateIso;
   String? _lastObservedTodayFinanceCloseStatus;
   bool? _lastObservedTodayDailyRhythmQualifies;
+  DailyFinanceReviewSnooze? _lastObservedFinanceReviewSnooze;
+  bool _isDailyFinanceReviewPopoverVisible = false;
 
   static const String _restoreInProgressMessage =
       'A database restore or import operation is already in progress.';
@@ -490,6 +493,8 @@ class AppStateManager extends ChangeNotifier {
     _lastObservedTodayFinanceCloseDateIso = null;
     _lastObservedTodayFinanceCloseStatus = null;
     _lastObservedTodayDailyRhythmQualifies = null;
+    _lastObservedFinanceReviewSnooze = null;
+    _isDailyFinanceReviewPopoverVisible = false;
 
     financeController.addListener(_onFinanceStateChanged);
     dailyRhythmController.addListener(_onDailyRhythmStateChanged);
@@ -525,11 +530,26 @@ class AppStateManager extends ChangeNotifier {
     final todayIso =
         CalendarDate.fromUtcInstantInEthiopia(_nowUtcProvider().toUtc())
             .toIsoString();
-    final todayDay = dailyRhythmController.state.dayFor(todayIso);
+    final drState = dailyRhythmController.state;
+    final todayDay = drState.dayFor(todayIso);
     _lastObservedTodayFinanceCloseDateIso = todayIso;
     _lastObservedTodayFinanceCloseStatus = todayDay.financeCloseStatus;
     _lastObservedTodayDailyRhythmQualifies = todayDay.qualifies;
+    _lastObservedFinanceReviewSnooze = drState.financeReviewSnooze;
     _hasObservedDailyRhythmClose = true;
+  }
+
+  /// Tracks whether the in-app Daily Finance review popover is actively
+  /// visible so redundant notifications are suppressed while displayed.
+  bool get isDailyFinanceReviewPopoverVisible =>
+      _isDailyFinanceReviewPopoverVisible;
+
+  void setDailyFinanceReviewPopoverVisible(bool visible) {
+    if (_isDisposed || _isDailyFinanceReviewPopoverVisible == visible) return;
+    _isDailyFinanceReviewPopoverVisible = visible;
+    if (_isInitialized && !_isRestoreInProgress) {
+      unawaited(syncFinanceDailyReminder());
+    }
   }
 
   void _onDailyRhythmStateChanged() {
@@ -542,19 +562,23 @@ class AppStateManager extends ChangeNotifier {
       final todayDay = drState.dayFor(todayIso);
       final nextStatus = todayDay.financeCloseStatus;
       final nextQualifies = todayDay.qualifies;
+      final nextSnooze = drState.financeReviewSnooze;
       final dateChanged = todayIso != _lastObservedTodayFinanceCloseDateIso;
       final financeCloseChanged = !_hasObservedDailyRhythmClose ||
           dateChanged ||
           nextStatus != _lastObservedTodayFinanceCloseStatus;
+      final snoozeChanged = !_hasObservedDailyRhythmClose ||
+          nextSnooze != _lastObservedFinanceReviewSnooze;
       final rhythmCompletionChanged = !_hasObservedDailyRhythmClose ||
           dateChanged ||
           nextQualifies != _lastObservedTodayDailyRhythmQualifies;
       _lastObservedTodayFinanceCloseDateIso = todayIso;
       _lastObservedTodayFinanceCloseStatus = nextStatus;
       _lastObservedTodayDailyRhythmQualifies = nextQualifies;
+      _lastObservedFinanceReviewSnooze = nextSnooze;
       _hasObservedDailyRhythmClose = true;
       if (_isInitialized && !_isRestoreInProgress) {
-        if (financeCloseChanged) {
+        if (financeCloseChanged || snoozeChanged) {
           unawaited(syncFinanceDailyReminder());
         }
         if (rhythmCompletionChanged) {
@@ -1878,11 +1902,20 @@ class AppStateManager extends ChangeNotifier {
       }
 
       final effectiveNow = (nowUtc ?? _nowUtcProvider()).toUtc();
+      final effectiveLocal = LocalDateTime.fromUtcInstant(effectiveNow);
+      final todayIso = effectiveLocal.date.toIsoString();
       final prefs = notificationsController.preferences;
       final closeByDate = <String, String>{
         for (final day in dailyRhythmController.state.days)
           day.dateIso: day.financeCloseStatus,
       };
+      final todayEval = DailyRhythmWorkflows.evaluateFinanceReviewReminder(
+        record: dailyRhythmController.state.dayFor(todayIso),
+        todayIso: todayIso,
+        snooze: dailyRhythmController.state.financeReviewSnooze,
+        nowUtc: effectiveNow,
+        nowLocal: effectiveLocal,
+      );
 
       final snap = await service.getPermissionSnapshot();
       final explicitlyDenied =
@@ -1905,6 +1938,12 @@ class AppStateManager extends ChangeNotifier {
         preferences: prefs,
         closeStatusByDateIso: closeByDate,
         nowUtc: effectiveNow,
+        todaySnoozedUntilUtc:
+            todayEval.isSnoozed ? todayEval.snoozedUntilUtc : null,
+        suppressTodayWhenPopoverVisible: _isDailyFinanceReviewPopoverVisible,
+        notifyTodayIfNeedsReconfirmation: todayEval.needsReconfirmation &&
+            !todayEval.isSnoozed &&
+            !_isDailyFinanceReviewPopoverVisible,
       );
       final desiredKeys = specs.map((s) => s.notificationKey).toSet();
 
@@ -1918,7 +1957,7 @@ class AppStateManager extends ChangeNotifier {
             category: NotificationCategory.finance,
             title: spec.title,
             body: spec.body,
-            scheduledAtUtc: spec.triggerUtc,
+            scheduledAtUtc: spec.effectiveScheduledAtUtc,
             payload: spec.payload,
             quietHoursHandling: QuietHoursHandling.suppressDuringQuietHours,
             requirePermissionGranted: explicitlyDenied,

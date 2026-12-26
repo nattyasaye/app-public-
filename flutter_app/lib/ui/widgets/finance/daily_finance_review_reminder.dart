@@ -202,9 +202,8 @@ class DailyFinanceReviewPopover extends StatelessWidget {
       DaywellStatusTone.warning,
     );
 
-    final String title = needsReconfirmation
-        ? 'Ledger changed today'
-        : 'Daily Finance review';
+    final String title =
+        needsReconfirmation ? 'Ledger changed today' : 'Daily Finance review';
     final String postedSummary = postedTransactionCount == 0
         ? 'No posted transactions today'
         : (postedTransactionCount == 1

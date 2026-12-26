@@ -41,11 +41,13 @@ class FinanceTransactionsTab extends StatefulWidget {
   final int? requestedShowVoidedNonce;
   final ({String entryId, int nonce})? requestedInspectEntry;
   final int? requestedSearchOpenNonce;
+  final int? requestedDailyReviewNonce;
   final FinanceTransactionsViewMode viewMode;
   final bool isolateFilterState;
   final VoidCallback? onOpenSmsDrafts;
   final void Function(String draftId)? onInspectSmsDraft;
   final void Function({String? partyId, String? debtId})? onOpenPeopleBalances;
+  final ValueChanged<bool>? onDailyReviewPopoverVisibilityChanged;
   final DateTime Function()? nowUtcProvider;
 
   const FinanceTransactionsTab({
@@ -55,11 +57,13 @@ class FinanceTransactionsTab extends StatefulWidget {
     this.requestedShowVoidedNonce,
     this.requestedInspectEntry,
     this.requestedSearchOpenNonce,
+    this.requestedDailyReviewNonce,
     this.viewMode = FinanceTransactionsViewMode.all,
     this.isolateFilterState = false,
     this.onOpenSmsDrafts,
     this.onInspectSmsDraft,
     this.onOpenPeopleBalances,
+    this.onDailyReviewPopoverVisibilityChanged,
     this.nowUtcProvider,
   });
 
@@ -128,6 +132,9 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
   bool _isRecordPickerOpen = false;
   int? _lastHandledInspectNonce;
   int? _lastHandledSearchOpenNonce;
+  int? _lastHandledDailyReviewNonce;
+  bool _reportedPopoverVisible = false;
+  bool _pendingDailyReviewOpenOnEligible = false;
   bool _isDetailSheetOpen = false;
   bool _isSwipeActionInFlight = false;
   double _pullDownAccumulated = 0.0;
@@ -302,6 +309,23 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     });
   }
 
+  void _reportPopoverVisibility(bool visible) {
+    if (_reportedPopoverVisible == visible) return;
+    _reportedPopoverVisible = visible;
+    widget.onDailyReviewPopoverVisibilityChanged?.call(visible);
+  }
+
+  void _maybeScheduleRequestedDailyReviewOpen() {
+    if (widget.viewMode != FinanceTransactionsViewMode.all ||
+        widget.dailyRhythmController == null) {
+      return;
+    }
+    final nonce = widget.requestedDailyReviewNonce;
+    if (nonce == null || nonce == _lastHandledDailyReviewNonce) return;
+    _lastHandledDailyReviewNonce = nonce;
+    _pendingDailyReviewOpenOnEligible = true;
+  }
+
   bool _handleScrollNotification(ScrollNotification notification) {
     if (_isSearchOpen ||
         notification.depth != 0 ||
@@ -365,6 +389,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     }
     _maybeScheduleRequestedInspect();
     _maybeScheduleRequestedSearchOpen();
+    _maybeScheduleRequestedDailyReviewOpen();
   }
 
   void _rebuildMergedListenable() {
@@ -446,6 +471,11 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     if (widget.requestedSearchOpenNonce != oldWidget.requestedSearchOpenNonce) {
       _maybeScheduleRequestedSearchOpen();
     }
+    if (widget.requestedDailyReviewNonce !=
+            oldWidget.requestedDailyReviewNonce ||
+        widget.dailyRhythmController != oldWidget.dailyRhythmController) {
+      _maybeScheduleRequestedDailyReviewOpen();
+    }
   }
 
   void _clearFilters() {
@@ -475,6 +505,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
 
   @override
   void dispose() {
+    _reportPopoverVisibility(false);
     _reviewReminderTimer?.cancel();
     _reviewReminderTimer = null;
     _searchCtrl.dispose();
@@ -560,6 +591,13 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
 
     if (!evaluation.isVisible) {
       _lastAutoOpenedReviewCycleKey = null;
+      _pendingDailyReviewOpenOnEligible = false;
+      if (_reportedPopoverVisible) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          _reportPopoverVisibility(false);
+        });
+      }
       if (_isDailyReviewPopoverOpen || _reviewErrorMessage != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
@@ -574,6 +612,22 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
 
     if (drState.isLoading) return;
 
+    if (_pendingDailyReviewOpenOnEligible) {
+      _pendingDailyReviewOpenOnEligible = false;
+      if (!_isDailyReviewPopoverOpen) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          if (!_isDailyReviewPopoverOpen) {
+            setState(() {
+              _isDailyReviewPopoverOpen = true;
+              _reviewErrorMessage = null;
+            });
+            _reportPopoverVisibility(true);
+          }
+        });
+      }
+    }
+
     if (evaluation.phase == DailyFinanceReviewReminderPhase.active) {
       final cycleKey = '$todayIso|'
           '${evaluation.needsReconfirmation ? 'reconfirm' : 'open'}';
@@ -587,10 +641,19 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                 _isDailyReviewPopoverOpen = true;
                 _reviewErrorMessage = null;
               });
+              _reportPopoverVisibility(true);
             }
           });
         }
       }
+    }
+
+    final shouldReportVisible = _isDailyReviewPopoverOpen;
+    if (shouldReportVisible != _reportedPopoverVisible) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _reportPopoverVisibility(_isDailyReviewPopoverOpen);
+      });
     }
   }
 
@@ -601,6 +664,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
         _reviewErrorMessage = null;
       }
     });
+    _reportPopoverVisibility(_isDailyReviewPopoverOpen);
   }
 
   void _closeDailyReviewPopover() {
@@ -609,6 +673,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       _isDailyReviewPopoverOpen = false;
       _reviewErrorMessage = null;
     });
+    _reportPopoverVisibility(false);
   }
 
   Future<void> _snoozeDailyFinanceReview({
@@ -639,6 +704,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
         _lastAutoOpenedReviewCycleKey = null;
         _reviewErrorMessage = null;
       });
+      _reportPopoverVisibility(false);
     } finally {
       if (mounted) {
         setState(() => _isReviewActionInFlight = false);
@@ -682,6 +748,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
         _lastAutoOpenedReviewCycleKey = null;
         _reviewErrorMessage = null;
       });
+      _reportPopoverVisibility(false);
       var undoExecuted = false;
       DaywellFinanceFeedback.success(
         context,

@@ -13,6 +13,7 @@ class FinanceDailyReminderSpec {
   final String title;
   final String body;
   final String payload;
+  final bool isImmediate;
 
   FinanceDailyReminderSpec({
     required this.date,
@@ -21,7 +22,12 @@ class FinanceDailyReminderSpec {
     required this.title,
     required this.body,
     required this.payload,
+    this.isImmediate = false,
   }) : triggerUtc = triggerUtc.toUtc();
+
+  /// Effective schedule timestamp passed to the notification coordinator.
+  /// Returns `null` for immediate post-threshold reconfirmation alerts.
+  DateTime? get effectiveScheduledAtUtc => isImmediate ? null : triggerUtc;
 }
 
 /// Immutable, privacy-safe grouped notification spec for newly persisted
@@ -81,6 +87,9 @@ class FinanceNotificationEngine {
   static const String dailyReminderKeyPrefix = 'fin-daily-close-';
   static const String legacyDailyReminderKey = 'fin-daily-close';
   static const String dailyReminderPayload = 'finance:daily_close';
+  static const String dailyReminderTitle = 'Daily Finance Review';
+  static const String dailyReminderBody =
+      'Your daily finance review is ready.';
 
   /// Bounded rolling window of upcoming daily Finance close reminders so alerts
   /// continue firing across successive days while Daywell remains closed
@@ -150,7 +159,15 @@ class FinanceNotificationEngine {
   /// Builds up to [windowDays] strictly future daily Finance close reminder
   /// specs starting from Ethiopia civil `today`.
   ///
-  /// - Skips any trigger `<= nowUtc` (never generates catch-up floods).
+  /// - Skips any trigger `<= nowUtc` (never generates catch-up floods) unless
+  ///   [notifyTodayIfNeedsReconfirmation] explicitly requests a single
+  ///   deduplicated alert for today's `needs_reconfirmation` state.
+  /// - When [suppressTodayWhenPopoverVisible] is `true`, skips today so no
+  ///   redundant notification fires while the review popover is on screen.
+  /// - When [todaySnoozedUntilUtc] is active (strictly after [nowUtc]),
+  ///   replaces today's trigger with [todaySnoozedUntilUtc] only when it falls
+  ///   on the same Ethiopia civil day; cross-midnight snoozes skip today so
+  ///   yesterday's reminder never appears before tomorrow's threshold.
   /// - Skips any date whose close status in [closeStatusByDateIso] is already
   ///   complete (`closed_with_transactions`, `closed_no_transactions`, `closed`),
   ///   so reconciling after closing cancels today's stale OS alarm immediately
@@ -160,6 +177,9 @@ class FinanceNotificationEngine {
     required Map<String, String> closeStatusByDateIso,
     required DateTime nowUtc,
     int windowDays = dailyReminderWindowCount,
+    DateTime? todaySnoozedUntilUtc,
+    bool suppressTodayWhenPopoverVisible = false,
+    bool notifyTodayIfNeedsReconfirmation = false,
   }) {
     final effectiveNow = nowUtc.toUtc();
     final tod = resolveDailyReminderTime(preferences);
@@ -170,15 +190,59 @@ class FinanceNotificationEngine {
     for (var offset = 0; offset < clampedWindow; offset++) {
       final date = today.addDays(offset);
       final dateIso = date.toIsoString();
-      if (isFinanceCloseComplete(closeStatusByDateIso[dateIso])) {
+      final status = closeStatusByDateIso[dateIso];
+      if (isFinanceCloseComplete(status)) {
         continue;
       }
+
+      if (offset == 0) {
+        if (suppressTodayWhenPopoverVisible) {
+          continue;
+        }
+        if (todaySnoozedUntilUtc != null) {
+          final snoozeEnd = todaySnoozedUntilUtc.toUtc();
+          if (snoozeEnd.isAfter(effectiveNow)) {
+            final snoozeEndDate =
+                CalendarDate.fromUtcInstantInEthiopia(snoozeEnd);
+            if (snoozeEndDate == today) {
+              specs.add(
+                FinanceDailyReminderSpec(
+                  date: date,
+                  notificationKey: dailyReminderKeyForDate(date),
+                  triggerUtc: snoozeEnd,
+                  title: dailyReminderTitle,
+                  body: dailyReminderBody,
+                  payload: dailyReminderPayload,
+                ),
+              );
+            }
+            continue;
+          }
+        }
+      }
+
       final triggerUtc = LocalDateTime(
         date: date,
         hour: tod.hour,
         minute: tod.minute,
       ).toUtcInstant();
       if (!triggerUtc.isAfter(effectiveNow)) {
+        final normalizedStatus = status?.trim().toLowerCase() ?? '';
+        if (offset == 0 &&
+            notifyTodayIfNeedsReconfirmation &&
+            normalizedStatus == 'needs_reconfirmation') {
+          specs.add(
+            FinanceDailyReminderSpec(
+              date: date,
+              notificationKey: dailyReminderKeyForDate(date),
+              triggerUtc: effectiveNow,
+              title: dailyReminderTitle,
+              body: dailyReminderBody,
+              payload: dailyReminderPayload,
+              isImmediate: true,
+            ),
+          );
+        }
         continue;
       }
       specs.add(
@@ -186,8 +250,8 @@ class FinanceNotificationEngine {
           date: date,
           notificationKey: dailyReminderKeyForDate(date),
           triggerUtc: triggerUtc,
-          title: 'Daily Finance review',
-          body: 'Review and close today\'s transactions in Daywell.',
+          title: dailyReminderTitle,
+          body: dailyReminderBody,
           payload: dailyReminderPayload,
         ),
       );
