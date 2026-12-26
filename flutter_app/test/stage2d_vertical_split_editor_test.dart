@@ -277,11 +277,14 @@ void main() {
         expect(find.textContaining('Principal total:'), findsOneWidget);
 
         // Undo restores Snacks and all 3 allocations.
-        await tester.scrollUntilVisible(
-          find.byKey(const ValueKey<String>('sms_split_undo_banner')),
-          -150,
-        );
-        await tester.tap(find.text('Undo'));
+        final undoBanner =
+            find.byKey(const ValueKey<String>('sms_split_undo_banner'));
+        await tester.ensureVisible(undoBanner);
+        await tester.pumpAndSettle();
+        final undoBtn = find.text('Undo');
+        await tester.ensureVisible(undoBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(undoBtn);
         await tester.pumpAndSettle();
         expect(find.text('Split transaction · 3 allocations'), findsOneWidget);
         expect(

@@ -399,15 +399,19 @@ void main() {
         expect(find.textContaining('Assign 2.30'), findsNothing);
 
         // Horizontal swipe moves to Split 2 without popping review screen.
-        await tester.drag(pageView, const Offset(-280, 0));
+        final pageDrag = -tester.getSize(pageView).width * 0.6;
+        await tester.drag(pageView, Offset(pageDrag, 0));
         await tester.pumpAndSettle();
         expect(find.text('2 of 2'), findsOneWidget);
         expect(find.byType(SmsVerticalSplitEditor), findsOneWidget);
 
         // Tap Split 2 -> verify principal-only label and fee toggle copy.
-        await tester.tap(
-          find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-2')),
+        final split2Row = find.byKey(
+          ValueKey<String>('sms_split_row_${draft.id}_split-2'),
         );
+        await tester.ensureVisible(split2Row);
+        await tester.pumpAndSettle();
+        await tester.tap(split2Row);
         await tester.pumpAndSettle();
         expect(find.text('Principal amount (ETB)'), findsOneWidget);
         expect(find.text('Include transaction fee'), findsOneWidget);
@@ -462,13 +466,19 @@ void main() {
         expect(find.text('180.00 ETB'), findsWidgets);
 
         // Verify sole fee owner cannot be turned off directly.
-        await tester.tap(
-          find.byKey(const ValueKey<String>('sms_split_indicator_0')),
+        final indicator0 = find.byKey(
+          const ValueKey<String>('sms_split_indicator_0'),
         );
+        await tester.ensureVisible(indicator0);
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-1')),
+        await tester.tap(indicator0);
+        await tester.pumpAndSettle();
+        final split1Row = find.byKey(
+          ValueKey<String>('sms_split_row_${draft.id}_split-1'),
         );
+        await tester.ensureVisible(split1Row);
+        await tester.pumpAndSettle();
+        await tester.tap(split1Row);
         await tester.pumpAndSettle();
         final feeToggle = find.byKey(
           const ValueKey<String>('sms_split_sheet_fee_toggle'),
@@ -571,21 +581,36 @@ void main() {
           find.byKey(const ValueKey<String>('sms_split_sheet_fee_toggle')),
           findsNothing,
         );
-        expect(
-          find.byKey(const ValueKey<String>('sms_split_sheet_desc_field')),
-          findsOneWidget,
+        final sheetScrollable = find
+            .descendant(
+              of: find.byType(DraggableScrollableSheet),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        final descField = find.byKey(
+          const ValueKey<String>('sms_split_sheet_desc_field'),
         );
-        expect(
-          find.byKey(const ValueKey<String>('sms_split_sheet_category_row')),
-          findsOneWidget,
+        await tester.scrollUntilVisible(
+          descField,
+          120,
+          scrollable: sheetScrollable,
         );
+        expect(descField, findsOneWidget);
+        final categoryRow = find.byKey(
+          const ValueKey<String>('sms_split_sheet_category_row'),
+        );
+        await tester.scrollUntilVisible(
+          categoryRow,
+          120,
+          scrollable: sheetScrollable,
+        );
+        expect(categoryRow, findsOneWidget);
         expect(tester.takeException(), isNull);
 
         // Save description change on read-only final split still works.
-        await tester.enterText(
-          find.byKey(const ValueKey<String>('sms_split_sheet_desc_field')),
-          'Updated final',
-        );
+        await tester.ensureVisible(descField);
+        await tester.pumpAndSettle();
+        await tester.enterText(descField, 'Updated final');
         await tester.tap(
           find.byKey(const ValueKey<String>('sms_split_sheet_save_btn')),
         );
@@ -715,6 +740,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('100.00 ETB'), findsWidgets);
         expect(find.text('120.00 ETB'), findsWidgets);
+        final indicator2 = find.byKey(
+          const ValueKey<String>('sms_split_indicator_2'),
+        );
+        await tester.ensureVisible(indicator2);
+        await tester.pumpAndSettle();
+        await tester.tap(indicator2);
+        await tester.pumpAndSettle();
         expect(find.text('80.00 ETB'), findsWidgets);
       },
     );
@@ -787,14 +819,18 @@ void main() {
 
         final pageView =
             find.byKey(ValueKey<String>('sms_split_pageview_${draft.id}'));
-        await tester.drag(pageView, const Offset(-280, 0));
+        final pageDrag = -tester.getSize(pageView).width * 0.6;
+        await tester.drag(pageView, Offset(pageDrag, 0));
         await tester.pumpAndSettle();
         expect(find.text('2 of 4'), findsOneWidget);
 
         // Move fee toggle onto Split 2 without changing principals.
-        await tester.tap(
-          find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-2')),
+        final split2Row = find.byKey(
+          ValueKey<String>('sms_split_row_${draft.id}_split-2'),
         );
+        await tester.ensureVisible(split2Row);
+        await tester.pumpAndSettle();
+        await tester.tap(split2Row);
         await tester.pumpAndSettle();
         final feeToggle = find.byKey(
           const ValueKey<String>('sms_split_sheet_fee_toggle'),
@@ -913,10 +949,19 @@ void main() {
         expect(dot1Size.height, greaterThanOrEqualTo(48));
 
         // Expand More details in split mode -> editable fee row must be hidden.
+        final outerScrollable = find
+            .byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            )
+            .first;
         final moreDetails = find.byKey(
           const ValueKey<String>('sms_review_more_details_toggle'),
         );
-        await tester.ensureVisible(moreDetails);
+        await tester.scrollUntilVisible(
+          moreDetails,
+          120,
+          scrollable: outerScrollable,
+        );
         await tester.tap(moreDetails);
         await tester.pumpAndSettle();
         expect(
@@ -925,9 +970,16 @@ void main() {
         );
 
         // Open Split 1, test immediate inline error on negative and non-numeric.
-        await tester.tap(
-          find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-1')),
+        final split1Row = find.byKey(
+          ValueKey<String>('sms_split_row_${draft.id}_split-1'),
         );
+        await tester.scrollUntilVisible(
+          split1Row,
+          -120,
+          scrollable: outerScrollable,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(split1Row);
         await tester.pumpAndSettle();
         final amountField = find.byKey(
           const ValueKey<String>('sms_split_sheet_amount_field'),
