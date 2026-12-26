@@ -2735,6 +2735,278 @@ class FinanceSmsParsers {
     return allocations;
   }
 
+  /// Maximum number of allocations allowed in the principal-only split editor.
+  static const int maxSmsSplitAllocations = 4;
+
+  /// Extracts the principal cents for [allocation] from its persisted internal
+  /// reported total (`amountCents`), stripping [feeCents] when this row carries
+  /// the transaction fee.
+  static int extractSplitPrincipalCents(
+    SmsSplitAllocationModel allocation,
+    int feeCents,
+  ) {
+    final safeFee = feeCents > 0 ? feeCents : 0;
+    final carriesFee = safeFee > 0 && allocation.feeAssigned;
+    final principal = allocation.amountCents - (carriesFee ? safeFee : 0);
+    return principal < 0 ? 0 : principal;
+  }
+
+  /// Returns the deterministic fee-bearing allocation index for [allocations].
+  /// Returns `-1` when [feeCents] `<= 0` or [allocations] is empty.
+  static int findSplitFeeOwnerIndex(
+    List<SmsSplitAllocationModel> allocations,
+    int feeCents,
+  ) {
+    if (feeCents <= 0 || allocations.isEmpty) return -1;
+    for (var i = 0; i < allocations.length; i++) {
+      if (allocations[i].feeAssigned) return i;
+    }
+    return 0;
+  }
+
+  /// Rebuilds internal `SmsSplitAllocationModel` rows from exact integer
+  /// [principalCentsList] values while enforcing that **exactly one** row owns
+  /// [feeCents] when `feeCents > 0` (and zero rows when `feeCents <= 0`).
+  ///
+  /// Each row's persisted internal `amountCents` equals
+  /// `principal + (bearsFee ? feeCents : 0)`. Changing [feeOwnerIndex] never
+  /// modifies any row's principal cents.
+  static List<SmsSplitAllocationModel> buildSplitAllocationsFromPrincipals({
+    required List<SmsSplitAllocationModel> allocations,
+    required List<int> principalCentsList,
+    required int feeCents,
+    int? feeOwnerIndex,
+  }) {
+    if (allocations.isEmpty) return const <SmsSplitAllocationModel>[];
+    final safeFee = feeCents > 0 ? feeCents : 0;
+    final ownerIdx = safeFee > 0
+        ? (feeOwnerIndex != null &&
+                feeOwnerIndex >= 0 &&
+                feeOwnerIndex < allocations.length
+            ? feeOwnerIndex
+            : findSplitFeeOwnerIndex(allocations, safeFee))
+        : -1;
+    return [
+      for (var i = 0; i < allocations.length; i++)
+        () {
+          final rawPrincipal =
+              i < principalCentsList.length ? principalCentsList[i] : 0;
+          final principal = rawPrincipal < 0 ? 0 : rawPrincipal;
+          final bearsFee = safeFee > 0 && i == ownerIdx;
+          return allocations[i].copyWith(
+            amountCents: principal + (bearsFee ? safeFee : 0),
+            feeAssigned: bearsFee,
+          );
+        }(),
+    ];
+  }
+
+  /// Ensures **exactly one** allocation owns [feeCents] (or none when
+  /// `feeCents <= 0`) while keeping every allocation's principal amount
+  /// strictly unchanged.
+  static List<SmsSplitAllocationModel> normalizeSplitFeeOwnership({
+    required List<SmsSplitAllocationModel> allocations,
+    required int feeCents,
+    int? preferredOwnerIndex,
+  }) {
+    if (allocations.isEmpty) return const <SmsSplitAllocationModel>[];
+    final principals = [
+      for (final row in allocations) extractSplitPrincipalCents(row, feeCents),
+    ];
+    return buildSplitAllocationsFromPrincipals(
+      allocations: allocations,
+      principalCentsList: principals,
+      feeCents: feeCents,
+      feeOwnerIndex: preferredOwnerIndex,
+    );
+  }
+
+  /// Computes the maximum editable principal cents for [targetIndex] so that
+  /// the sibling (2-split) or auto-calculated final split (3-4 splits) remains
+  /// strictly positive (`> 0`).
+  static int computeMaxEditablePrincipalCents({
+    required List<SmsSplitAllocationModel> allocations,
+    required int targetIndex,
+    required int principalTotalCents,
+    required int feeCents,
+  }) {
+    final total = principalTotalCents > 0 ? principalTotalCents : 0;
+    if (total <= 1 || allocations.length < 2) return total;
+    if (allocations.length == 2) {
+      return total - 1;
+    }
+    if (targetIndex < 0 || targetIndex >= allocations.length - 1) {
+      return 0;
+    }
+    var otherEditableSum = 0;
+    for (var i = 0; i < allocations.length - 1; i++) {
+      if (i == targetIndex) continue;
+      otherEditableSum += extractSplitPrincipalCents(allocations[i], feeCents);
+    }
+    final maxAllowed = total - otherEditableSum - 1;
+    return maxAllowed < 0 ? 0 : maxAllowed;
+  }
+
+  /// Applies a principal-only edit at [editedIndex] using integer cents:
+  /// - Rejects `newPrincipalCents <= 0` or `>= principalTotalCents`.
+  /// - **2 splits:** updates the sibling so `split1 + split2 == principalTotal`.
+  /// - **3-4 splits:** keeps other editable rows untouched, caps the edit so
+  ///   the final split stays `> 0`, and auto-calculates the final split.
+  /// - Never alters any row's principal when changing [feeOwnerIndex].
+  static ({
+    List<SmsSplitAllocationModel> allocations,
+    String? error,
+  }) applyPrincipalEditToSplitAllocations({
+    required List<SmsSplitAllocationModel> allocations,
+    required int editedIndex,
+    required int newPrincipalCents,
+    required int principalTotalCents,
+    required int feeCents,
+    int? feeOwnerIndex,
+  }) {
+    if (allocations.isEmpty ||
+        editedIndex < 0 ||
+        editedIndex >= allocations.length) {
+      return (allocations: allocations, error: null);
+    }
+    final principals = [
+      for (final row in allocations) extractSplitPrincipalCents(row, feeCents),
+    ];
+    final targetOwner = feeCents > 0
+        ? (feeOwnerIndex != null &&
+                feeOwnerIndex >= 0 &&
+                feeOwnerIndex < allocations.length
+            ? feeOwnerIndex
+            : findSplitFeeOwnerIndex(allocations, feeCents))
+        : -1;
+
+    if (allocations.length >= 3 && editedIndex == allocations.length - 1) {
+      return (
+        allocations: buildSplitAllocationsFromPrincipals(
+          allocations: allocations,
+          principalCentsList: principals,
+          feeCents: feeCents,
+          feeOwnerIndex: targetOwner,
+        ),
+        error: null,
+      );
+    }
+
+    if (newPrincipalCents <= 0 || newPrincipalCents >= principalTotalCents) {
+      return (
+        allocations: allocations,
+        error: 'Enter an amount between 0.01 and '
+            '${((principalTotalCents - 1) / 100).toStringAsFixed(2)} ETB.',
+      );
+    }
+
+    if (allocations.length == 2) {
+      final siblingIdx = editedIndex == 0 ? 1 : 0;
+      principals[editedIndex] = newPrincipalCents;
+      principals[siblingIdx] = principalTotalCents - newPrincipalCents;
+      return (
+        allocations: buildSplitAllocationsFromPrincipals(
+          allocations: allocations,
+          principalCentsList: principals,
+          feeCents: feeCents,
+          feeOwnerIndex: targetOwner,
+        ),
+        error: null,
+      );
+    }
+
+    if (allocations.length >= 3) {
+      final lastIdx = allocations.length - 1;
+      var editableSum = 0;
+      for (var i = 0; i < lastIdx; i++) {
+        editableSum += i == editedIndex ? newPrincipalCents : principals[i];
+      }
+      final remainder = principalTotalCents - editableSum;
+      if (remainder <= 0) {
+        final maxAllowed = computeMaxEditablePrincipalCents(
+          allocations: allocations,
+          targetIndex: editedIndex,
+          principalTotalCents: principalTotalCents,
+          feeCents: feeCents,
+        );
+        return (
+          allocations: allocations,
+          error: maxAllowed > 0
+              ? 'Max ${(maxAllowed / 100).toStringAsFixed(2)} ETB so Split '
+                  '${allocations.length} stays above 0.00 ETB.'
+              : 'Reduce an earlier split so Split ${allocations.length} stays '
+                  'above 0.00 ETB.',
+        );
+      }
+      principals[editedIndex] = newPrincipalCents;
+      principals[lastIdx] = remainder;
+      return (
+        allocations: buildSplitAllocationsFromPrincipals(
+          allocations: allocations,
+          principalCentsList: principals,
+          feeCents: feeCents,
+          feeOwnerIndex: targetOwner,
+        ),
+        error: null,
+      );
+    }
+
+    principals[editedIndex] = newPrincipalCents;
+    return (
+      allocations: buildSplitAllocationsFromPrincipals(
+        allocations: allocations,
+        principalCentsList: principals,
+        feeCents: feeCents,
+        feeOwnerIndex: targetOwner,
+      ),
+      error: null,
+    );
+  }
+
+  /// Removes the allocation at [index] without silently redistributing across
+  /// unrelated editable allocations, recalculates the final split remainder
+  /// when 2+ allocations remain, and deterministically reassigns fee ownership
+  /// to index `0` when the fee-bearing allocation is removed.
+  static List<SmsSplitAllocationModel> removePrincipalSplitAllocation({
+    required List<SmsSplitAllocationModel> allocations,
+    required int index,
+    required int principalTotalCents,
+    required int feeCents,
+  }) {
+    if (allocations.length <= 1 || index < 0 || index >= allocations.length) {
+      return allocations;
+    }
+    final oldOwner = findSplitFeeOwnerIndex(allocations, feeCents);
+    final remaining = <SmsSplitAllocationModel>[];
+    final principals = <int>[];
+    var nextOwner = 0;
+
+    for (var i = 0; i < allocations.length; i++) {
+      if (i == index) continue;
+      if (i == oldOwner) {
+        nextOwner = remaining.length;
+      }
+      remaining.add(allocations[i]);
+      principals.add(extractSplitPrincipalCents(allocations[i], feeCents));
+    }
+
+    if (remaining.length >= 2) {
+      var editableSum = 0;
+      for (var i = 0; i < remaining.length - 1; i++) {
+        editableSum += principals[i];
+      }
+      final remainder = principalTotalCents - editableSum;
+      principals[remaining.length - 1] = remainder > 0 ? remainder : 0;
+    }
+
+    return buildSplitAllocationsFromPrincipals(
+      allocations: remaining,
+      principalCentsList: principals,
+      feeCents: feeCents,
+      feeOwnerIndex: feeCents > 0 ? nextOwner : null,
+    );
+  }
+
   static List<SmsSplitAllocationModel> initializeSmsSplitAllocations({
     required int totalAmountCents,
     String? defaultCategoryId,

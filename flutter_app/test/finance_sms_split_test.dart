@@ -1225,7 +1225,7 @@ void main() {
           find.byKey(ValueKey<String>('sms_inbox_row_$draftId')),
         );
 
-        // Enable split via the Stage 2D vertical split sheet.
+        // Enable split via the principal-only horizontal PageView split sheet.
         await scrollToAndTap(
           find.byKey(const ValueKey<String>('sms_review_split_toggle_row')),
         );
@@ -1235,15 +1235,12 @@ void main() {
         await saveAllocationSheet();
 
         expect(find.text('Split transaction · 2 allocations'), findsOneWidget);
-        expect(find.text('Balanced'), findsOneWidget);
+        expect(find.textContaining('Principal total:'), findsOneWidget);
 
         // Add allocation 3 and verify Remove with Undo banner.
         await scrollToAndTap(
           find.byKey(const ValueKey<String>('sms_split_add_allocation_btn')),
         );
-        await enterSheetField('sms_split_sheet_amount_field', '100.00');
-        await enterSheetField('sms_split_sheet_desc_field', 'Temp split');
-        await saveAllocationSheet();
         expect(find.text('Split transaction · 3 allocations'), findsOneWidget);
 
         await openSplitRow('split-3');
@@ -1257,17 +1254,25 @@ void main() {
           findsOneWidget,
         );
 
-        // Edit split-1: Food expense (705.75 ETB incl. 5.75 fee).
+        // Edit split-1: Food expense (700.00 ETB principal).
         await openSplitRow('split-1');
-        await enterSheetField('sms_split_sheet_amount_field', '705.75');
+        await enterSheetField('sms_split_sheet_amount_field', '700.00');
         await selectSheetRow('sms_split_sheet_category_row', 'Food');
         await enterSheetField('sms_split_sheet_desc_field', 'Groceries');
         await saveAllocationSheet();
 
-        // Add split-3: Receivable -> Sara + Due date 2026-04-18 (800.00 ETB).
+        // Add split-3 (auto-calculated final) and configure split-2 + split-3.
         await scrollToAndTap(
           find.byKey(const ValueKey<String>('sms_split_add_allocation_btn')),
         );
+        expect(find.text('Split transaction · 3 allocations'), findsOneWidget);
+
+        // Move to split-2 and set principal to 800.00 -> split-3 auto = 1500.00.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_split_indicator_1')),
+        );
+        await tester.pumpAndSettle();
+        await openSplitRow('split-2');
         await tester.tap(
           find.byKey(const ValueKey<String>('sms_split_type_receivable')),
         );
@@ -1304,15 +1309,16 @@ void main() {
         );
         await saveAllocationSheet();
 
-        // Add split-4: Receivable -> inline New person creating Mekdes (700.00).
-        await scrollToAndTap(
-          find.byKey(const ValueKey<String>('sms_split_add_allocation_btn')),
+        // Configure split-3 as Receivable -> inline New person Mekdes (auto-calc).
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_split_indicator_2')),
         );
+        await tester.pumpAndSettle();
+        await openSplitRow('split-3');
         await tester.tap(
           find.byKey(const ValueKey<String>('sms_split_type_receivable')),
         );
         await tester.pumpAndSettle();
-        await enterSheetField('sms_split_sheet_amount_field', '700.00');
         await enterSheetField('sms_split_sheet_desc_field', 'Mekdes coffee');
         await tester.tap(
           find.byKey(const ValueKey<String>('sms_split_sheet_person_row')),
@@ -1333,49 +1339,46 @@ void main() {
         expect(find.text('Mekdes'), findsWidgets);
         await saveAllocationSheet();
 
-        // Add split-5: Unassigned receivable short by 100.00 (400.00 ETB).
+        // Add split-4 (max 4): verify button disables at cap 4.
         await scrollToAndTap(
           find.byKey(const ValueKey<String>('sms_split_add_allocation_btn')),
         );
+        expect(find.text('Split transaction · 4 allocations'), findsOneWidget);
+        expect(find.text('Max 4 splits'), findsOneWidget);
+
+        // Lower split-3 from 1500 to 1000 so auto-calculated split-4 = 500.00.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_split_indicator_2')),
+        );
+        await tester.pumpAndSettle();
+        await openSplitRow('split-3');
+        await enterSheetField('sms_split_sheet_amount_field', '1000.00');
+        await saveAllocationSheet();
+
+        // Configure split-4 as unassigned receivable (auto-calculated 500.00).
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_split_indicator_3')),
+        );
+        await tester.pumpAndSettle();
+        await openSplitRow('split-4');
         await tester.tap(
           find.byKey(const ValueKey<String>('sms_split_type_receivable')),
         );
         await tester.pumpAndSettle();
-        await enterSheetField('sms_split_sheet_amount_field', '400.00');
         await enterSheetField(
           'sms_split_sheet_desc_field',
           'Office supplies (TBD)',
         );
         expect(find.text('Leave unassigned'), findsOneWidget);
+        expect(find.text('Auto-calculated'), findsOneWidget);
         await saveAllocationSheet();
 
-        // Verify reconciliation banner blocks approval while short by 100.00.
-        expect(find.text('Split transaction · 5 allocations'), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey<String>('sms_split_remaining_row')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey<String>('sms_split_validation_banner')),
-          findsOneWidget,
-        );
+        // Move fee to split-2 then back to split-1 via mutually exclusive toggle;
+        // principal amounts must stay strictly unchanged.
         await tester.tap(
-          find.byKey(const ValueKey<String>('sms_review_approve_btn')),
+          find.byKey(const ValueKey<String>('sms_split_indicator_1')),
         );
         await tester.pumpAndSettle();
-        expect(controller.state.journalEntries.length, baselineEntryCount);
-
-        // Fix split-5 to 500.00 ETB so total balances at 3,005.75 ETB.
-        await openSplitRow('split-5');
-        await enterSheetField('sms_split_sheet_amount_field', '500.00');
-        await saveAllocationSheet();
-        expect(find.text('Balanced'), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey<String>('sms_split_validation_banner')),
-          findsNothing,
-        );
-
-        // Move fee to split-2 then back to split-1 via focused sheet toggle.
         await openSplitRow('split-2');
         final feeToggle = find.byKey(
           const ValueKey<String>('sms_split_sheet_fee_toggle'),
@@ -1384,8 +1387,12 @@ void main() {
         await tester.tap(feeToggle);
         await tester.pumpAndSettle();
         await saveAllocationSheet();
-        expect(find.text('294.25 ETB'), findsWidgets);
+        expect(find.text('800.00 ETB'), findsWidgets);
 
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_split_indicator_0')),
+        );
+        await tester.pumpAndSettle();
         await openSplitRow('split-1');
         await tester.ensureVisible(feeToggle);
         await tester.tap(feeToggle);
@@ -1401,7 +1408,7 @@ void main() {
           () =>
               controller
                   .state.smsDrafts.single.reviewedSplitAllocations?.length ==
-              5,
+              4,
           reason: 'Save did not persist reviewedSplitAllocations locally.',
         );
         expect(controller.state.journalEntries.length, baselineEntryCount);
@@ -1410,11 +1417,10 @@ void main() {
             controller.state.smsDrafts.single.reviewedSplitAllocations!;
         expect(savedSplit[0].categoryId, 'cat-food');
         expect(savedSplit[0].feeAssigned, isTrue);
-        expect(savedSplit[1].categoryId, 'cat-transport');
-        expect(savedSplit[2].dueDate, '2026-04-18');
-        expect(savedSplit[3].partyId, isNotNull);
-        expect(savedSplit[4].partyId, isNull);
-        expect(savedSplit[4].description, 'Office supplies (TBD)');
+        expect(savedSplit[1].dueDate, '2026-04-18');
+        expect(savedSplit[2].partyId, isNotNull);
+        expect(savedSplit[3].partyId, isNull);
+        expect(savedSplit[3].description, 'Office supplies (TBD)');
 
         // Back to inbox, reopen review screen, and Approve once.
         await tester.tap(
@@ -1424,7 +1430,7 @@ void main() {
         await scrollToAndTap(
           find.byKey(ValueKey<String>('sms_inbox_row_$draftId')),
         );
-        expect(find.text('Split transaction · 5 allocations'), findsOneWidget);
+        expect(find.text('Split transaction · 4 allocations'), findsOneWidget);
         // Let the 'Changes saved.' SnackBar auto-dismiss so it cannot cover
         // the pinned Approve button.
         await tester.pump(const Duration(seconds: 5));
@@ -1435,20 +1441,20 @@ void main() {
         await pumpUntil(
           () =>
               controller.state.journalEntries.length ==
-                  baselineEntryCount + 5 &&
+                  baselineEntryCount + 4 &&
               controller.state.smsDrafts.single.status ==
                   SmsDraftStatus.approved,
-          reason: 'Approve did not post the 5 independent split entries.',
+          reason: 'Approve did not post the 4 independent split entries.',
         );
 
-        expect(controller.state.journalEntries.length, baselineEntryCount + 5);
+        expect(controller.state.journalEntries.length, baselineEntryCount + 4);
         final approvedIds =
             controller.state.smsDrafts.single.allApprovedEntryIds;
-        expect(approvedIds.length, 5);
+        expect(approvedIds.length, 4);
         expect(controller.state.debts.length, 3);
-        expect(controller.state.debts[0].originEntryId, approvedIds[2]);
-        expect(controller.state.debts[1].originEntryId, approvedIds[3]);
-        expect(controller.state.debts[2].originEntryId, approvedIds[4]);
+        expect(controller.state.debts[0].originEntryId, approvedIds[1]);
+        expect(controller.state.debts[1].originEntryId, approvedIds[2]);
+        expect(controller.state.debts[2].originEntryId, approvedIds[3]);
         final unassignedDebt =
             controller.state.debts.firstWhere((d) => d.isUnassignedReceivable);
         expect(unassignedDebt.principalCents, 50000);

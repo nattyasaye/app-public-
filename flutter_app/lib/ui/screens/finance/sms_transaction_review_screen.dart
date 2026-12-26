@@ -92,6 +92,7 @@ class _SmsTransactionReviewScreenState
   SmsSplitUndoSnapshot? _splitUndoSnapshot;
   SmsReviewDraftBuffer? _preCollapseSplitBuffer;
   bool _moreDetailsExpanded = false;
+  int _selectedSplitIndex = 0;
 
   @override
   void initState() {
@@ -108,6 +109,7 @@ class _SmsTransactionReviewScreenState
       _splitUndoSnapshot = null;
       _preCollapseSplitBuffer = null;
       _moreDetailsExpanded = false;
+      _selectedSplitIndex = 0;
       _allowPopOnce = false;
       _syncBufferFromController(force: true);
     }
@@ -329,9 +331,9 @@ class _SmsTransactionReviewScreenState
     final savedSplits = initialClass == SmsApprovalClassification.expense &&
             draft.reviewedSplitAllocations != null &&
             draft.reviewedSplitAllocations!.isNotEmpty
-        ? FinanceSmsParsers.ensureDefaultSplitFeeAssignment(
-            draft.reviewedSplitAllocations!,
-            effectiveFeeCents,
+        ? FinanceSmsParsers.normalizeSplitFeeOwnership(
+            allocations: draft.reviewedSplitAllocations!,
+            feeCents: effectiveFeeCents,
           )
         : null;
     final targetTotal = draft.effectivePrincipalCents + effectiveFeeCents;
@@ -392,25 +394,34 @@ class _SmsTransactionReviewScreenState
     if (!next.isSplitActive) return next;
     final resolved = resolveSmsReviewAmounts(draft: draft, buffer: next);
     if (!resolved.valid) return next;
-    var synced = FinanceSmsParsers.ensureDefaultSplitFeeAssignment(
-      next.splitAllocations!,
+    final normalized = FinanceSmsParsers.normalizeSplitFeeOwnership(
+      allocations: next.splitAllocations!,
+      feeCents: resolved.feeCents,
+    );
+    if (normalized.length < 2) {
+      return next.copyWith(splitAllocations: normalized);
+    }
+    final principals = [
+      for (final row in normalized)
+        FinanceSmsParsers.extractSplitPrincipalCents(row, resolved.feeCents),
+    ];
+    final lastIdx = normalized.length - 1;
+    var others = 0;
+    for (var i = 0; i < lastIdx; i++) {
+      others += principals[i];
+    }
+    final rem = resolved.principalCents - others;
+    principals[lastIdx] = rem < 0 ? 0 : rem;
+    final ownerIdx = FinanceSmsParsers.findSplitFeeOwnerIndex(
+      normalized,
       resolved.feeCents,
     );
-    if (!next.finalPortionManualOverride && synced.length >= 2) {
-      final lastIdx = synced.length - 1;
-      var others = 0;
-      for (var i = 0; i < lastIdx; i++) {
-        others += synced[i].amountCents < 0 ? 0 : synced[i].amountCents;
-      }
-      final rem = resolved.totalOutflowCents - others;
-      final clamped = rem < 0 ? 0 : rem;
-      if (synced[lastIdx].amountCents != clamped) {
-        synced = [
-          for (var i = 0; i < synced.length; i++)
-            i == lastIdx ? synced[i].copyWith(amountCents: clamped) : synced[i],
-        ];
-      }
-    }
+    final synced = FinanceSmsParsers.buildSplitAllocationsFromPrincipals(
+      allocations: normalized,
+      principalCentsList: principals,
+      feeCents: resolved.feeCents,
+      feeOwnerIndex: ownerIdx >= 0 ? ownerIdx : null,
+    );
     return next.copyWith(splitAllocations: synced);
   }
 
@@ -742,9 +753,9 @@ class _SmsTransactionReviewScreenState
 
     final activeSplit = selectedClass == SmsApprovalClassification.expense &&
             values.isSplitActive
-        ? FinanceSmsParsers.ensureDefaultSplitFeeAssignment(
-            values.splitAllocations!,
-            resolved.feeCents,
+        ? FinanceSmsParsers.normalizeSplitFeeOwnership(
+            allocations: values.splitAllocations!,
+            feeCents: resolved.feeCents,
           )
         : null;
     if (activeSplit != null) {
@@ -754,6 +765,30 @@ class _SmsTransactionReviewScreenState
         setState(() {
           _errorMessage =
               'Only one $singleLabel allocation remains. Add another allocation or explicitly switch the transaction type before approving.';
+        });
+        return;
+      }
+      final principalSum = activeSplit.fold<int>(
+        0,
+        (sum, row) =>
+            sum +
+            FinanceSmsParsers.extractSplitPrincipalCents(
+              row,
+              resolved.feeCents,
+            ),
+      );
+      if (principalSum != resolved.principalCents) {
+        setState(() {
+          _errorMessage =
+              'Split principals must equal ${FinanceUiFormatters.formatEtbCents(resolved.principalCents)} before approving.';
+        });
+        return;
+      }
+      final feeOwnerCount = activeSplit.where((a) => a.feeAssigned).length;
+      if (resolved.feeCents > 0 && feeOwnerCount != 1) {
+        setState(() {
+          _errorMessage =
+              'Exactly one allocation must include the transaction fee.';
         });
         return;
       }
@@ -2194,7 +2229,14 @@ class _SmsTransactionReviewScreenState
           categoryId: defaultCat,
           feeAssigned: false,
         ),
-        targetTotalCents: resolved.totalOutflowCents,
+        initialPrincipalCents: 0,
+        allocationIndex: 1,
+        totalAllocations: 2,
+        principalTotalCents: resolved.principalCents,
+        maxEditablePrincipalCents:
+            resolved.principalCents > 1 ? resolved.principalCents - 1 : 0,
+        isAutoCalculatedFinal: false,
+        isOnlyFeeOwner: false,
         feeCents: resolved.feeCents,
         feeCategoryName: feeCatName,
         defaultOccurrenceDate: values.occurrenceDate,
@@ -2210,34 +2252,37 @@ class _SmsTransactionReviewScreenState
         return;
       }
       final added = res.allocation!;
-      final firstAmount = resolved.totalOutflowCents - added.amountCents;
-      final assignFeeToFirst = resolved.feeCents > 0 && !res.assignFeeHere;
-      if (assignFeeToFirst && firstAmount <= resolved.feeCents) {
-        setState(() {
-          _errorMessage =
-              'First allocation must exceed the ${FinanceUiFormatters.formatEtbCents(resolved.feeCents)} transaction fee, or assign the fee to the new allocation.';
-        });
-        return;
-      }
+      final secondPrincipal = res.principalCents ??
+          FinanceSmsParsers.extractSplitPrincipalCents(
+            added,
+            resolved.feeCents,
+          );
+      final firstPrincipal = resolved.principalCents - secondPrincipal;
       final firstRow = SmsSplitAllocationModel(
         id: 'split-1',
         type: SmsSplitAllocationType.personalExpense,
-        amountCents: firstAmount,
+        amountCents: firstPrincipal,
         occurrenceDate: values.occurrenceDate.toIsoString(),
         categoryId: defaultCat,
         description: values.description.trim().isEmpty
             ? null
             : values.description.trim(),
-        feeAssigned: assignFeeToFirst,
+        feeAssigned: false,
       );
-      final secondRow = added.copyWith(
-        feeAssigned: resolved.feeCents > 0 && res.assignFeeHere,
+      final feeOwnerIdx =
+          resolved.feeCents > 0 ? (res.assignFeeHere ? 1 : 0) : null;
+      final built = FinanceSmsParsers.buildSplitAllocationsFromPrincipals(
+        allocations: [firstRow, added],
+        principalCentsList: [firstPrincipal, secondPrincipal],
+        feeCents: resolved.feeCents,
+        feeOwnerIndex: feeOwnerIdx,
       );
       setState(() {
         _buffer = (_buffer ?? values).copyWith(
-          splitAllocations: [firstRow, secondRow],
-          finalPortionManualOverride: true,
+          splitAllocations: built,
+          finalPortionManualOverride: false,
         );
+        _selectedSplitIndex = 0;
         _splitUndoSnapshot = null;
         _preCollapseSplitBuffer = null;
         _errorMessage = null;
@@ -2283,9 +2328,9 @@ class _SmsTransactionReviewScreenState
       );
     }
 
-    final currentSplit = FinanceSmsParsers.ensureDefaultSplitFeeAssignment(
-      values.splitAllocations!,
-      resolved.feeCents,
+    final currentSplit = FinanceSmsParsers.normalizeSplitFeeOwnership(
+      allocations: values.splitAllocations!,
+      feeCents: resolved.feeCents,
     );
     final splitValidation = FinanceSmsParsers.validateSmsSplitAllocations(
       originalCents: resolved.totalOutflowCents,
@@ -2332,10 +2377,11 @@ class _SmsTransactionReviewScreenState
       if (remaining.length == 1 &&
           remaining.single.type == SmsSplitAllocationType.personalExpense) {
         final single = remaining.single;
-        final carriesFee = resolved.feeCents > 0 && single.feeAssigned;
-        final preservedPrincipalCents = carriesFee
-            ? (single.amountCents - resolved.feeCents)
-            : single.amountCents;
+        final preservedPrincipalCents =
+            FinanceSmsParsers.extractSplitPrincipalCents(
+          single,
+          resolved.feeCents,
+        );
         final safePrincipalCents = preservedPrincipalCents > 0
             ? preservedPrincipalCents
             : single.amountCents;
@@ -2357,6 +2403,7 @@ class _SmsTransactionReviewScreenState
             finalPortionManualOverride: latest.finalPortionManualOverride,
             restoredSplitFromAutoCollapse: true,
           );
+          _selectedSplitIndex = 0;
           _buffer = latest.copyWith(
             clearSplitAllocations: true,
             categoryId: single.categoryId ?? latest.categoryId,
@@ -2370,6 +2417,17 @@ class _SmsTransactionReviewScreenState
         return;
       }
 
+      final balancedRemaining =
+          FinanceSmsParsers.removePrincipalSplitAllocation(
+        allocations: existing,
+        index: idx,
+        principalTotalCents: resolved.principalCents,
+        feeCents: resolved.feeCents,
+      );
+      final clampedIndex = _selectedSplitIndex.clamp(
+        0,
+        balancedRemaining.length - 1,
+      );
       setState(() {
         _preCollapseSplitBuffer = null;
         _splitUndoSnapshot = SmsSplitUndoSnapshot(
@@ -2377,9 +2435,10 @@ class _SmsTransactionReviewScreenState
           allocations: existing,
           finalPortionManualOverride: latest.finalPortionManualOverride,
         );
+        _selectedSplitIndex = clampedIndex;
         _buffer = latest.copyWith(
-          splitAllocations: remaining,
-          finalPortionManualOverride: true,
+          splitAllocations: balancedRemaining,
+          finalPortionManualOverride: false,
         );
         _errorMessage = null;
       });
@@ -2440,61 +2499,85 @@ class _SmsTransactionReviewScreenState
       });
     }
 
-    Future<void> openAddAllocationSheet() async {
-      final defaultCat = values.categoryId ??
-          SystemControlAccounts.canonicalDefaultExpenseCategoryId;
-      final prefillAmount = splitValidation.remainingCents > 0
-          ? splitValidation.remainingCents
-          : 0;
-      final res = await showSmsSplitAllocationSheet(
-        context,
-        controller: widget.controller,
-        draftId: draft.id,
-        isNew: true,
-        initialAllocation: SmsSplitAllocationModel(
-          id: nextSmsSplitAllocationId(currentSplit),
-          type: SmsSplitAllocationType.personalExpense,
-          amountCents: prefillAmount,
-          occurrenceDate: values.occurrenceDate.toIsoString(),
-          categoryId: defaultCat,
-          feeAssigned: false,
-        ),
-        targetTotalCents: resolved.totalOutflowCents,
-        feeCents: resolved.feeCents,
-        feeCategoryName: feeCatName,
-        defaultOccurrenceDate: values.occurrenceDate,
-        categories: state.categories,
-        destAccounts: destAccounts,
-        parties: activeParties,
-        canRemove: false,
-      );
-      if (res == null ||
-          res.action != SmsSplitAllocationSheetAction.save ||
-          res.allocation == null ||
-          !mounted) {
+    void addAllocationCard() {
+      if (currentSplit.length >= FinanceSmsParsers.maxSmsSplitAllocations) {
         return;
       }
-      final nextRows = <SmsSplitAllocationModel>[
+      final defaultCat = values.categoryId ??
+          SystemControlAccounts.canonicalDefaultExpenseCategoryId;
+      final existingPrincipals = [
         for (final row in currentSplit)
-          res.assignFeeHere ? row.copyWith(feeAssigned: false) : row,
-        res.allocation!.copyWith(
-          feeAssigned: resolved.feeCents > 0 && res.assignFeeHere,
-        ),
+          FinanceSmsParsers.extractSplitPrincipalCents(row, resolved.feeCents),
       ];
-      _splitUndoSnapshot = null;
-      _preCollapseSplitBuffer = null;
-      updateRows(nextRows, finalPortionManualOverride: true);
+      final existingSum = existingPrincipals.fold<int>(0, (s, p) => s + p);
+      final remainder = resolved.principalCents - existingSum;
+      final newPrincipal = remainder > 0 ? remainder : 0;
+      final nextRows = FinanceSmsParsers.buildSplitAllocationsFromPrincipals(
+        allocations: [
+          ...currentSplit,
+          SmsSplitAllocationModel(
+            id: nextSmsSplitAllocationId(currentSplit),
+            type: SmsSplitAllocationType.personalExpense,
+            amountCents: newPrincipal,
+            occurrenceDate: values.occurrenceDate.toIsoString(),
+            categoryId: defaultCat,
+            feeAssigned: false,
+          ),
+        ],
+        principalCentsList: [...existingPrincipals, newPrincipal],
+        feeCents: resolved.feeCents,
+        feeOwnerIndex: FinanceSmsParsers.findSplitFeeOwnerIndex(
+          currentSplit,
+          resolved.feeCents,
+        ),
+      );
+      setState(() {
+        _splitUndoSnapshot = null;
+        _preCollapseSplitBuffer = null;
+        _selectedSplitIndex = nextRows.length - 1;
+        _buffer = (_buffer ?? values).copyWith(
+          splitAllocations: nextRows,
+          finalPortionManualOverride: false,
+        );
+        _errorMessage = null;
+      });
     }
 
     Future<void> openEditAllocationSheet(int idx) async {
       final row = currentSplit[idx];
+      final currentOwnerIdx = FinanceSmsParsers.findSplitFeeOwnerIndex(
+        currentSplit,
+        resolved.feeCents,
+      );
+      final rowPrincipal = FinanceSmsParsers.extractSplitPrincipalCents(
+        row,
+        resolved.feeCents,
+      );
+      final isAutoCalcFinal =
+          currentSplit.length >= 3 && idx == currentSplit.length - 1;
+      final maxEditable = FinanceSmsParsers.computeMaxEditablePrincipalCents(
+        allocations: currentSplit,
+        targetIndex: idx,
+        principalTotalCents: resolved.principalCents,
+        feeCents: resolved.feeCents,
+      );
+      setState(() => _selectedSplitIndex = idx);
+
       final res = await showSmsSplitAllocationSheet(
         context,
         controller: widget.controller,
         draftId: draft.id,
         isNew: false,
-        initialAllocation: row,
-        targetTotalCents: resolved.totalOutflowCents,
+        initialAllocation: row.copyWith(
+          feeAssigned: resolved.feeCents > 0 && idx == currentOwnerIdx,
+        ),
+        initialPrincipalCents: rowPrincipal,
+        allocationIndex: idx,
+        totalAllocations: currentSplit.length,
+        principalTotalCents: resolved.principalCents,
+        maxEditablePrincipalCents: maxEditable,
+        isAutoCalculatedFinal: isAutoCalcFinal,
+        isOnlyFeeOwner: resolved.feeCents > 0 && idx == currentOwnerIdx,
         feeCents: resolved.feeCents,
         feeCategoryName: feeCatName,
         defaultOccurrenceDate: values.occurrenceDate,
@@ -2510,20 +2593,36 @@ class _SmsTransactionReviewScreenState
       }
       if (res.allocation == null) return;
       final edited = res.allocation!;
-      final nextRows = <SmsSplitAllocationModel>[
+      final nextRowsWithMeta = <SmsSplitAllocationModel>[
         for (var i = 0; i < currentSplit.length; i++)
-          if (i == idx)
-            edited.copyWith(
-              feeAssigned: resolved.feeCents > 0 && res.assignFeeHere,
-            )
-          else
-            res.assignFeeHere
-                ? currentSplit[i].copyWith(feeAssigned: false)
-                : currentSplit[i],
+          i == idx ? edited : currentSplit[i],
       ];
+      final nextOwnerIdx = resolved.feeCents > 0
+          ? (res.assignFeeHere ? idx : currentOwnerIdx)
+          : null;
+      final nextPrincipal = isAutoCalcFinal
+          ? rowPrincipal
+          : (res.principalCents ??
+              FinanceSmsParsers.extractSplitPrincipalCents(
+                edited,
+                resolved.feeCents,
+              ));
+      final applied = FinanceSmsParsers.applyPrincipalEditToSplitAllocations(
+        allocations: nextRowsWithMeta,
+        editedIndex: idx,
+        newPrincipalCents: nextPrincipal,
+        principalTotalCents: resolved.principalCents,
+        feeCents: resolved.feeCents,
+        feeOwnerIndex: nextOwnerIdx,
+      );
+      if (applied.error != null) {
+        setState(() => _errorMessage = applied.error);
+        return;
+      }
       _splitUndoSnapshot = null;
       _preCollapseSplitBuffer = null;
-      updateRows(nextRows, finalPortionManualOverride: true);
+      _selectedSplitIndex = idx.clamp(0, applied.allocations.length - 1);
+      updateRows(applied.allocations, finalPortionManualOverride: false);
     }
 
     return SmsVerticalSplitEditor(
@@ -2535,6 +2634,12 @@ class _SmsTransactionReviewScreenState
       feeCategoryName: feeCatName,
       smsTotalCents: resolved.smsTotalCents,
       totalOutflowCents: resolved.totalOutflowCents,
+      principalTotalCents: resolved.principalCents,
+      selectedIndex: _selectedSplitIndex.clamp(0, currentSplit.length - 1),
+      onSelectedIndexChanged: (nextIdx) {
+        if (!mounted) return;
+        setState(() => _selectedSplitIndex = nextIdx);
+      },
       sourceAccountName: _accountName(state.accounts, values.accountId, ''),
       defaultOccurrenceDate: values.occurrenceDate,
       categories: state.categories,
@@ -2543,18 +2648,20 @@ class _SmsTransactionReviewScreenState
       undoSnapshot: _splitUndoSnapshot,
       onCancelSplit: () => setState(() {
         _buffer = values.copyWith(clearSplitAllocations: true);
+        _selectedSplitIndex = 0;
         _splitUndoSnapshot = null;
         _preCollapseSplitBuffer = null;
         _errorMessage = null;
       }),
       onEditAllocation: (idx) => unawaited(openEditAllocationSheet(idx)),
-      onAddAllocation: () => unawaited(openAddAllocationSheet()),
+      onAddAllocation: addAllocationCard,
       onAssignFee: (idx) {
-        final nextRows = [
-          for (var i = 0; i < currentSplit.length; i++)
-            currentSplit[i].copyWith(feeAssigned: i == idx),
-        ];
-        updateRows(nextRows);
+        final nextRows = FinanceSmsParsers.normalizeSplitFeeOwnership(
+          allocations: currentSplit,
+          feeCents: resolved.feeCents,
+          preferredOwnerIndex: idx,
+        );
+        updateRows(nextRows, finalPortionManualOverride: false);
       },
       onUndoRemoval: restoreFromUndo,
       onDismissUndo: () => setState(() {

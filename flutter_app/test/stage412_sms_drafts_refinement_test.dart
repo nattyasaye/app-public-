@@ -236,16 +236,16 @@ void main() {
         );
         expect(splitHeader, findsOneWidget);
 
-        final feeNote = find.textContaining('Includes 10.00 ETB fee (yours)');
+        final feeNote = find.text('Fee included');
         await tester.scrollUntilVisible(
           feeNote.first,
           200,
           scrollable: splitScrollable,
         );
-        expect(feeNote, findsWidgets);
+        expect(feeNote, findsOneWidget);
 
         final personalFeeFooter = find.textContaining(
-          'Transaction fees are always your personal expense',
+          'stays your expense',
         );
         await tester.scrollUntilVisible(
           personalFeeFooter,
@@ -253,23 +253,8 @@ void main() {
           scrollable: splitScrollable,
         );
         expect(personalFeeFooter, findsOneWidget);
-
-        final reconciliationToggle = find.byKey(
-          const ValueKey<String>('sms_split_reconciliation_toggle'),
-        );
-        await tester.scrollUntilVisible(
-          reconciliationToggle,
-          200,
-          scrollable: splitScrollable,
-        );
-        await tester.ensureVisible(reconciliationToggle);
-        await tester.pumpAndSettle();
-        await tester.tap(reconciliationToggle);
-        await tester.pumpAndSettle();
+        expect(find.textContaining('Principal total:'), findsOneWidget);
         expect(tester.takeException(), isNull);
-        expect(find.text('Original SMS amount'), findsOneWidget);
-        expect(find.text('Total deducted'), findsOneWidget);
-        expect(find.text('Balanced'), findsOneWidget);
       },
     );
 

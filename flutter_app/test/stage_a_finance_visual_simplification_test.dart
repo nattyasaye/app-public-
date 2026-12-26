@@ -398,18 +398,24 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Balanced'), findsOneWidget);
-        expect(find.text('Remaining Balanced'), findsNothing);
-        expect(find.textContaining(expectedDueDual), findsOneWidget);
-        expect(find.textContaining(dueIso), findsNothing);
+        expect(find.textContaining('Principal total:'), findsOneWidget);
+        expect(find.text('Fee included'), findsOneWidget);
         expect(
-          find.textContaining(
-            'Transaction fees are always your personal expense',
-          ),
+          find.textContaining('stays your expense (Financial Fees).'),
           findsOneWidget,
         );
+        expect(
+          find.byKey(ValueKey<String>('sms_split_pageview_$draftId')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_split_indicator_1')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining(expectedDueDual), findsOneWidget);
+        expect(find.textContaining(dueIso), findsNothing);
 
-        // Row-only error (missing category) appears beside the row, not duplicated in bottom banner.
+        // Row-only error (missing category) appears on the card, not duplicated in bottom banner.
         final rowOnlyInvalidAllocs = [
           const SmsSplitAllocationModel(
             id: 'split-1',
@@ -469,7 +475,7 @@ void main() {
           findsNothing,
         );
 
-        // Unallocated copy is omitted from Add allocation row; remaining shows once in reconciliation.
+        // Short principal sum shows remaining principal inline and validation banner.
         final shortAllocs = [
           SmsSplitAllocationModel(
             id: 'split-1',

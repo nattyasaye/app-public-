@@ -173,12 +173,14 @@ void main() {
         expect(find.byType(SmsVerticalSplitEditor), findsOneWidget);
         expect(find.byType(FinanceSmsSplitCarousel), findsNothing);
         expect(
+          find.byKey(ValueKey<String>('sms_split_pageview_${draft.id}')),
+          findsOneWidget,
+        );
+        expect(
           find.byKey(const ValueKey<String>('sms_review_split_parent_summary')),
           findsOneWidget,
         );
         expect(find.text('Split transaction · 2 allocations'), findsOneWidget);
-        // Trailing chevron replaces redundant 'Edit' subtitle on standard rows.
-        expect(find.text('Edit'), findsNothing);
         expect(
           find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-1')),
           findsOneWidget,
@@ -188,20 +190,14 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Coffee share'), findsOneWidget);
-        // Compact reconciliation summary toggle is rendered collapsed by default.
-        expect(
-          find.byKey(const ValueKey<String>('sms_split_reconciliation_toggle')),
-          findsOneWidget,
-        );
+        expect(find.text('1 of 2'), findsOneWidget);
       },
     );
 
     testWidgets(
-      '3–4, 6–7. Adding, editing, and removing allocations do not silently redistribute, show unallocated remaining, offer Undo, and block approval until balanced',
+      '3–4, 6–7. Removing an allocation recalculates final split remainder without redistributing unrelated editable splits, offers Undo, and preserves balance',
       (WidgetTester tester) async {
         final fixture = await _createFixture(tester);
-        final baselineEntryIds =
-            fixture.controller.state.journalEntries.map((e) => e.id).toSet();
         await tester.runAsync(() async {
           await fixture.controller.importSmsMessages(
             rawMessages: const [_kSimpleExpenseSms],
@@ -250,11 +246,11 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Remove Snacks (80.00) -> 220.00 remains allocated, 80.00 unallocated.
-        await tester.scrollUntilVisible(
-          find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-3')),
-          150,
+        // Jump to Split 3 via indicator dot and remove Snacks (80.00).
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_split_indicator_2')),
         );
+        await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-3')),
         );
@@ -264,27 +260,15 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        // Split 2 auto-absorbs remainder (200.00) while Split 1 stays 100.00.
         expect(find.text('Split transaction · 2 allocations'), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey<String>('sms_split_remaining_row')),
-          findsOneWidget,
-        );
         expect(
           find.byKey(const ValueKey<String>('sms_split_undo_banner')),
           findsOneWidget,
         );
+        expect(find.textContaining('Principal total:'), findsOneWidget);
 
-        // Approval is blocked while unallocated amount remains.
-        await tester.tap(
-          find.byKey(const ValueKey<String>('sms_review_approve_btn')),
-        );
-        await tester.pumpAndSettle();
-        expect(
-          fixture.controller.state.journalEntries.map((e) => e.id).toSet(),
-          baselineEntryIds,
-        );
-
-        // Undo restores Snacks and balances back to 300.00.
+        // Undo restores Snacks and all 3 allocations.
         await tester.scrollUntilVisible(
           find.byKey(const ValueKey<String>('sms_split_undo_banner')),
           -150,
@@ -300,7 +284,7 @@ void main() {
     );
 
     testWidgets(
-      '8–11. Fee-inclusive / fee-on-top reconciliation keeps fees personal, and removing fee-assigned allocation requires explicit reassignment',
+      '8–11. Removing fee-bearing allocation deterministically reassigns fee without altering remaining principals',
       (WidgetTester tester) async {
         final fixture = await _createFixture(tester);
         await tester.runAsync(() async {
@@ -352,23 +336,10 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.textContaining('personal expense'), findsWidgets);
-        // Compact reconciliation summary starts collapsed and expands on tap.
-        expect(find.text('Original SMS amount'), findsNothing);
-        final reconToggle = find
-            .byKey(const ValueKey<String>('sms_split_reconciliation_toggle'));
-        await tester.ensureVisible(reconToggle);
-        await tester.pumpAndSettle();
-        await tester.tap(reconToggle);
-        await tester.pumpAndSettle();
-        expect(find.text('Original SMS amount'), findsOneWidget);
-        expect(find.text('Total deducted'), findsOneWidget);
+        expect(find.text('Fee included'), findsOneWidget);
+        expect(find.textContaining('stays your expense'), findsOneWidget);
 
-        // Remove fee-assigned allocation -> remaining rows prompt explicit reassignment.
-        await tester.scrollUntilVisible(
-          find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-1')),
-          150,
-        );
+        // Remove fee-assigned Split 1 -> fee deterministically moves to Split 2.
         await tester.tap(
           find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-1')),
         );
@@ -378,13 +349,10 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        expect(find.text('Fee included'), findsOneWidget);
         expect(
           find.byKey(const ValueKey<String>('sms_split_assign_fee_split-3')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey<String>('sms_split_validation_banner')),
-          findsOneWidget,
+          findsNothing,
         );
 
         // Domain invariant: fee assignment never increases receivable principal.
@@ -457,10 +425,10 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.scrollUntilVisible(
-          find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-2')),
-          150,
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_split_indicator_1')),
         );
+        await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-2')),
         );
@@ -526,10 +494,10 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.scrollUntilVisible(
-          find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-2')),
-          150,
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_split_indicator_1')),
         );
+        await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-2')),
         );
@@ -615,10 +583,10 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.scrollUntilVisible(
-          find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-2')),
-          150,
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_split_indicator_1')),
         );
+        await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-2')),
         );
