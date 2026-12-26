@@ -784,6 +784,25 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
   String _formatVmSignedAmount(UnifiedTransactionViewModel vm) =>
       FinanceTransactionDetailSheet.formatVmSignedAmount(vm);
 
+  String _formatRowDisplayAmount(UnifiedTransactionViewModel vm) {
+    if (vm.feeCents > 0 &&
+        !vm.isMixedCurrency &&
+        vm.principalCents > 0 &&
+        vm.totalOutflowCents > vm.amountCents &&
+        vm.direction != UnifiedFinancialDirection.inflow &&
+        vm.transactionType != UnifiedTransactionType.thirdPartyPaidExpense) {
+      final total = _formatVmCents(vm, vm.totalOutflowCents);
+      return switch (vm.direction) {
+        UnifiedFinancialDirection.outflow => '-$total',
+        UnifiedFinancialDirection.internalTransfer ||
+        UnifiedFinancialDirection.nonCash =>
+          total,
+        UnifiedFinancialDirection.inflow => '+$total',
+      };
+    }
+    return _formatVmSignedAmount(vm);
+  }
+
   Color _amountColor(
     DaywellSemanticColors semantic,
     UnifiedTransactionViewModel vm,
@@ -1890,7 +1909,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     final metrics = context.daywellMetrics;
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final bool isInactive = vm.isVoided || vm.isSuperseded;
-    final amountDisplay = _formatVmSignedAmount(vm);
+    final amountDisplay = _formatRowDisplayAmount(vm);
     final amountColor = _amountColor(semantic, vm);
     final metadataText = _buildRowMetadataText(vm);
 

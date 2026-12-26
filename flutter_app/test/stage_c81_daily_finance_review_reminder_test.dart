@@ -610,11 +610,26 @@ void main() {
         expect(find.text('1 SMS awaiting review'), findsOneWidget);
         expect(find.text('Not posted · excluded from balance'), findsOneWidget);
 
+        Future<void> waitFor(bool Function() predicate) async {
+          for (var i = 0; i < 40; i++) {
+            await tester.pump(const Duration(milliseconds: 50));
+            if (predicate()) break;
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 25)),
+            );
+          }
+          await _settle(tester);
+        }
+
         // Remind later -> closes popover, keeps pill visible, persists snooze.
         await tester.tap(
           find.byKey(DailyFinanceReviewPopover.remindLaterButtonKey),
         );
-        await _settle(tester);
+        await waitFor(
+          () =>
+              fixture.dailyRhythmController.state.financeReviewSnooze != null &&
+              find.byKey(DailyFinanceReviewPopover.popoverKey).evaluate().isEmpty,
+        );
         expect(
           find.byKey(DailyFinanceReviewPopover.popoverKey),
           findsNothing,
@@ -650,7 +665,13 @@ void main() {
         await tester.tap(
           find.byKey(DailyFinanceReviewPopover.confirmButtonKey),
         );
-        await _settle(tester);
+        await waitFor(
+          () =>
+              fixture.dailyRhythmController.state
+                  .dayFor(_kTodayIso)
+                  .isFinanceComplete &&
+              find.byKey(DailyFinanceReviewPopover.popoverKey).evaluate().isEmpty,
+        );
 
         expect(
           find.byKey(DailyFinanceReviewPopover.popoverKey),

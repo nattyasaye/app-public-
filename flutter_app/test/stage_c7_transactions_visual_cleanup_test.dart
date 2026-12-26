@@ -1,5 +1,3 @@
-import 'dart:async' show unawaited;
-
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -86,6 +84,7 @@ Future<
     repository: DriftDailyRhythmRepository(db),
   );
 
+  await tester.binding.setSurfaceSize(null);
   tester.view.physicalSize = surfaceSize;
   tester.view.devicePixelRatio = 1.0;
 
@@ -790,6 +789,8 @@ void main() {
           (const Size(393, 852), 1.6, ThemeMode.dark),
         ];
 
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
         for (final cfg in configs) {
           await tester.binding.setSurfaceSize(cfg.$1);
           tester.view.physicalSize = cfg.$1;
@@ -809,13 +810,30 @@ void main() {
           );
           await _settle(tester);
 
-          await tester.tap(
-            find.byKey(
-              FinancePhoneSectionControl.segmentKey(
-                FinancePrimarySection.transactions,
-              ),
+          final transactionsSegment = find.byKey(
+            FinancePhoneSectionControl.segmentKey(
+              FinancePrimarySection.transactions,
             ),
           );
+          final sectionPicker =
+              find.byKey(FinancePhoneSectionControl.pickerButtonKey);
+          final expectPickerFallback = cfg.$1.width < 340.0 || cfg.$2 > 1.3;
+          if (expectPickerFallback) {
+            expect(sectionPicker, findsOneWidget);
+            expect(transactionsSegment, findsNothing);
+            await tester.tap(sectionPicker);
+            await _settle(tester);
+            await tester.tap(
+              find.descendant(
+                of: find.byType(PopupMenuItem<FinancePrimarySection>),
+                matching: find.text('Transactions'),
+              ),
+            );
+          } else {
+            expect(transactionsSegment, findsOneWidget);
+            expect(sectionPicker, findsNothing);
+            await tester.tap(transactionsSegment);
+          }
           await _settle(tester);
 
           expect(
@@ -825,7 +843,6 @@ void main() {
                 'Unexpected layout error at ${cfg.$1}, scale ${cfg.$2}, ${cfg.$3}',
           );
         }
-        addTearDown(() => unawaited(tester.binding.setSurfaceSize(null)));
       },
     );
 

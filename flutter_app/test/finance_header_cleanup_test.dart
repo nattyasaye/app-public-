@@ -352,7 +352,9 @@ void main() {
         );
         expect(find.byKey(FinanceView.recordButtonKey), findsNothing);
         expect(find.byKey(FinanceView.quickCaptureButtonKey), findsNothing);
-        expect(find.byKey(FinanceView.moreSettingsButtonKey), findsOneWidget);
+        expect(find.byKey(FinanceView.moreSettingsButtonKey), findsNothing);
+        expect(find.byKey(FinanceView.phoneSmsInboxButtonKey), findsOneWidget);
+        expect(find.byKey(FinanceView.phoneMoreMenuButtonKey), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
