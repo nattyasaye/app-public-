@@ -189,7 +189,8 @@ class _SmsVerticalSplitEditorState extends State<SmsVerticalSplitEditor> {
     }
     final parentChangedIndex = oldWidget.selectedIndex != widget.selectedIndex;
     final currentOutOfRange = _currentIndex >= widget.allocations.length;
-    if (currentOutOfRange || (parentChangedIndex && nextClamped != _currentIndex)) {
+    if (currentOutOfRange ||
+        (parentChangedIndex && nextClamped != _currentIndex)) {
       _currentIndex = nextClamped;
       if (_pageController.hasClients && widget.allocations.isNotEmpty) {
         final target = _currentIndex;
@@ -234,8 +235,8 @@ class _SmsVerticalSplitEditorState extends State<SmsVerticalSplitEditor> {
     if (widget.principalTotalCents != null) {
       return widget.principalTotalCents!;
     }
-    final derived = widget.totalOutflowCents -
-        (widget.feeCents > 0 ? widget.feeCents : 0);
+    final derived =
+        widget.totalOutflowCents - (widget.feeCents > 0 ? widget.feeCents : 0);
     return derived > 0 ? derived : 0;
   }
 
@@ -366,9 +367,8 @@ class _SmsVerticalSplitEditorState extends State<SmsVerticalSplitEditor> {
           'Only one $typeLabel allocation remains. Its purpose is preserved. '
           'Add another allocation or switch this transaction explicitly before '
           'approving.',
-      actionLabel: widget.onConvertSingleAllocation != null
-          ? convertLabel
-          : null,
+      actionLabel:
+          widget.onConvertSingleAllocation != null ? convertLabel : null,
       onActionPressed: widget.onConvertSingleAllocation,
     );
   }
@@ -1468,7 +1468,8 @@ class _SmsSplitAllocationSheetBodyState
                     DaywellSwitchTile.finance(
                       key: const ValueKey<String>('sms_split_sheet_fee_toggle'),
                       title: 'Include transaction fee',
-                      subtitle: 'Stays your expense (${widget.feeCategoryName})',
+                      subtitle:
+                          'Stays your expense (${widget.feeCategoryName})',
                       value: _includeFee,
                       onChanged: (v) {
                         if (!v && widget.isOnlyFeeOwner) {

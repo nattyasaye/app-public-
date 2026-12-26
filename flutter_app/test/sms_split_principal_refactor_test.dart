@@ -47,10 +47,11 @@ Widget _wrap(
   );
 }
 
-Future<({
-  AppDatabase db,
-  FinanceController controller,
-})> _createFixture(WidgetTester tester) async {
+Future<
+    ({
+      AppDatabase db,
+      FinanceController controller,
+    })> _createFixture(WidgetTester tester) async {
   final db = AppDatabase(NativeDatabase.memory());
   final controller = FinanceController(
     repository: DriftFinanceRepository(db),

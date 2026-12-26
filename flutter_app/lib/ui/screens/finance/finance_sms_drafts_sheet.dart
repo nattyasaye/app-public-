@@ -4546,7 +4546,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                       splitValidation.errors.isNotEmpty) ...[
                     for (final err in splitValidation.errors.where((msg) {
                       final lower = msg.toLowerCase();
-                      return !lower.contains('must be allocated before approval') &&
+                      return !lower.contains(
+                            'must be allocated before approval',
+                          ) &&
                           !lower.contains('exceeds bank deduction') &&
                           !lower.contains(
                             'which portion covers the bank transfer fee',
