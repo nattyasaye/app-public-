@@ -483,7 +483,11 @@ void main() {
         final feeToggle = find.byKey(
           const ValueKey<String>('sms_split_sheet_fee_toggle'),
         );
-        await tester.ensureVisible(feeToggle);
+        await Scrollable.ensureVisible(
+          tester.element(feeToggle),
+          alignment: 0.5,
+        );
+        await tester.pumpAndSettle();
         await tester.tap(feeToggle);
         await tester.pumpAndSettle();
         expect(
@@ -608,7 +612,11 @@ void main() {
         expect(tester.takeException(), isNull);
 
         // Save description change on read-only final split still works.
-        await tester.ensureVisible(descField);
+        await tester.scrollUntilVisible(
+          descField,
+          -120,
+          scrollable: sheetScrollable,
+        );
         await tester.pumpAndSettle();
         await tester.enterText(descField, 'Updated final');
         await tester.tap(
@@ -835,7 +843,11 @@ void main() {
         final feeToggle = find.byKey(
           const ValueKey<String>('sms_split_sheet_fee_toggle'),
         );
-        await tester.ensureVisible(feeToggle);
+        await Scrollable.ensureVisible(
+          tester.element(feeToggle),
+          alignment: 0.5,
+        );
+        await tester.pumpAndSettle();
         await tester.tap(feeToggle);
         await tester.pumpAndSettle();
         await tester.tap(
