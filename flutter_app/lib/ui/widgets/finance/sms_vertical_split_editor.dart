@@ -587,7 +587,7 @@ class _SmsVerticalSplitEditorState extends State<SmsVerticalSplitEditor> {
                     decoration: BoxDecoration(
                       color: i == safeIndex
                           ? semantic.tint
-                          : semantic.separatorOpaque,
+                          : semantic.opaqueSeparator,
                       borderRadius: BorderRadius.circular(4.0),
                     ),
                   ),

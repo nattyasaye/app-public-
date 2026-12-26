@@ -1,14 +1,14 @@
-import 'package:daywell/application/finance/finance_controller.dart';
-import 'package:daywell/core/date/shared_date.dart';
-import 'package:daywell/core/theme/daywell_theme.dart';
-import 'package:daywell/data/local/app_database.dart';
-import 'package:daywell/data/repositories/finance_repository.dart';
-import 'package:daywell/domain/finance/finance_contracts.dart';
-import 'package:daywell/ui/screens/finance/sms_transaction_review_screen.dart';
-import 'package:daywell/ui/widgets/finance/sms_vertical_split_editor.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:personal_management_app/application/finance/finance_controller.dart';
+import 'package:personal_management_app/core/date/shared_date.dart';
+import 'package:personal_management_app/core/theme/daywell_theme.dart';
+import 'package:personal_management_app/data/database/app_database.dart';
+import 'package:personal_management_app/data/repositories/finance_repository.dart';
+import 'package:personal_management_app/domain/finance/finance_contracts.dart';
+import 'package:personal_management_app/ui/screens/finance/sms_transaction_review_screen.dart';
+import 'package:personal_management_app/ui/widgets/finance/sms_vertical_split_editor.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -69,7 +69,7 @@ Future<
   await tester.runAsync(() async {
     await db.ensureInitialized();
     await controller.completeSetup([
-      const AccountModel(
+      AccountModel(
         id: _kCbeId,
         name: 'CBE Main',
         type: AccountType.asset,
@@ -974,7 +974,7 @@ void main() {
         });
 
         await controller.completeSetup([
-          const AccountModel(
+          AccountModel(
             id: _kCbeId,
             name: 'CBE Main',
             type: AccountType.asset,
