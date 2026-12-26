@@ -306,6 +306,8 @@ class AppStateManager extends ChangeNotifier {
   bool? _lastObservedTodayDailyRhythmQualifies;
   DailyFinanceReviewSnooze? _lastObservedFinanceReviewSnooze;
   bool _isDailyFinanceReviewPopoverVisible = false;
+  String? _lastReconfirmNotifiedDateIso;
+  bool _isReconfirmDispatchInFlight = false;
 
   static const String _restoreInProgressMessage =
       'A database restore or import operation is already in progress.';
@@ -495,6 +497,8 @@ class AppStateManager extends ChangeNotifier {
     _lastObservedTodayDailyRhythmQualifies = null;
     _lastObservedFinanceReviewSnooze = null;
     _isDailyFinanceReviewPopoverVisible = false;
+    _lastReconfirmNotifiedDateIso = null;
+    _isReconfirmDispatchInFlight = false;
 
     financeController.addListener(_onFinanceStateChanged);
     dailyRhythmController.addListener(_onDailyRhythmStateChanged);
@@ -976,6 +980,12 @@ class AppStateManager extends ChangeNotifier {
       calendarController.loadAll(),
     ]);
     _syncObservedFinanceLedgerBaseline();
+    final rawReconfirmDate = await _db.readAppSetting(
+      FinanceNotificationEngine.reconfirmNotifiedDateSettingsKey,
+    );
+    final trimmedReconfirmDate = rawReconfirmDate?.trim() ?? '';
+    _lastReconfirmNotifiedDateIso =
+        trimmedReconfirmDate.isEmpty ? null : trimmedReconfirmDate;
   }
 
   Future<void> _rehydrateAllControllersStrict({
@@ -1934,6 +1944,15 @@ class AppStateManager extends ChangeNotifier {
         }
       }
 
+      if (_lastReconfirmNotifiedDateIso != null &&
+          _lastReconfirmNotifiedDateIso != todayIso) {
+        _lastReconfirmNotifiedDateIso = null;
+        await _db.writeAppSetting(
+          FinanceNotificationEngine.reconfirmNotifiedDateSettingsKey,
+          '',
+        );
+      }
+
       final specs = FinanceNotificationEngine.buildDailyReminderSpecs(
         preferences: prefs,
         closeStatusByDateIso: closeByDate,
@@ -1943,7 +1962,9 @@ class AppStateManager extends ChangeNotifier {
         suppressTodayWhenPopoverVisible: _isDailyFinanceReviewPopoverVisible,
         notifyTodayIfNeedsReconfirmation: todayEval.needsReconfirmation &&
             !todayEval.isSnoozed &&
-            !_isDailyFinanceReviewPopoverVisible,
+            !_isDailyFinanceReviewPopoverVisible &&
+            !_isReconfirmDispatchInFlight &&
+            _lastReconfirmNotifiedDateIso != todayIso,
       );
       final desiredKeys = specs.map((s) => s.notificationKey).toSet();
 
@@ -1951,6 +1972,38 @@ class AppStateManager extends ChangeNotifier {
       await service.cancelStaleFinanceDailyReminders(desiredKeys);
 
       for (final spec in specs) {
+        if (spec.isImmediate) {
+          if (_isReconfirmDispatchInFlight ||
+              _lastReconfirmNotifiedDateIso == todayIso) {
+            continue;
+          }
+          _isReconfirmDispatchInFlight = true;
+          try {
+            final decision = await service.scheduleCategorizedNotification(
+              NotificationScheduleRequest(
+                notificationKey: spec.notificationKey,
+                category: NotificationCategory.finance,
+                title: spec.title,
+                body: spec.body,
+                scheduledAtUtc: spec.effectiveScheduledAtUtc,
+                payload: spec.payload,
+                quietHoursHandling:
+                    QuietHoursHandling.suppressDuringQuietHours,
+                requirePermissionGranted: explicitlyDenied,
+              ),
+            );
+            if (decision.shouldSchedule) {
+              _lastReconfirmNotifiedDateIso = todayIso;
+              await _db.writeAppSetting(
+                FinanceNotificationEngine.reconfirmNotifiedDateSettingsKey,
+                todayIso,
+              );
+            }
+          } finally {
+            _isReconfirmDispatchInFlight = false;
+          }
+          continue;
+        }
         await service.scheduleCategorizedNotification(
           NotificationScheduleRequest(
             notificationKey: spec.notificationKey,
@@ -2045,9 +2098,28 @@ class AppStateManager extends ChangeNotifier {
         dailyRhythmController.state.isLoading) {
       return;
     }
+    final nowUtc = _nowUtcProvider().toUtc();
+    final todayIso =
+        CalendarDate.fromUtcInstantInEthiopia(nowUtc).toIsoString();
+    final todayRecord = dailyRhythmController.state.dayFor(todayIso);
+    final reopensDay =
+        DailyRhythmWorkflows.filterSmsDraftsReopeningFinanceReview(
+      newlyImportedDrafts: importedDrafts,
+      todayRecord: todayRecord,
+      todayIso: todayIso,
+    ).isNotEmpty;
+    if (reopensDay &&
+        todayRecord.isFinanceComplete &&
+        _lastReconfirmNotifiedDateIso == todayIso) {
+      _lastReconfirmNotifiedDateIso = null;
+      await _db.writeAppSetting(
+        FinanceNotificationEngine.reconfirmNotifiedDateSettingsKey,
+        '',
+      );
+    }
     await dailyRhythmController.handleFinanceSmsDraftsImported(
       newlyImportedDrafts: importedDrafts,
-      todayInstant: _nowUtcProvider(),
+      todayInstant: nowUtc,
     );
   }
 

@@ -617,7 +617,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       if (!_isDailyReviewPopoverOpen) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
-          if (!_isDailyReviewPopoverOpen) {
+          if (!_isDailyReviewPopoverOpen &&
+              !drCtrl.state.dayFor(todayIso).isFinanceComplete) {
             setState(() {
               _isDailyReviewPopoverOpen = true;
               _reviewErrorMessage = null;
@@ -636,7 +637,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
         if (!_isDailyReviewPopoverOpen) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
-            if (!_isDailyReviewPopoverOpen) {
+            if (!_isDailyReviewPopoverOpen &&
+                !drCtrl.state.dayFor(todayIso).isFinanceComplete) {
               setState(() {
                 _isDailyReviewPopoverOpen = true;
                 _reviewErrorMessage = null;

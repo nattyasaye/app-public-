@@ -88,13 +88,20 @@ class FinanceNotificationEngine {
   static const String legacyDailyReminderKey = 'fin-daily-close';
   static const String dailyReminderPayload = 'finance:daily_close';
   static const String dailyReminderTitle = 'Daily Finance Review';
-  static const String dailyReminderBody =
-      'Your daily finance review is ready.';
+  static const String dailyReminderBody = 'Your daily finance review is ready.';
 
   /// Bounded rolling window of upcoming daily Finance close reminders so alerts
   /// continue firing across successive days while Daywell remains closed
   /// without exhausting Android `AlarmManager` quotas.
   static const int dailyReminderWindowCount = 7;
+
+  /// Device-local `app_settings` key (excluded from `.daywell` backups and
+  /// canonical snapshots by the `device_` prefix policy) storing the last
+  /// Ethiopia civil date for which an immediate `needs_reconfirmation` alert
+  /// was already dispatched, preventing duplicates across popover open/close,
+  /// tab switches, Undo, and app restarts.
+  static const String reconfirmNotifiedDateSettingsKey =
+      'device_daily_finance_review_reconfirm_notified_date_v1';
 
   /// Single stable key for grouped SMS draft review alerts so bursts of new
   /// messages update one low-noise notification instead of spamming per SMS.

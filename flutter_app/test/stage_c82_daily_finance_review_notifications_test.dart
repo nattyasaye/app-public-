@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/interfaces/platform_service_interfaces.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
+import 'package:personal_management_app/data/database/app_settings_policy.dart';
 import 'package:personal_management_app/data/database/raw_database_recovery_exporter.dart';
 import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_models.dart';
 import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_workflows.dart';
@@ -380,8 +381,7 @@ void main() {
       // Scheduled strictly for 2 hours later (22:10 EAT), not immediately.
       expect(osStore.showCalls, isEmpty);
       expect(osStore.pending.containsKey(todayPid), isTrue);
-      final snoozedCall =
-          osStore.zonedCalls.lastWhere((c) => c.id == todayPid);
+      final snoozedCall = osStore.zonedCalls.lastWhere((c) => c.id == todayPid);
       expect(
         snoozedCall.scheduledDate.toUtc(),
         snooze!.snoozedUntilUtc.toUtc(),
@@ -409,8 +409,7 @@ void main() {
       expect(eval.shouldClearStaleSnooze, isTrue);
     });
 
-    test(
-        'date rollover cancels stale yesterday alarm and never fires early',
+    test('date rollover cancels stale yesterday alarm and never fires early',
         () async {
       var nowUtc = DateTime.utc(2026, 12, 7, 19, 30); // 22:30 EAT Dec 7
       final osStore = _FakeOsAlarmStore();
@@ -449,8 +448,7 @@ void main() {
       expect(dec8Call.scheduledDate.toUtc(), DateTime.utc(2026, 12, 8, 17, 0));
     });
 
-    test(
-        'SMS-driven needs_reconfirmation notifies once without posting ledger',
+    test('SMS-driven needs_reconfirmation notifies once without posting ledger',
         () async {
       final nowUtc = DateTime.utc(2026, 12, 7, 17, 20); // 20:20 EAT
       final osStore = _FakeOsAlarmStore();
@@ -463,8 +461,7 @@ void main() {
       addTearDown(() async => state.disposeAsync());
 
       await _completeFinanceSetup(state);
-      final entriesBefore =
-          state.financeController.state.journalEntries.length;
+      final entriesBefore = state.financeController.state.journalEntries.length;
 
       // Confirm day first at 20:10 EAT.
       await state.dailyRhythmController.confirmFinanceClose(
@@ -497,7 +494,8 @@ void main() {
       await state.syncFinanceDailyReminder();
 
       expect(
-        state.dailyRhythmController.state.dayFor('2026-12-07')
+        state.dailyRhythmController.state
+            .dayFor('2026-12-07')
             .financeCloseStatus,
         DailyRhythmFinanceCloseStatuses.needsReconfirmation,
       );
@@ -513,6 +511,49 @@ void main() {
       await state.syncFinanceDailyReminder();
       expect(osStore.showCalls.length, 1);
 
+      // Opening and closing the popover does not re-emit the alert.
+      state.setDailyFinanceReviewPopoverVisible(true);
+      await state.syncFinanceDailyReminder();
+      state.setDailyFinanceReviewPopoverVisible(false);
+      await state.syncFinanceDailyReminder();
+      expect(osStore.showCalls.length, 1);
+
+      // Re-confirming and tapping Undo does not spam a duplicate alert.
+      await state.dailyRhythmController.confirmFinanceClose(
+        dateIso: '2026-12-07',
+        entries: const <JournalEntryModel>[],
+        nowIso: '2026-12-07T17:21:00.000Z',
+        todayInstant: nowUtc,
+      );
+      await state.syncFinanceDailyReminder();
+      await state.dailyRhythmController.reopenFinanceDay(
+        dateIso: '2026-12-07',
+        targetStatus: DailyRhythmFinanceCloseStatuses.needsReconfirmation,
+        todayInstant: nowUtc,
+      );
+      await state.syncFinanceDailyReminder();
+      expect(osStore.showCalls.length, 1);
+
+      // Persisted marker is device-local and excluded from backups.
+      expect(
+        await db.readAppSetting(
+          FinanceNotificationEngine.reconfirmNotifiedDateSettingsKey,
+        ),
+        '2026-12-07',
+      );
+      expect(
+        AppSettingsBackupPolicy.isSecretOrDeviceKey(
+          FinanceNotificationEngine.reconfirmNotifiedDateSettingsKey,
+        ),
+        isTrue,
+      );
+      expect(
+        AppSettingsBackupPolicy.isExportableUserSetting(
+          FinanceNotificationEngine.reconfirmNotifiedDateSettingsKey,
+        ),
+        isFalse,
+      );
+
       // Pending SMS draft is never treated as a posted transaction or posted.
       final summary = DailyRhythmWorkflows.inspectFinanceDay(
         entries: state.financeController.state.journalEntries,
@@ -524,6 +565,65 @@ void main() {
         state.financeController.state.journalEntries.length,
         entriesBefore,
       );
+    });
+
+    test('app restart does not re-emit already-sent reconfirmation alert',
+        () async {
+      final nowUtc = DateTime.utc(2026, 12, 7, 17, 25); // 20:25 EAT
+      final osStore1 = _FakeOsAlarmStore();
+      final tempDir = Directory.systemTemp.createTempSync('daywell_c82_rc_');
+      final dbFile = File(p.join(tempDir.path, 'c82_rc.sqlite'));
+      addTearDown(() {
+        if (tempDir.existsSync()) {
+          tempDir.deleteSync(recursive: true);
+        }
+      });
+
+      final db1 = AppDatabase(NativeDatabase(dbFile));
+      final state1 = await _createState(
+        db: db1,
+        osStore: osStore1,
+        nowUtcProvider: () => nowUtc,
+      );
+      await _completeFinanceSetup(state1);
+      await state1.dailyRhythmController.confirmFinanceClose(
+        dateIso: '2026-12-07',
+        entries: const <JournalEntryModel>[],
+        nowIso: '2026-12-07T17:10:00.000Z',
+        todayInstant: nowUtc,
+      );
+      final smsDraft = FinanceSmsDraftModel(
+        id: 'sms-c82-restart-1',
+        provider: SmsProvider.cbe,
+        rawSmsText: 'CBE debit ETB 100.00',
+        fingerprint: 'fp-c82-restart-1',
+        suggestedType: SmsSuggestedTransactionType.expense,
+        direction: SmsDirection.outgoing,
+        principalCents: 10000,
+        transactionDateIso: '2026-12-07',
+        receivedAtUtc: DateTime.utc(2026, 12, 7, 17, 20),
+        confidence: SmsParseConfidence.high,
+        status: SmsDraftStatus.needsReview,
+      );
+      await state1.dailyRhythmController.handleFinanceSmsDraftsImported(
+        newlyImportedDrafts: <FinanceSmsDraftModel>[smsDraft],
+        todayInstant: nowUtc,
+      );
+      await state1.syncFinanceDailyReminder();
+      expect(osStore1.showCalls.length, 1);
+      await state1.disposeAsync();
+
+      final osStore2 = _FakeOsAlarmStore();
+      final db2 = AppDatabase(NativeDatabase(dbFile));
+      final state2 = await _createState(
+        db: db2,
+        osStore: osStore2,
+        nowUtcProvider: () => nowUtc,
+      );
+      addTearDown(() async => state2.disposeAsync());
+
+      await state2.syncFinanceDailyReminder();
+      expect(osStore2.showCalls, isEmpty);
     });
 
     test('permission denial cancels OS alarms while keeping review eligible',
@@ -631,8 +731,7 @@ void main() {
         await state.initialize();
         await _completeFinanceSetup(state);
       });
-      final entriesBefore =
-          state.financeController.state.journalEntries.length;
+      final entriesBefore = state.financeController.state.journalEntries.length;
       final shell = DaywellShellController();
       addTearDown(() async {
         await tester.pumpWidget(const SizedBox.shrink());
@@ -666,7 +765,8 @@ void main() {
 
       // Tap never closes the review or posts/modifies ledger entries.
       expect(
-        state.dailyRhythmController.state.dayFor('2026-12-07')
+        state.dailyRhythmController.state
+            .dayFor('2026-12-07')
             .isFinanceComplete,
         isFalse,
       );
@@ -696,8 +796,7 @@ void main() {
           nowUtc: nowUtc,
         );
       });
-      final entriesBefore =
-          state.financeController.state.journalEntries.length;
+      final entriesBefore = state.financeController.state.journalEntries.length;
       addTearDown(() async {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
@@ -754,7 +853,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(state.isDailyFinanceReviewPopoverVisible, isFalse);
       expect(
-        state.dailyRhythmController.state.dayFor('2026-12-07')
+        state.dailyRhythmController.state
+            .dayFor('2026-12-07')
             .isFinanceComplete,
         isFalse,
       );
