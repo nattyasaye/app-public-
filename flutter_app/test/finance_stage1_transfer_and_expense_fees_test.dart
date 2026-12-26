@@ -458,10 +458,35 @@ void main() {
 
         await tester.tap(expenseRow);
         await tester.pumpAndSettle();
-        expect(find.text('Expense Fee Breakdown'), findsOneWidget);
-        expect(find.text('1,000.00 ETB'), findsOneWidget);
-        expect(find.text('15.00 ETB'), findsOneWidget);
-        expect(find.text('Total deduction'), findsOneWidget);
+        final detailSheet = find.byType(BottomSheet).last;
+        expect(
+          find.descendant(
+            of: detailSheet,
+            matching: find.text('Expense Fee Breakdown'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: detailSheet,
+            matching: find.text('1,000.00 ETB'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: detailSheet,
+            matching: find.text('15.00 ETB'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: detailSheet,
+            matching: find.text('Total deduction'),
+          ),
+          findsOneWidget,
+        );
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
       },

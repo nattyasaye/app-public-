@@ -747,12 +747,19 @@ void main() {
 
         // Scroll to very bottom: last row clears the floating Record (+) FAB.
         final scrollable = _verticalScrollable();
-        await tester.scrollUntilVisible(
-          find.text('Opening Balance'),
-          400,
-          scrollable: scrollable,
-        );
-        await _settle(tester);
+        final scrollState = tester.state<ScrollableState>(scrollable);
+        var prevExtent = -1.0;
+        for (var i = 0; i < 6; i++) {
+          final maxExtent = scrollState.position.maxScrollExtent;
+          if ((maxExtent - prevExtent).abs() < 0.5 &&
+              (scrollState.position.pixels - maxExtent).abs() < 0.5) {
+            break;
+          }
+          prevExtent = maxExtent;
+          scrollState.position.jumpTo(maxExtent);
+          await _settle(tester);
+        }
+        expect(find.textContaining('Opening Balance'), findsWidgets);
         final fabRect =
             tester.getRect(find.byKey(FinanceTransactionsTab.recordFabKey));
         final lastRowRect = tester.getRect(find.byType(DaywellListRow).last);
@@ -1002,9 +1009,11 @@ void main() {
           find.byKey(FinanceTransactionsTab.filterChipKey('expense')),
         );
         await _settle(tester);
-        await tester.tap(
-          find.byKey(FinanceTransactionsTab.filterChipKey('account')),
-        );
+        final accountChip =
+            find.byKey(FinanceTransactionsTab.filterChipKey('account'));
+        await tester.ensureVisible(accountChip);
+        await _settle(tester);
+        await tester.tap(accountChip);
         await _settle(tester);
         await tester.tap(find.text('CBE Main').last);
         await _settle(tester);
