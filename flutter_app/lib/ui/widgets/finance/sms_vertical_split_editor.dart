@@ -307,7 +307,12 @@ class _SmsVerticalSplitEditorState extends State<SmsVerticalSplitEditor> {
     return null;
   }
 
-  double _resolveRailHeight(BuildContext context, bool hasAnyIssue) {
+  double _resolveRailHeight(
+    BuildContext context, {
+    required bool hasAnyIssue,
+    required bool hasAnyFeeBadge,
+    required bool hasAnyAutoCalculatedBadge,
+  }) {
     final size = MediaQuery.sizeOf(context);
     final textScale =
         MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 2.0);
@@ -315,8 +320,12 @@ class _SmsVerticalSplitEditorState extends State<SmsVerticalSplitEditor> {
     // overflow under narrow widths or large accessibility text scales.
     final baseViewportHeight = (size.height * 0.20).clamp(148.0, 192.0);
     final issueExtra = hasAnyIssue ? 24.0 : 0.0;
+    final badgeCount =
+        (hasAnyFeeBadge ? 1 : 0) + (hasAnyAutoCalculatedBadge ? 1 : 0);
+    final badgeExtra =
+        textScale > 1.3 ? badgeCount * (textScale - 1.0) * 38.0 : 0.0;
     final scaledExtra = (textScale - 1.0) * 86.0;
-    return baseViewportHeight + issueExtra + scaledExtra;
+    return baseViewportHeight + issueExtra + badgeExtra + scaledExtra;
   }
 
   /// Filters out ordinary arithmetic total-mismatch or manual fee-assignment
@@ -398,7 +407,81 @@ class _SmsVerticalSplitEditorState extends State<SmsVerticalSplitEditor> {
       widget.allocations,
       widget.feeCents,
     );
-    final railHeight = _resolveRailHeight(context, hasAnyIssue);
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final hasAnyFeeBadge = widget.feeCents > 0 && feeOwnerIndex >= 0;
+    final hasAnyAutoCalculatedBadge = count >= 3;
+    final railHeight = _resolveRailHeight(
+      context,
+      hasAnyIssue: hasAnyIssue,
+      hasAnyFeeBadge: hasAnyFeeBadge,
+      hasAnyAutoCalculatedBadge: hasAnyAutoCalculatedBadge,
+    );
+
+    final headerLabel = Text(
+      'Split transaction · $countLabel',
+      style: DaywellTypography.footnote(
+        color: semantic.labelSecondary,
+      ).copyWith(fontWeight: FontWeight.w600),
+    );
+    final cancelButton = DaywellButton.finance(
+      key: const ValueKey<String>('sms_split_cancel_btn'),
+      label: 'Cancel split',
+      variant: DaywellFinanceButtonVariant.plain,
+      size: DaywellFinanceButtonSize.small,
+      onPressed: widget.onCancelSplit,
+    );
+    final principalTotalLabel = Text(
+      'Principal total: '
+      '${FinanceUiFormatters.formatEtbCents(_effectivePrincipalTotalCents)}',
+      style: DaywellTypography.withTabularFigures(
+        DaywellTypography.caption1(color: semantic.labelSecondary),
+      ).copyWith(fontWeight: FontWeight.w500),
+    );
+    final addSplitButton = DaywellButton.finance(
+      key: const ValueKey<String>('sms_split_add_allocation_btn'),
+      label: atMaxSplits ? 'Max 4 splits' : '+ Add split',
+      variant: DaywellFinanceButtonVariant.tinted,
+      size: DaywellFinanceButtonSize.small,
+      onPressed: atMaxSplits ? null : widget.onAddAllocation,
+    );
+
+    Widget buildResponsiveActionRow({
+      required Widget leading,
+      required Widget action,
+    }) {
+      return LayoutBuilder(
+        builder: (BuildContext rowContext, BoxConstraints constraints) {
+          final bool stackVertically =
+              textScale > 1.3 || constraints.maxWidth < 300.0;
+          if (stackVertically) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                leading,
+                SizedBox(height: metrics.spacingXxs),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: action,
+                ),
+              ],
+            );
+          }
+          final double maxActionWidth =
+              (constraints.maxWidth - 96.0 - metrics.spacingSm)
+                  .clamp(0.0, constraints.maxWidth);
+          return Row(
+            children: [
+              Expanded(child: leading),
+              SizedBox(width: metrics.spacingSm),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxActionWidth),
+                child: action,
+              ),
+            ],
+          );
+        },
+      );
+    }
 
     return Column(
       key: ValueKey<String>('sms_vertical_split_section_${widget.draftId}'),
@@ -421,24 +504,9 @@ class _SmsVerticalSplitEditorState extends State<SmsVerticalSplitEditor> {
         ],
         Padding(
           padding: EdgeInsets.symmetric(horizontal: metrics.spacingXxs),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Split transaction · $countLabel',
-                  style: DaywellTypography.footnote(
-                    color: semantic.labelSecondary,
-                  ).copyWith(fontWeight: FontWeight.w600),
-                ),
-              ),
-              DaywellButton.finance(
-                key: const ValueKey<String>('sms_split_cancel_btn'),
-                label: 'Cancel split',
-                variant: DaywellFinanceButtonVariant.plain,
-                size: DaywellFinanceButtonSize.small,
-                onPressed: widget.onCancelSplit,
-              ),
-            ],
+          child: buildResponsiveActionRow(
+            leading: headerLabel,
+            action: cancelButton,
           ),
         ),
         SizedBox(height: metrics.spacingXxs),
@@ -500,26 +568,9 @@ class _SmsVerticalSplitEditorState extends State<SmsVerticalSplitEditor> {
           ),
         ],
         SizedBox(height: metrics.spacingXs),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Principal total: '
-                '${FinanceUiFormatters.formatEtbCents(_effectivePrincipalTotalCents)}',
-                style: DaywellTypography.withTabularFigures(
-                  DaywellTypography.caption1(color: semantic.labelSecondary),
-                ).copyWith(fontWeight: FontWeight.w500),
-              ),
-            ),
-            SizedBox(width: metrics.spacingSm),
-            DaywellButton.finance(
-              key: const ValueKey<String>('sms_split_add_allocation_btn'),
-              label: atMaxSplits ? 'Max 4 splits' : '+ Add split',
-              variant: DaywellFinanceButtonVariant.tinted,
-              size: DaywellFinanceButtonSize.small,
-              onPressed: atMaxSplits ? null : widget.onAddAllocation,
-            ),
-          ],
+        buildResponsiveActionRow(
+          leading: principalTotalLabel,
+          action: addSplitButton,
         ),
         if (widget.feeCents > 0) ...[
           SizedBox(height: metrics.spacingXxs),
@@ -657,53 +708,55 @@ class _SmsVerticalSplitEditorState extends State<SmsVerticalSplitEditor> {
               horizontal: metrics.spacingMd,
               vertical: metrics.spacingSm,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Split ${index + 1} · $typeLabel',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: DaywellTypography.caption1(
-                          color: semantic.labelSecondary,
-                        ).copyWith(fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                    if (isAutoCalculated) ...[
-                      SizedBox(width: metrics.spacingXs),
-                      Icon(
-                        DaywellIcons.lock,
-                        size: DaywellIconSize.xs,
-                        color: semantic.labelTertiary,
-                      ),
-                      SizedBox(width: metrics.spacingXxs),
-                      Text(
-                        'Auto-calculated',
-                        style: DaywellTypography.caption2(
-                          color: semantic.tint,
-                        ).copyWith(fontWeight: FontWeight.w600),
-                      ),
-                    ],
-                  ],
-                ),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: FinanceAmountText(
-                        text: amountText,
-                        tone: tone,
-                        isMuted: isAutoCalculated,
-                        maxLines: 1,
-                      ),
-                    ),
-                    if (bearsFee) ...[
-                      SizedBox(width: metrics.spacingXs),
-                      Row(
+            child: LayoutBuilder(
+              builder: (BuildContext cardContext, BoxConstraints constraints) {
+                final textScale =
+                    MediaQuery.textScalerOf(cardContext).scale(1.0);
+                final bool stackBadges =
+                    textScale > 1.3 || constraints.maxWidth < 220.0;
+                final double maxInlineBadgeWidth = (constraints.maxWidth * 0.65)
+                    .clamp(0.0, constraints.maxWidth);
+
+                final Widget cardHeaderTitle = Text(
+                  'Split ${index + 1} · $typeLabel',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: DaywellTypography.caption1(
+                    color: semantic.labelSecondary,
+                  ).copyWith(fontWeight: FontWeight.w600),
+                );
+                final Widget? autoCalculatedBadge = isAutoCalculated
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            DaywellIcons.lock,
+                            size: DaywellIconSize.xs,
+                            color: semantic.labelTertiary,
+                          ),
+                          SizedBox(width: metrics.spacingXxs),
+                          Flexible(
+                            child: Text(
+                              'Auto-calculated',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: DaywellTypography.caption2(
+                                color: semantic.tint,
+                              ).copyWith(fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
+                      )
+                    : null;
+
+                final Widget amountWidget = FinanceAmountText(
+                  text: amountText,
+                  tone: tone,
+                  isMuted: isAutoCalculated,
+                  maxLines: 1,
+                );
+                final Widget? feeBadge = bearsFee
+                    ? Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
@@ -712,50 +765,110 @@ class _SmsVerticalSplitEditorState extends State<SmsVerticalSplitEditor> {
                             color: semantic.tint,
                           ),
                           SizedBox(width: metrics.spacingXxs),
-                          Text(
-                            'Fee included',
-                            style: DaywellTypography.caption2(
-                              color: semantic.labelSecondary,
-                            ).copyWith(fontWeight: FontWeight.w600),
+                          Flexible(
+                            child: Text(
+                              'Fee included',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: DaywellTypography.caption2(
+                                color: semantic.labelSecondary,
+                              ).copyWith(fontWeight: FontWeight.w600),
+                            ),
                           ),
                         ],
-                      ),
-                    ],
-                  ],
-                ),
-                Column(
+                      )
+                    : null;
+
+                return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      ctxLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: DaywellTypography.subhead(
-                        color: semantic.labelPrimary,
-                      ).copyWith(fontWeight: FontWeight.w600),
-                    ),
-                    if (desc.isNotEmpty)
-                      Text(
-                        desc,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: DaywellTypography.caption1(
-                          color: semantic.labelSecondary,
+                    if (autoCalculatedBadge != null && stackBadges)
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          cardHeaderTitle,
+                          SizedBox(height: metrics.spacingXxs),
+                          autoCalculatedBadge,
+                        ],
+                      )
+                    else
+                      Row(
+                        children: [
+                          Expanded(child: cardHeaderTitle),
+                          if (autoCalculatedBadge != null) ...[
+                            SizedBox(width: metrics.spacingXs),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: maxInlineBadgeWidth,
+                              ),
+                              child: autoCalculatedBadge,
+                            ),
+                          ],
+                        ],
+                      ),
+                    if (feeBadge != null && stackBadges)
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          amountWidget,
+                          SizedBox(height: metrics.spacingXxs),
+                          feeBadge,
+                        ],
+                      )
+                    else
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(child: amountWidget),
+                          if (feeBadge != null) ...[
+                            SizedBox(width: metrics.spacingXs),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: maxInlineBadgeWidth,
+                              ),
+                              child: feeBadge,
+                            ),
+                          ],
+                        ],
+                      ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          ctxLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: DaywellTypography.subhead(
+                            color: semantic.labelPrimary,
+                          ).copyWith(fontWeight: FontWeight.w600),
                         ),
-                      ),
-                    if (issue != null)
-                      Text(
-                        issue,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: DaywellTypography.caption2(
-                          color: semantic.error,
-                        ).copyWith(fontWeight: FontWeight.w600),
-                      ),
+                        if (desc.isNotEmpty)
+                          Text(
+                            desc,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: DaywellTypography.caption1(
+                              color: semantic.labelSecondary,
+                            ),
+                          ),
+                        if (issue != null)
+                          Text(
+                            issue,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: DaywellTypography.caption2(
+                              color: semantic.error,
+                            ).copyWith(fontWeight: FontWeight.w600),
+                          ),
+                      ],
+                    ),
                   ],
-                ),
-              ],
+                );
+              },
             ),
           ),
         ),

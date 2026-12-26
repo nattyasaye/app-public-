@@ -1370,7 +1370,15 @@ void main() {
           'Office supplies (TBD)',
         );
         expect(find.text('Leave unassigned'), findsOneWidget);
-        expect(find.text('Auto-calculated'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(
+              const ValueKey<String>('sms_split_auto_calculated_box'),
+            ),
+            matching: find.text('Auto-calculated'),
+          ),
+          findsOneWidget,
+        );
         await saveAllocationSheet();
 
         // Move fee to split-2 then back to split-1 via mutually exclusive toggle;

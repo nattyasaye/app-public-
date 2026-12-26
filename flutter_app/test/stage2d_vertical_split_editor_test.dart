@@ -251,13 +251,17 @@ void main() {
         await tester.pumpAndSettle();
 
         // Jump to Split 3 via indicator dot and remove Snacks (80.00).
-        await tester.tap(
-          find.byKey(const ValueKey<String>('sms_split_indicator_2')),
-        );
+        final indicator2 =
+            find.byKey(const ValueKey<String>('sms_split_indicator_2'));
+        await tester.ensureVisible(indicator2);
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-3')),
-        );
+        await tester.tap(indicator2);
+        await tester.pumpAndSettle();
+        final splitRow3 =
+            find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-3'));
+        await tester.ensureVisible(splitRow3);
+        await tester.pumpAndSettle();
+        await tester.tap(splitRow3);
         await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey<String>('sms_split_sheet_remove_btn')),
@@ -429,13 +433,17 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(
-          find.byKey(const ValueKey<String>('sms_split_indicator_1')),
-        );
+        final indicator1 =
+            find.byKey(const ValueKey<String>('sms_split_indicator_1'));
+        await tester.ensureVisible(indicator1);
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-2')),
-        );
+        await tester.tap(indicator1);
+        await tester.pumpAndSettle();
+        final splitRow2 =
+            find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-2'));
+        await tester.ensureVisible(splitRow2);
+        await tester.pumpAndSettle();
+        await tester.tap(splitRow2);
         await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey<String>('sms_split_sheet_remove_btn')),
@@ -498,13 +506,17 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(
-          find.byKey(const ValueKey<String>('sms_split_indicator_1')),
-        );
+        final indicator1 =
+            find.byKey(const ValueKey<String>('sms_split_indicator_1'));
+        await tester.ensureVisible(indicator1);
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-2')),
-        );
+        await tester.tap(indicator1);
+        await tester.pumpAndSettle();
+        final splitRow2 =
+            find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-2'));
+        await tester.ensureVisible(splitRow2);
+        await tester.pumpAndSettle();
+        await tester.tap(splitRow2);
         await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey<String>('sms_split_sheet_remove_btn')),
@@ -587,13 +599,17 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(
-          find.byKey(const ValueKey<String>('sms_split_indicator_1')),
-        );
+        final indicator1 =
+            find.byKey(const ValueKey<String>('sms_split_indicator_1'));
+        await tester.ensureVisible(indicator1);
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-2')),
-        );
+        await tester.tap(indicator1);
+        await tester.pumpAndSettle();
+        final splitRow2 =
+            find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-2'));
+        await tester.ensureVisible(splitRow2);
+        await tester.pumpAndSettle();
+        await tester.tap(splitRow2);
         await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey<String>('sms_split_sheet_remove_btn')),
