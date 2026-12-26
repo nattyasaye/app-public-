@@ -1987,8 +1987,7 @@ class AppStateManager extends ChangeNotifier {
                 body: spec.body,
                 scheduledAtUtc: spec.effectiveScheduledAtUtc,
                 payload: spec.payload,
-                quietHoursHandling:
-                    QuietHoursHandling.suppressDuringQuietHours,
+                quietHoursHandling: QuietHoursHandling.suppressDuringQuietHours,
                 requirePermissionGranted: explicitlyDenied,
               ),
             );
