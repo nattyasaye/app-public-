@@ -7156,7 +7156,8 @@ class DriftFinanceRepository implements IFinanceRepository {
     final attemptRaw = values[deviceSmsLastAttemptKey];
     final successRaw = values[deviceSmsLastSuccessKey];
     final askedRaw = values[deviceSmsPermissionAskedKey];
-    final previouslyGrantedRaw = values[deviceSmsPermissionPreviouslyGrantedKey];
+    final previouslyGrantedRaw =
+        values[deviceSmsPermissionPreviouslyGrantedKey];
     final enabledRaw = values[deviceSmsDailyScanEnabledKey];
     final aliasesRaw = values[deviceSmsSenderAliasesKey];
     final statusRaw = values[deviceSmsSyncStatusKey];
