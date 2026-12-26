@@ -13,8 +13,6 @@ import 'package:personal_management_app/data/repositories/finance_repository.dar
 import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_contracts.dart';
 import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_models.dart';
 import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_workflows.dart';
-import 'package:personal_management_app/domain/finance/double_entry_engine.dart';
-import 'package:personal_management_app/domain/finance/finance_sms_models.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
 import 'package:personal_management_app/ui/widgets/feedback/daywell_finance_feedback.dart';
 import 'package:personal_management_app/ui/widgets/finance/daily_finance_review_reminder.dart';
@@ -269,7 +267,7 @@ void main() {
         todayIso: _kTodayIso,
         nowUtc: DateTime.utc(2026, 11, 10, 17, 0),
       );
-      final closedNoTx = DailyRhythmDayEntity(
+      const closedNoTx = DailyRhythmDayEntity(
         dateIso: _kTodayIso,
         financeCloseStatus:
             DailyRhythmFinanceCloseStatuses.closedNoTransactions,
@@ -283,7 +281,7 @@ void main() {
       expect(evalClosed.phase, DailyFinanceReviewReminderPhase.hidden);
       expect(evalClosed.shouldClearStaleSnooze, isTrue);
 
-      final reconfirm = DailyRhythmDayEntity(
+      const reconfirm = DailyRhythmDayEntity(
         dateIso: _kTodayIso,
         financeCloseStatus: DailyRhythmFinanceCloseStatuses.needsReconfirmation,
       );
