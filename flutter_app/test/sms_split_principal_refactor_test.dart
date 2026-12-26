@@ -32,6 +32,7 @@ Widget _wrap(
   Size size = const Size(393, 852),
   double textScale = 1.0,
   EdgeInsets viewInsets = EdgeInsets.zero,
+  bool dark = false,
 }) {
   return MediaQuery(
     data: MediaQueryData(
@@ -40,7 +41,7 @@ Widget _wrap(
       viewInsets: viewInsets,
     ),
     child: MaterialApp(
-      theme: DaywellTheme.light,
+      theme: dark ? DaywellTheme.dark : DaywellTheme.light,
       home: child,
     ),
   );
@@ -842,6 +843,239 @@ void main() {
           FinanceSmsParsers.extractSplitPrincipalCents(savedSplits[3], 230),
           9000,
         );
+      },
+    );
+
+    testWidgets(
+      'Split-mode More details hides editable fee row, 2-split Split 1 '
+      'auto-balances without dialog, indicator dots meet 48dp targets, '
+      'and negative/invalid input shows immediate inline error',
+      (WidgetTester tester) async {
+        final fixture = await _createFixture(tester);
+        await tester.runAsync(() async {
+          await fixture.controller.importSmsMessages(
+            rawMessages: const [_kFeeSms],
+            receivedAtUtc: DateTime.utc(2026, 11, 22, 10, 20),
+          );
+          final imported = fixture.controller.state.smsDrafts.single;
+          await fixture.controller.updateSmsDraftReview(
+            draftId: imported.id,
+            reviewedSplitAllocations: const [
+              SmsSplitAllocationModel(
+                id: 'split-1',
+                type: SmsSplitAllocationType.personalExpense,
+                amountCents: 18230,
+                occurrenceDate: '2026-11-22',
+                categoryId: _kFoodCatId,
+                description: 'Lunch',
+                feeAssigned: true,
+              ),
+              SmsSplitAllocationModel(
+                id: 'split-2',
+                type: SmsSplitAllocationType.personalExpense,
+                amountCents: 12000,
+                occurrenceDate: '2026-11-22',
+                categoryId: _kTransportCatId,
+                description: 'Taxi',
+              ),
+            ],
+          );
+        });
+        final draft = fixture.controller.state.smsDrafts.single;
+
+        await tester.pumpWidget(
+          _wrap(
+            SmsTransactionReviewScreen(
+              controller: fixture.controller,
+              draftId: draft.id,
+            ),
+            dark: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Indicator dot touch targets must be >= 48x48dp.
+        final dot0Size = tester.getSize(
+          find.byKey(const ValueKey<String>('sms_split_indicator_0')),
+        );
+        final dot1Size = tester.getSize(
+          find.byKey(const ValueKey<String>('sms_split_indicator_1')),
+        );
+        expect(dot0Size.width, greaterThanOrEqualTo(48));
+        expect(dot0Size.height, greaterThanOrEqualTo(48));
+        expect(dot1Size.width, greaterThanOrEqualTo(48));
+        expect(dot1Size.height, greaterThanOrEqualTo(48));
+
+        // Expand More details in split mode -> editable fee row must be hidden.
+        final moreDetails = find.byKey(
+          const ValueKey<String>('sms_review_more_details_toggle'),
+        );
+        await tester.ensureVisible(moreDetails);
+        await tester.tap(moreDetails);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('sms_review_fee_row')),
+          findsNothing,
+        );
+
+        // Open Split 1, test immediate inline error on negative and non-numeric.
+        await tester.tap(
+          find.byKey(ValueKey<String>('sms_split_row_${draft.id}_split-1')),
+        );
+        await tester.pumpAndSettle();
+        final amountField = find.byKey(
+          const ValueKey<String>('sms_split_sheet_amount_field'),
+        );
+        await tester.enterText(amountField, '-50');
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Enter a principal amount greater than zero.'),
+          findsOneWidget,
+        );
+        await tester.enterText(amountField, 'abc');
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Enter a principal amount greater than zero.'),
+          findsOneWidget,
+        );
+
+        // Enter valid Split 1 amount (110.00) -> updates Split 2 to 190.00
+        // without showing a confirmation dialog.
+        await tester.enterText(amountField, '110.00');
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('sms_split_sheet_save_btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Update Split 1?'), findsNothing);
+        expect(find.text('110.00 ETB'), findsWidgets);
+        expect(find.text('190.00 ETB'), findsWidgets);
+        expect(
+          find.byKey(const ValueKey<String>('sms_review_approve_btn')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    test(
+      '3-split editing Split 1 or Split 2 recalculates Split 3 accurately and '
+      'approval creates balanced ledger entries without adding fee to receivable',
+      () async {
+        final db = AppDatabase(NativeDatabase.memory());
+        final controller = FinanceController(
+          repository: DriftFinanceRepository(db),
+        );
+        await db.ensureInitialized();
+        addTearDown(() async {
+          controller.dispose();
+          await db.close();
+        });
+
+        await controller.completeSetup([
+          const AccountModel(
+            id: _kCbeId,
+            name: 'CBE Main',
+            type: AccountType.asset,
+            subType: AccountSubType.bank,
+            currencyCode: 'ETB',
+            openingBalanceCents: 1000000,
+            openingBalanceDate: '2026-11-01',
+          ),
+        ]);
+        final friend = (await controller.createParty(name: 'Abel'))!;
+        final imported = await controller.importSmsMessages(
+          rawMessages: const [_kFeeSms],
+          receivedAtUtc: DateTime.utc(2026, 11, 22, 10, 20),
+        );
+        final draft = imported!.importedDrafts.single;
+
+        final base = FinanceSmsParsers.buildSplitAllocationsFromPrincipals(
+          allocations: [
+            const SmsSplitAllocationModel(
+              id: 'split-1',
+              type: SmsSplitAllocationType.personalExpense,
+              amountCents: 0,
+              occurrenceDate: '2026-11-22',
+              categoryId: _kFoodCatId,
+              description: 'Meal',
+            ),
+            SmsSplitAllocationModel(
+              id: 'split-2',
+              type: SmsSplitAllocationType.receivable,
+              amountCents: 0,
+              occurrenceDate: '2026-11-22',
+              partyId: friend.id,
+              description: 'Abel share',
+            ),
+            const SmsSplitAllocationModel(
+              id: 'split-3',
+              type: SmsSplitAllocationType.personalExpense,
+              amountCents: 0,
+              occurrenceDate: '2026-11-22',
+              categoryId: _kTransportCatId,
+              description: 'Cab',
+            ),
+          ],
+          principalCentsList: const [10000, 12000, 8000],
+          feeCents: 230,
+          feeOwnerIndex: 1,
+        );
+
+        final edit1 = FinanceSmsParsers.applyPrincipalEditToSplitAllocations(
+          allocations: base,
+          editedIndex: 0,
+          newPrincipalCents: 11500,
+          principalTotalCents: 30000,
+          feeCents: 230,
+        );
+        expect(edit1.error, isNull);
+        expect(
+          FinanceSmsParsers.extractSplitPrincipalCents(
+            edit1.allocations[2],
+            230,
+          ),
+          6500,
+        );
+
+        final edit2 = FinanceSmsParsers.applyPrincipalEditToSplitAllocations(
+          allocations: edit1.allocations,
+          editedIndex: 1,
+          newPrincipalCents: 13500,
+          principalTotalCents: 30000,
+          feeCents: 230,
+        );
+        expect(edit2.error, isNull);
+        expect(
+          FinanceSmsParsers.extractSplitPrincipalCents(
+            edit2.allocations[2],
+            230,
+          ),
+          5000,
+        );
+
+        final entry = await controller.approveSmsDraft(
+          draftId: draft.id,
+          finalType: SmsSuggestedTransactionType.expense,
+          accountId: _kCbeId,
+          occurrenceDate: CalendarDate(year: 2026, month: 11, day: 22),
+          description: 'Shared bill',
+          principalCentsOverride: 30000,
+          feeCentsOverride: 230,
+          splitAllocations: edit2.allocations,
+        );
+        expect(entry, isNotNull);
+
+        // Receivable must strictly equal Abel's principal (135.00 ETB), zero fee.
+        final debt = controller.state.debts.single;
+        expect(debt.principalCents, 13500);
+        expect(debt.partyId, friend.id);
+
+        // Account balance decreases by exact principal + fee (302.30 ETB).
+        final cbe = controller.state.accounts.firstWhere(
+          (a) => a.id == _kCbeId,
+        );
+        expect(controller.state.getAccountBalanceCents(cbe), 969770);
       },
     );
   });

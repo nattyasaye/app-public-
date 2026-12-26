@@ -1307,7 +1307,7 @@ class _SmsTransactionReviewScreenState
       if (isSplitMode) 'Date',
       if (hasPayeeField && (values.payee.trim().isEmpty || isSplitMode))
         isIncome ? 'Sender' : 'Merchant',
-      if (hasFeeField && (resolved.feeCents == 0 || isSplitMode)) 'Fee',
+      if (!isSplitMode && hasFeeField && resolved.feeCents == 0) 'Fee',
       if (hasDueDateField && values.dueDate == null) 'Due date',
     ];
     final showPayeeRow = hasPayeeField &&
@@ -2143,18 +2143,6 @@ class _SmsTransactionReviewScreenState
                       : null,
                   showChevron: true,
                   onTap: () => unawaited(editPayee()),
-                ),
-                DaywellListRow(
-                  key: const ValueKey<String>('sms_review_fee_row'),
-                  contentPadding: compactRowPadding,
-                  title: 'Transaction fee',
-                  subtitle: resolved.feeCents > 0 ? feeModeHint : null,
-                  trailingValue: resolved.feeCents > 0 ? feeText : 'None',
-                  trailingValueColor:
-                      resolved.feeCents == 0 ? semantic.labelTertiary : null,
-                  showChevron: true,
-                  onTap: () =>
-                      _openAmountAndFeeEditor(draft, state, focusFee: true),
                 ),
               ],
             ],

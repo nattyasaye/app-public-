@@ -187,8 +187,9 @@ class _SmsVerticalSplitEditorState extends State<SmsVerticalSplitEditor> {
       );
       return;
     }
-    if (nextClamped != _currentIndex ||
-        _currentIndex >= widget.allocations.length) {
+    final parentChangedIndex = oldWidget.selectedIndex != widget.selectedIndex;
+    final currentOutOfRange = _currentIndex >= widget.allocations.length;
+    if (currentOutOfRange || (parentChangedIndex && nextClamped != _currentIndex)) {
       _currentIndex = nextClamped;
       if (_pageController.hasClients && widget.allocations.isNotEmpty) {
         final target = _currentIndex;
@@ -549,17 +550,21 @@ class _SmsVerticalSplitEditorState extends State<SmsVerticalSplitEditor> {
     required DaywellSemanticColors semantic,
     required DaywellLayoutMetrics metrics,
   }) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: metrics.spacingXxs,
       children: [
-        Text(
-          '${safeIndex + 1} of $count',
-          key: ValueKey<String>('sms_split_position_label_${widget.draftId}'),
-          style: DaywellTypography.withTabularFigures(
-            DaywellTypography.caption1(color: semantic.labelSecondary),
-          ).copyWith(fontWeight: FontWeight.w600),
+        Padding(
+          padding: EdgeInsets.only(right: metrics.spacingXs),
+          child: Text(
+            '${safeIndex + 1} of $count',
+            key: ValueKey<String>('sms_split_position_label_${widget.draftId}'),
+            style: DaywellTypography.withTabularFigures(
+              DaywellTypography.caption1(color: semantic.labelSecondary),
+            ).copyWith(fontWeight: FontWeight.w600),
+          ),
         ),
-        SizedBox(width: metrics.spacingSm),
         for (var i = 0; i < count; i++)
           Semantics(
             button: true,
@@ -571,7 +576,7 @@ class _SmsVerticalSplitEditorState extends State<SmsVerticalSplitEditor> {
               onTap: () => _goToPage(i),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(
-                  minWidth: 28.0,
+                  minWidth: 48.0,
                   minHeight: 48.0,
                 ),
                 child: Center(
@@ -960,37 +965,44 @@ class _SmsSplitAllocationSheetBodyState
     return FinanceSmsParsers.parseSmsAmountToCents(trimmed);
   }
 
+  String? _validatePrincipalInput({
+    required String raw,
+    required int? principal,
+    required bool allowEmpty,
+  }) {
+    if (widget.isAutoCalculatedFinal) return null;
+    if (allowEmpty && raw.trim().isEmpty) return null;
+    if (principal == null || principal <= 0) {
+      return 'Enter a principal amount greater than zero.';
+    }
+    if (principal >= widget.principalTotalCents) {
+      return 'Amount must be less than the available principal.';
+    }
+    if (widget.totalAllocations >= 3 &&
+        principal > widget.maxEditablePrincipalCents) {
+      final maxLabel = FinanceUiFormatters.formatEtbCents(
+        widget.maxEditablePrincipalCents,
+      );
+      return widget.maxEditablePrincipalCents > 0
+          ? 'Amount must be less than the available principal (max $maxLabel).'
+          : 'Amount must be less than the available principal.';
+    }
+    return null;
+  }
+
   Future<void> _handleSave() async {
     final principal = _parsedPrincipalCents;
-    if (!widget.isAutoCalculatedFinal) {
-      if (principal == null || principal <= 0) {
-        setState(() {
-          _amountError = 'Enter a principal amount greater than zero.';
-          _error = null;
-        });
-        return;
-      }
-      if (principal >= widget.principalTotalCents) {
-        setState(() {
-          _amountError = 'Amount must be less than the available principal.';
-          _error = null;
-        });
-        return;
-      }
-      if (widget.totalAllocations >= 3 &&
-          principal > widget.maxEditablePrincipalCents) {
-        final maxLabel = FinanceUiFormatters.formatEtbCents(
-          widget.maxEditablePrincipalCents,
-        );
-        setState(() {
-          _amountError = widget.maxEditablePrincipalCents > 0
-              ? 'Amount must be less than the available principal (max '
-                  '$maxLabel).'
-              : 'Amount must be less than the available principal.';
-          _error = null;
-        });
-        return;
-      }
+    final amountError = _validatePrincipalInput(
+      raw: _amountCtrl.text,
+      principal: principal,
+      allowEmpty: false,
+    );
+    if (amountError != null) {
+      setState(() {
+        _amountError = amountError;
+        _error = null;
+      });
+      return;
     }
 
     if (_type == SmsSplitAllocationType.personalExpense) {
@@ -1256,8 +1268,15 @@ class _SmsSplitAllocationSheetBodyState
                   autofocus: widget.isNew,
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
-                  onChanged: (_) => setState(() {
-                    _amountError = null;
+                  onChanged: (value) => setState(() {
+                    final parsedNext = value.trim().isEmpty
+                        ? null
+                        : FinanceSmsParsers.parseSmsAmountToCents(value.trim());
+                    _amountError = _validatePrincipalInput(
+                      raw: value,
+                      principal: parsedNext,
+                      allowEmpty: true,
+                    );
                     _error = null;
                   }),
                 ),

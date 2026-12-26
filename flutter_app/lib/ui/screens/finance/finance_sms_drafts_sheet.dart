@@ -609,9 +609,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
         finalClassification == SmsApprovalClassification.expense &&
                 draft.reviewedSplitAllocations != null &&
                 draft.reviewedSplitAllocations!.isNotEmpty
-            ? FinanceSmsParsers.ensureDefaultSplitFeeAssignment(
-                draft.reviewedSplitAllocations!,
-                effectiveFeeCents,
+            ? FinanceSmsParsers.normalizeSplitFeeOwnership(
+                allocations: draft.reviewedSplitAllocations!,
+                feeCents: effectiveFeeCents,
               )
             : null;
     final targetTotalOnLoad = draft.effectivePrincipalCents + effectiveFeeCents;
@@ -658,27 +658,33 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     }
     final resolved = _resolveEditFeeAndPrincipal(draft, nextState);
     if (!resolved.valid) return nextState;
-    var synced = FinanceSmsParsers.ensureDefaultSplitFeeAssignment(
-      nextState.splitAllocations!,
+    final normalized = FinanceSmsParsers.normalizeSplitFeeOwnership(
+      allocations: nextState.splitAllocations!,
+      feeCents: resolved.feeCents,
+    );
+    final principals = [
+      for (final row in normalized)
+        FinanceSmsParsers.extractSplitPrincipalCents(row, resolved.feeCents),
+    ];
+    final feeOwnerIndex = FinanceSmsParsers.findSplitFeeOwnerIndex(
+      normalized,
       resolved.feeCents,
     );
-    if (!nextState.finalPortionManualOverride && synced.length >= 2) {
-      final lastIdx = synced.length - 1;
+    if (normalized.length >= 2 && resolved.principalCents > 0) {
+      final lastIdx = normalized.length - 1;
       var othersSum = 0;
       for (var i = 0; i < lastIdx; i++) {
-        othersSum += synced[i].amountCents < 0 ? 0 : synced[i].amountCents;
+        othersSum += principals[i] < 0 ? 0 : principals[i];
       }
-      final rem = resolved.totalOutflowCents - othersSum;
-      final clampedRem = rem < 0 ? 0 : rem;
-      if (synced[lastIdx].amountCents != clampedRem) {
-        synced = [
-          for (var i = 0; i < synced.length; i++)
-            i == lastIdx
-                ? synced[i].copyWith(amountCents: clampedRem)
-                : synced[i],
-        ];
-      }
+      final rem = resolved.principalCents - othersSum;
+      principals[lastIdx] = rem < 0 ? 0 : rem;
     }
+    final synced = FinanceSmsParsers.buildSplitAllocationsFromPrincipals(
+      allocations: normalized,
+      principalCentsList: principals,
+      feeCents: resolved.feeCents,
+      feeOwnerIndex: feeOwnerIndex,
+    );
     return nextState.copyWith(splitAllocations: synced);
   }
 
@@ -835,12 +841,21 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     required FinanceSmsDraftModel draft,
     required FinanceModuleState state,
   }) {
-    final splits = draft.reviewedSplitAllocations ?? const [];
+    final splits = FinanceSmsParsers.normalizeSplitFeeOwnership(
+      allocations: draft.reviewedSplitAllocations ?? const [],
+      feeCents: draft.effectiveFeeCents,
+    );
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
-    final splitSumCents = splits.fold<int>(0, (sum, s) => sum + s.amountCents);
-    final targetTotalCents = draft.effectiveTotalOutflowCents;
-    final sumMatchesTarget = splitSumCents == targetTotalCents;
+    final principalSumCents = splits.fold<int>(
+      0,
+      (sum, s) =>
+          sum +
+          FinanceSmsParsers.extractSplitPrincipalCents(
+            s,
+            draft.effectiveFeeCents,
+          ),
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -889,11 +904,15 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   final title = (split.description ?? '').trim().isNotEmpty
                       ? split.description!.trim()
                       : typeLabel;
-                  final showFeeNote = split.feeAssigned &&
-                      draft.effectiveFeeCents > 0 &&
-                      split.type != SmsSplitAllocationType.receivable;
+                  final principalCents =
+                      FinanceSmsParsers.extractSplitPrincipalCents(
+                    split,
+                    draft.effectiveFeeCents,
+                  );
+                  final showFeeNote =
+                      split.feeAssigned && draft.effectiveFeeCents > 0;
                   final amountText = Text(
-                    FinanceUiFormatters.formatEtbCents(split.amountCents),
+                    FinanceUiFormatters.formatEtbCents(principalCents),
                     style: textTheme.bodyMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                       color: semantic.labelPrimary,
@@ -928,9 +947,10 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                         ),
                       if (showFeeNote)
                         Text(
-                          'Includes your bank fee (${FinanceUiFormatters.formatEtbCents(draft.effectiveFeeCents)})',
+                          'Fee included',
                           style: textTheme.labelSmall?.copyWith(
-                            color: semantic.textMuted,
+                            color: semantic.tint,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       if (stackAmount) ...[
@@ -963,26 +983,21 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
               runSpacing: SharedDesignTokens.spacingXxs,
               children: [
                 Text(
-                  'Split total · ${FinanceUiFormatters.formatEtbCents(splitSumCents)}',
+                  'Principal total · ${FinanceUiFormatters.formatEtbCents(principalSumCents)}',
                   style: textTheme.labelMedium?.copyWith(
                     fontWeight: FontWeight.w600,
-                    color: sumMatchesTarget
-                        ? semantic.labelPrimary
-                        : semantic.warning,
+                    color: semantic.labelPrimary,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-                Text(
-                  sumMatchesTarget
-                      ? 'Matches SMS total (${FinanceUiFormatters.formatEtbCents(targetTotalCents)})'
-                      : 'SMS total: ${FinanceUiFormatters.formatEtbCents(targetTotalCents)}',
-                  style: textTheme.labelSmall?.copyWith(
-                    color: sumMatchesTarget
-                        ? semantic.labelSecondary
-                        : semantic.warning,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                if (draft.effectiveFeeCents > 0)
+                  Text(
+                    'Fee: ${FinanceUiFormatters.formatEtbCents(draft.effectiveFeeCents)} (your expense)',
+                    style: textTheme.labelSmall?.copyWith(
+                      color: semantic.labelSecondary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
-                ),
               ],
             ),
           ],
@@ -1347,9 +1362,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final activeSplit = selectedClass == SmsApprovalClassification.expense &&
             values.splitAllocations != null &&
             values.splitAllocations!.isNotEmpty
-        ? FinanceSmsParsers.ensureDefaultSplitFeeAssignment(
-            values.splitAllocations!,
-            resolvedAmounts.feeCents,
+        ? FinanceSmsParsers.normalizeSplitFeeOwnership(
+            allocations: values.splitAllocations!,
+            feeCents: resolvedAmounts.feeCents,
           )
         : null;
     if (activeSplit != null) {
@@ -4292,9 +4307,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   .toList(growable: false);
               final currentSplitRaw = working.splitAllocations;
               final currentSplit = currentSplitRaw != null
-                  ? FinanceSmsParsers.ensureDefaultSplitFeeAssignment(
-                      currentSplitRaw,
-                      feesCents,
+                  ? FinanceSmsParsers.normalizeSplitFeeOwnership(
+                      allocations: currentSplitRaw,
+                      feeCents: feesCents,
                     )
                   : null;
               final splitValidation = currentSplit != null
@@ -4372,11 +4387,15 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                           ? categoryItems.first.value
                                           : fallbackCat);
                                   final initialized = FinanceSmsParsers
-                                      .initializeSmsSplitAllocations(
-                                    totalAmountCents: totalReportedCents,
-                                    defaultCategoryId: defaultCat,
-                                    defaultOccurrenceDate:
-                                        latest.occurrenceDate.toIsoString(),
+                                      .normalizeSplitFeeOwnership(
+                                    allocations: FinanceSmsParsers
+                                        .initializeSmsSplitAllocations(
+                                      totalAmountCents: totalReportedCents,
+                                      defaultCategoryId: defaultCat,
+                                      defaultOccurrenceDate:
+                                          latest.occurrenceDate.toIsoString(),
+                                      feeCents: feesCents,
+                                    ),
                                     feeCents: feesCents,
                                   );
                                   _workingEdit = latest.copyWith(
@@ -4393,93 +4412,6 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   ],
                 ),
                 if (currentSplit != null && splitValidation != null) ...[
-                  const SizedBox(height: SharedDesignTokens.spacingSm),
-                  Wrap(
-                    spacing: SharedDesignTokens.spacingSm,
-                    runSpacing: SharedDesignTokens.spacingXs,
-                    children: [
-                      DaywellStatusBadge(
-                        label: 'Total: '
-                            '${FinanceUiFormatters.formatEtbCents(
-                          splitValidation.originalCents,
-                        )}',
-                        tone: DaywellStatusTone.info,
-                        showIcon: false,
-                      ),
-                      DaywellStatusBadge(
-                        label: 'Allocated: '
-                            '${FinanceUiFormatters.formatEtbCents(
-                          splitValidation.allocatedCents,
-                        )}',
-                        tone: splitValidation.remainingCents == 0
-                            ? DaywellStatusTone.success
-                            : DaywellStatusTone.warning,
-                        showIcon: false,
-                      ),
-                      DaywellStatusBadge(
-                        label: splitValidation.remainingCents < 0
-                            ? 'Excess: '
-                                '${FinanceUiFormatters.formatEtbCents(
-                                -splitValidation.remainingCents,
-                              )}'
-                            : 'Remaining: '
-                                '${FinanceUiFormatters.formatEtbCents(
-                                splitValidation.remainingCents,
-                              )}',
-                        tone: splitValidation.remainingCents == 0
-                            ? DaywellStatusTone.success
-                            : DaywellStatusTone.error,
-                        showIcon: false,
-                      ),
-                      if (feesCents > 0)
-                        DaywellStatusBadge(
-                          label: 'Fee: '
-                              '${FinanceUiFormatters.formatEtbCents(
-                            feesCents,
-                          )}',
-                          tone: DaywellStatusTone.info,
-                          showIcon: false,
-                        ),
-                    ],
-                  ),
-                  if (feesCents > 0) ...[
-                    const SizedBox(height: SharedDesignTokens.spacingSm),
-                    Builder(
-                      builder: (_) {
-                        final assignedIndices = <int>[
-                          for (var i = 0; i < currentSplit.length; i++)
-                            if (currentSplit[i].feeAssigned) i,
-                        ];
-                        final tone = assignedIndices.length == 1
-                            ? DaywellStatusTone.success
-                            : assignedIndices.length > 1
-                                ? DaywellStatusTone.error
-                                : DaywellStatusTone.warning;
-                        final message = assignedIndices.length == 1
-                            ? 'Transaction fee: '
-                                '${FinanceUiFormatters.formatEtbCents(
-                                feesCents,
-                              )} (your personal fee) reconciled on Split '
-                                '${assignedIndices.first + 1}.'
-                            : assignedIndices.length > 1
-                                ? 'Transaction fee: '
-                                    '${FinanceUiFormatters.formatEtbCents(
-                                    feesCents,
-                                  )} — Select exactly one split (currently '
-                                    '${assignedIndices.length} selected).'
-                                : 'Transaction fee: '
-                                    '${FinanceUiFormatters.formatEtbCents(
-                                    feesCents,
-                                  )} (your personal fee) — Select which '
-                                    'single split carries this fee before '
-                                    'approving.';
-                        return DaywellStatusBanner(
-                          tone: tone,
-                          message: message,
-                        );
-                      },
-                    ),
-                  ],
                   const SizedBox(height: SharedDesignTokens.spacingSm),
                   FinanceSmsSplitCarousel(
                     draftId: draft.id,
@@ -4519,9 +4451,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                         draftId: draft.id,
                         initialIndex: idx,
                         readAllocations: () =>
-                            FinanceSmsParsers.ensureDefaultSplitFeeAssignment(
-                          readLatestSplit(),
-                          feesCents,
+                            FinanceSmsParsers.normalizeSplitFeeOwnership(
+                          allocations: readLatestSplit(),
+                          feeCents: feesCents,
                         ),
                         readFinalPortionManualOverride: () =>
                             (_workingEdit ?? working)
@@ -4573,37 +4505,54 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: DaywellButton(
-                      label: '+ Add split',
+                      label: currentSplit.length >=
+                              FinanceSmsParsers.maxSmsSplitAllocations
+                          ? 'Max 4 splits'
+                          : '+ Add split',
                       variant: DaywellButtonVariant.secondary,
                       size: DaywellButtonSize.compact,
-                      onPressed: () {
-                        final latest = _workingEdit ?? working;
-                        final defaultCat = latest.categoryId ??
-                            (categoryItems.isNotEmpty
-                                ? categoryItems.first.value
-                                : SystemControlAccounts
-                                    .canonicalDefaultExpenseCategoryId);
-                        final res = FinanceSmsParsers.addSmsSplitPortion(
-                          allocations: readLatestSplit(),
-                          targetTotalCents: totalReportedCents,
-                          defaultCategoryId: defaultCat,
-                          defaultOccurrenceDate:
-                              latest.occurrenceDate.toIsoString(),
-                          feeCents: feesCents,
-                        );
-                        _editSessionNonce++;
-                        _selectedSplitIndex = res.allocations.length - 1;
-                        updateSplitState(
-                          res.allocations,
-                          finalPortionManualOverride:
-                              res.finalPortionManualOverride,
-                        );
-                      },
+                      onPressed: currentSplit.length >=
+                              FinanceSmsParsers.maxSmsSplitAllocations
+                          ? null
+                          : () {
+                              final latest = _workingEdit ?? working;
+                              final defaultCat = latest.categoryId ??
+                                  (categoryItems.isNotEmpty
+                                      ? categoryItems.first.value
+                                      : SystemControlAccounts
+                                          .canonicalDefaultExpenseCategoryId);
+                              final res = FinanceSmsParsers.addSmsSplitPortion(
+                                allocations: readLatestSplit(),
+                                targetTotalCents: totalReportedCents,
+                                defaultCategoryId: defaultCat,
+                                defaultOccurrenceDate:
+                                    latest.occurrenceDate.toIsoString(),
+                                feeCents: feesCents,
+                              );
+                              _editSessionNonce++;
+                              _selectedSplitIndex = res.allocations.length - 1;
+                              updateSplitState(
+                                FinanceSmsParsers.normalizeSplitFeeOwnership(
+                                  allocations: res.allocations,
+                                  feeCents: feesCents,
+                                ),
+                                finalPortionManualOverride:
+                                    res.finalPortionManualOverride,
+                              );
+                            },
                     ),
                   ),
                   if (!splitValidation.isValid &&
                       splitValidation.errors.isNotEmpty) ...[
-                    for (final err in splitValidation.errors) ...[
+                    for (final err in splitValidation.errors.where((msg) {
+                      final lower = msg.toLowerCase();
+                      return !lower.contains('must be allocated before approval') &&
+                          !lower.contains('exceeds bank deduction') &&
+                          !lower.contains(
+                            'which portion covers the bank transfer fee',
+                          ) &&
+                          !lower.contains('only one split portion can cover');
+                    })) ...[
                       const SizedBox(height: SharedDesignTokens.spacingXs),
                       Text(
                         err,
@@ -4634,65 +4583,14 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                         const SizedBox(height: SharedDesignTokens.spacingXs),
                         _detailRow(
                           context,
-                          'Original SMS total',
-                          FinanceUiFormatters.formatEtbCents(
-                            smsOriginalTotalCents,
-                          ),
-                        ),
-                        _detailRow(
-                          context,
-                          'Principal allocated (personal)',
-                          (feesCents > 0 &&
-                                  !splitValidation.isFeeAssignmentValid)
-                              ? 'Assign fee first'
-                              : FinanceUiFormatters.formatEtbCents(
-                                  splitValidation.personalPrincipalCents,
-                                ),
+                          'Principal total',
+                          FinanceUiFormatters.formatEtbCents(effPrincipalCents),
                         ),
                         if (feesCents > 0)
                           _detailRow(
                             context,
                             'Transaction fee — your expense ($feeCatName)',
                             FinanceUiFormatters.formatEtbCents(feesCents),
-                          ),
-                        _detailRow(
-                          context,
-                          'Total personal expense',
-                          (feesCents > 0 &&
-                                  !splitValidation.isFeeAssignmentValid)
-                              ? 'Assign fee first'
-                              : FinanceUiFormatters.formatEtbCents(
-                                  splitValidation.totalPersonalExpenseCents,
-                                ),
-                        ),
-                        _detailRow(
-                          context,
-                          'Receivables (zero fee added)',
-                          (feesCents > 0 &&
-                                  !splitValidation.isFeeAssignmentValid)
-                              ? 'Assign fee first'
-                              : FinanceUiFormatters.formatEtbCents(
-                                  splitValidation.receivablePrincipalCents,
-                                ),
-                        ),
-                        if (splitValidation.isFeeAssignmentValid &&
-                            splitValidation.transferPrincipalCents > 0)
-                          _detailRow(
-                            context,
-                            'Account transfers',
-                            FinanceUiFormatters.formatEtbCents(
-                              splitValidation.transferPrincipalCents,
-                            ),
-                          ),
-                        if (splitValidation.remainingCents != 0)
-                          _detailRow(
-                            context,
-                            splitValidation.remainingCents < 0
-                                ? 'Excess'
-                                : 'Remaining',
-                            FinanceUiFormatters.formatEtbCents(
-                              splitValidation.remainingCents.abs(),
-                            ),
                           ),
                         const Divider(height: SharedDesignTokens.spacingSm),
                         _detailRow(
@@ -4782,9 +4680,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                               originalCents: totalReportedCents,
                               feeCents: feesCents,
                               allocations: FinanceSmsParsers
-                                  .ensureDefaultSplitFeeAssignment(
-                                working.splitAllocations!,
-                                feesCents,
+                                  .normalizeSplitFeeOwnership(
+                                allocations: working.splitAllocations!,
+                                feeCents: feesCents,
                               ),
                               sourceAccountId: working.accountId,
                               accounts: allAccounts,
