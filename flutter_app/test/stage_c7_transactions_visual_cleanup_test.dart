@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/daily_rhythm/daily_rhythm_controller.dart';
 import 'package:personal_management_app/application/finance/finance_controller.dart';
@@ -712,13 +713,17 @@ void main() {
           of: find.text('Ledger Row 11'),
           matching: find.byType(DaywellListRow),
         );
-        await tester.drag(topRow, const Offset(160, 0));
+        final topSlidable = find.ancestor(
+          of: topRow,
+          matching: find.byType(Slidable),
+        );
+        await tester.drag(topSlidable, const Offset(160, 0));
         await _settle(tester);
         expect(
           find.byKey(FinanceTransactionsTab.swipeEditActionKey(lastEntryId)),
           findsOneWidget,
         );
-        await tester.drag(topRow, const Offset(-320, 0));
+        await tester.drag(topSlidable, const Offset(-320, 0));
         await _settle(tester);
         expect(
           find.byKey(FinanceTransactionsTab.swipeVoidActionKey(lastEntryId)),
@@ -726,7 +731,7 @@ void main() {
         );
 
         // Close swipe pane via tap outside / drag back, then verify TalkBack More actions.
-        await tester.drag(topRow, const Offset(160, 0));
+        await tester.drag(topSlidable, const Offset(160, 0));
         await _settle(tester);
         final semData = tester.getSemantics(topRow).getSemanticsData();
         expect(

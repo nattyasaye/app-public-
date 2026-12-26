@@ -196,7 +196,7 @@ void main() {
         expect(expSlidable.endActionPane!.dismissible, isNull);
 
         // Swipe right on expense -> reveals Edit without executing.
-        await tester.drag(find.text('Weekly groceries'), const Offset(180, 0));
+        await tester.drag(expSlidableFinder, const Offset(180, 0));
         await _settle(tester);
         expect(
           find.byKey(FinanceTransactionsTab.swipeEditActionKey(expense.id)),
@@ -205,7 +205,7 @@ void main() {
         expect(find.byType(FinanceComposerSheet), findsNothing);
 
         // Swipe left on income -> reveals Void and auto-closes expense pane.
-        await tester.drag(find.text('Monthly salary'), const Offset(-180, 0));
+        await tester.drag(incSlidableFinder, const Offset(-180, 0));
         await _settle(tester);
         expect(
           find.byKey(FinanceTransactionsTab.swipeVoidActionKey(income.id)),
@@ -742,9 +742,9 @@ void main() {
           );
           await _settle(tester);
 
-          final slidable = tester.widget<Slidable>(
-            find.byKey(FinanceTransactionsTab.swipeableRowKey(expense.id)),
-          );
+          final slidableFinder =
+              find.byKey(FinanceTransactionsTab.swipeableRowKey(expense.id));
+          final slidable = tester.widget<Slidable>(slidableFinder);
           if (cfg.$3) {
             expect(slidable.startActionPane!.motion, isA<BehindMotion>());
             expect(slidable.endActionPane!.motion, isA<BehindMotion>());
@@ -754,7 +754,7 @@ void main() {
           }
 
           await tester.drag(
-            find.text('Morning macchiato'),
+            slidableFinder,
             const Offset(160, 0),
           );
           await _settle(tester);
@@ -769,7 +769,7 @@ void main() {
           );
 
           await tester.drag(
-            find.text('Morning macchiato'),
+            slidableFinder,
             const Offset(-280, 0),
           );
           await _settle(tester);

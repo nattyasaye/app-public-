@@ -28,6 +28,8 @@ import 'package:personal_management_app/ui/widgets/finance/finance_shared_widget
 import 'package:personal_management_app/ui/widgets/finance/finance_workspace_nav_panel.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
+import 'support/sqlite_test_helper.dart';
+
 class _NoOpNotificationService implements INotificationService {
   @override
   Future<void> initialize() async {}
@@ -204,6 +206,8 @@ Future<({AppStateManager state, Directory tempDir})> _createShellFixture(
 }
 
 void main() {
+  setUpAll(configureSqliteForHostTests);
+
   group('Stage 4.1 — DaywellNavBar.finance & Finance Workspace Navigation', () {
     testWidgets(
       'DaywellNavBar.finance renders compact and large-title modes with '

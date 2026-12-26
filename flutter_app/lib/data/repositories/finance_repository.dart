@@ -7125,32 +7125,47 @@ class DriftFinanceRepository implements IFinanceRepository {
     );
   }
 
+  static const List<String> _deviceSmsCheckpointSettingKeys = <String>[
+    deviceSmsSyncBaselineKey,
+    deviceSmsLastCheckpointKey,
+    deviceSmsLastAttemptKey,
+    deviceSmsLastSuccessKey,
+    deviceSmsPermissionAskedKey,
+    deviceSmsPermissionPreviouslyGrantedKey,
+    deviceSmsDailyScanEnabledKey,
+    deviceSmsSenderAliasesKey,
+    deviceSmsSyncStatusKey,
+    deviceSmsScanInProgressKey,
+    deviceSmsConsecutiveFailuresKey,
+    deviceSmsLastErrorSummaryKey,
+    deviceSmsOlderHistoryLimitedKey,
+    deviceSmsEarliestScannedKey,
+    deviceSmsHasBacklogRemainingKey,
+  ];
+
   @override
   Future<SmsScanCheckpointState> getSmsScanCheckpointState() async {
-    final baselineRaw = await _readDeviceSmsSetting(deviceSmsSyncBaselineKey);
-    final checkpointRaw =
-        await _readDeviceSmsSetting(deviceSmsLastCheckpointKey);
-    final attemptRaw = await _readDeviceSmsSetting(deviceSmsLastAttemptKey);
-    final successRaw = await _readDeviceSmsSetting(deviceSmsLastSuccessKey);
-    final askedRaw = await _readDeviceSmsSetting(deviceSmsPermissionAskedKey);
-    final previouslyGrantedRaw =
-        await _readDeviceSmsSetting(deviceSmsPermissionPreviouslyGrantedKey);
-    final enabledRaw =
-        await _readDeviceSmsSetting(deviceSmsDailyScanEnabledKey);
-    final aliasesRaw = await _readDeviceSmsSetting(deviceSmsSenderAliasesKey);
-    final statusRaw = await _readDeviceSmsSetting(deviceSmsSyncStatusKey);
-    final inProgressRaw =
-        await _readDeviceSmsSetting(deviceSmsScanInProgressKey);
-    final failuresRaw =
-        await _readDeviceSmsSetting(deviceSmsConsecutiveFailuresKey);
-    final lastErrorRaw =
-        await _readDeviceSmsSetting(deviceSmsLastErrorSummaryKey);
-    final olderLimitedRaw =
-        await _readDeviceSmsSetting(deviceSmsOlderHistoryLimitedKey);
-    final earliestRaw =
-        await _readDeviceSmsSetting(deviceSmsEarliestScannedKey);
-    final backlogRaw =
-        await _readDeviceSmsSetting(deviceSmsHasBacklogRemainingKey);
+    final rows = await (_db.select(_db.appSettings)
+          ..where((tbl) => tbl.key.isIn(_deviceSmsCheckpointSettingKeys)))
+        .get();
+    final values = <String, String>{
+      for (final row in rows) row.key: row.value,
+    };
+    final baselineRaw = values[deviceSmsSyncBaselineKey];
+    final checkpointRaw = values[deviceSmsLastCheckpointKey];
+    final attemptRaw = values[deviceSmsLastAttemptKey];
+    final successRaw = values[deviceSmsLastSuccessKey];
+    final askedRaw = values[deviceSmsPermissionAskedKey];
+    final previouslyGrantedRaw = values[deviceSmsPermissionPreviouslyGrantedKey];
+    final enabledRaw = values[deviceSmsDailyScanEnabledKey];
+    final aliasesRaw = values[deviceSmsSenderAliasesKey];
+    final statusRaw = values[deviceSmsSyncStatusKey];
+    final inProgressRaw = values[deviceSmsScanInProgressKey];
+    final failuresRaw = values[deviceSmsConsecutiveFailuresKey];
+    final lastErrorRaw = values[deviceSmsLastErrorSummaryKey];
+    final olderLimitedRaw = values[deviceSmsOlderHistoryLimitedKey];
+    final earliestRaw = values[deviceSmsEarliestScannedKey];
+    final backlogRaw = values[deviceSmsHasBacklogRemainingKey];
 
     return SmsScanCheckpointState(
       syncBaselineUtc: EthiopiaClock.tryParseInstantUtc(baselineRaw),

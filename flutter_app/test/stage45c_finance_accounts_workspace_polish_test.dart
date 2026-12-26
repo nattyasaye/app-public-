@@ -13,6 +13,8 @@ import 'package:personal_management_app/ui/widgets/finance/finance_account_carou
 import 'package:personal_management_app/ui/widgets/finance/finance_account_transaction_history.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
+import 'support/sqlite_test_helper.dart';
+
 Future<void> _settle(WidgetTester tester) {
   return tester.pumpAndSettle(
     const Duration(milliseconds: 100),
@@ -243,6 +245,8 @@ Future<({AppDatabase db, FinanceController controller})> _createPolishFixture(
 }
 
 void main() {
+  setUpAll(configureSqliteForHostTests);
+
   group('Stage 4.5c — Accounts workspace assembly and polish', () {
     testWidgets(
       '1. Verifies tightened collapsed extents, complete workspace hierarchy, '
