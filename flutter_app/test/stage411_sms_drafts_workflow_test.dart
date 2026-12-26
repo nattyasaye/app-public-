@@ -276,9 +276,10 @@ void main() {
         expect(find.text('My dinner share'), findsOneWidget);
         expect(find.text('Sara dinner share'), findsOneWidget);
         expect(find.textContaining('Sara Tadesse'), findsWidgets);
-        // User-only fee note appears exactly once (on personal share only).
+        // User-only fee note appears once (on personal share card) plus footer.
+        expect(find.text('Fee included'), findsOneWidget);
         expect(
-          find.textContaining('Includes 10.00 ETB fee (yours)'),
+          find.textContaining('Fee (10.00 ETB) stays your expense'),
           findsOneWidget,
         );
       },

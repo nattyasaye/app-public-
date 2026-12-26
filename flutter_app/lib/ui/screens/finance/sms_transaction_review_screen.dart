@@ -1539,6 +1539,9 @@ class _SmsTransactionReviewScreenState
                               if (resolved.feeCents > 0)
                                 Text(
                                   'Fee $feeText · Total $totalText',
+                                  textAlign: stackHeader
+                                      ? TextAlign.start
+                                      : TextAlign.end,
                                   style: DaywellTypography.withTabularFigures(
                                     DaywellTypography.caption2(
                                       color: semantic.labelSecondary,
@@ -1557,12 +1560,20 @@ class _SmsTransactionReviewScreenState
                             ],
                           );
                         }
+                        final double maxAmountWidth =
+                            (constraints.maxWidth * 0.62)
+                                .clamp(0.0, constraints.maxWidth);
                         return Row(
                           crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
                             Expanded(child: descTrigger),
                             SizedBox(width: metrics.spacingXs),
-                            amountSummary,
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: maxAmountWidth,
+                              ),
+                              child: amountSummary,
+                            ),
                           ],
                         );
                       },
