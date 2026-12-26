@@ -628,7 +628,10 @@ void main() {
         await waitFor(
           () =>
               fixture.dailyRhythmController.state.financeReviewSnooze != null &&
-              find.byKey(DailyFinanceReviewPopover.popoverKey).evaluate().isEmpty,
+              find
+                  .byKey(DailyFinanceReviewPopover.popoverKey)
+                  .evaluate()
+                  .isEmpty,
         );
         expect(
           find.byKey(DailyFinanceReviewPopover.popoverKey),
@@ -670,7 +673,10 @@ void main() {
               fixture.dailyRhythmController.state
                   .dayFor(_kTodayIso)
                   .isFinanceComplete &&
-              find.byKey(DailyFinanceReviewPopover.popoverKey).evaluate().isEmpty,
+              find
+                  .byKey(DailyFinanceReviewPopover.popoverKey)
+                  .evaluate()
+                  .isEmpty,
         );
 
         expect(
