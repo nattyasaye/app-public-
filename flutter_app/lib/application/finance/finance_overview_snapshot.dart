@@ -1171,6 +1171,20 @@ class _AccountsSnapshotDataKey {
   }
 }
 
+/// Cached ledger-wide Overview summary stats depending strictly on [_PnlDataKey].
+@immutable
+class FinanceOverviewLedgerStats {
+  final int netFinancialPositionCents;
+  final int totalPayablesCents;
+  final int legacyNonEtbEntryCount;
+
+  const FinanceOverviewLedgerStats({
+    required this.netFinancialPositionCents,
+    required this.totalPayablesCents,
+    required this.legacyNonEtbEntryCount,
+  });
+}
+
 /// Controller-scoped memoized cache eliminating redundant synchronous Overview
 /// and insight-sheet recomputations on unrelated rebuilds.
 ///
@@ -1198,6 +1212,10 @@ class FinanceOverviewCache {
   OverviewBudgetSummary? _budgetSummary;
   _AccountsSnapshotDataKey? _accountsSnapshotKey;
   FinanceOverviewAccountsSnapshot? _accountsSnapshot;
+  _PnlDataKey? _ledgerStatsKey;
+  FinanceOverviewLedgerStats? _ledgerStats;
+  _ReconciliationDataKey? _pendingSmsCountKey;
+  int? _pendingSmsCount;
 
   int _presentAllComputeCount = 0;
   int _reconciliationComputeCount = 0;
@@ -1206,6 +1224,8 @@ class FinanceOverviewCache {
   int _budgetSummaryComputeCount = 0;
   int _accountsSnapshotComputeCount = 0;
   int _upcomingObligationsComputeCount = 0;
+  int _ledgerStatsComputeCount = 0;
+  int _pendingSmsCountComputeCount = 0;
 
   @visibleForTesting
   int get presentAllComputeCount => _presentAllComputeCount;
@@ -1228,6 +1248,12 @@ class FinanceOverviewCache {
   @visibleForTesting
   int get upcomingObligationsComputeCount => _upcomingObligationsComputeCount;
 
+  @visibleForTesting
+  int get ledgerStatsComputeCount => _ledgerStatsComputeCount;
+
+  @visibleForTesting
+  int get pendingSmsCountComputeCount => _pendingSmsCountComputeCount;
+
   /// Clears all cached derived snapshots explicitly.
   void invalidate() {
     _presentedKey = null;
@@ -1246,6 +1272,10 @@ class FinanceOverviewCache {
     _budgetSummary = null;
     _accountsSnapshotKey = null;
     _accountsSnapshot = null;
+    _ledgerStatsKey = null;
+    _ledgerStats = null;
+    _pendingSmsCountKey = null;
+    _pendingSmsCount = null;
   }
 
   /// Returns memoized [UnifiedTransactionPresenter.presentAll] output plus the
@@ -1539,5 +1569,46 @@ class FinanceOverviewCache {
     _accountsSnapshotKey = _AccountsSnapshotDataKey.fromState(state);
     _accountsSnapshot = snapshot;
     return snapshot;
+  }
+
+  /// Returns memoized ledger-wide Overview stats (`netFinancialPositionCents`,
+  /// `totalPayablesCents`, `legacyNonEtbEntryCount`) keyed strictly on
+  /// [_PnlDataKey] so unrelated UI, period-mode, horizon, or SMS draft updates
+  /// never re-scan journal entries.
+  FinanceOverviewLedgerStats ledgerStats(FinanceModuleState state) {
+    final cached = _ledgerStats;
+    if (cached != null &&
+        _ledgerStatsKey != null &&
+        _ledgerStatsKey!.matches(state)) {
+      return cached;
+    }
+
+    _ledgerStatsComputeCount += 1;
+    final stats = FinanceOverviewLedgerStats(
+      netFinancialPositionCents: state.netFinancialPositionCents,
+      totalPayablesCents: state.totalPayablesCents,
+      legacyNonEtbEntryCount: state.legacyNonEtbEntryCount,
+    );
+    _ledgerStatsKey = _PnlDataKey.fromState(state);
+    _ledgerStats = stats;
+    return stats;
+  }
+
+  /// Returns memoized actionable pending SMS review count keyed strictly on
+  /// [_ReconciliationDataKey] (`accounts`, `journalEntries`, `postings`,
+  /// `smsDrafts`).
+  int pendingSmsDraftCount(FinanceModuleState state) {
+    final cached = _pendingSmsCount;
+    if (cached != null &&
+        _pendingSmsCountKey != null &&
+        _pendingSmsCountKey!.matches(state)) {
+      return cached;
+    }
+
+    _pendingSmsCountComputeCount += 1;
+    final count = state.pendingSmsDraftCount;
+    _pendingSmsCountKey = _ReconciliationDataKey.fromState(state);
+    _pendingSmsCount = count;
+    return count;
   }
 }

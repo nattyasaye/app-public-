@@ -1193,5 +1193,157 @@ void main() {
         expect(cache.sevenDayTrendComputeCount, 1);
       },
     );
+
+    test(
+      'memoizes ledgerStats and pendingSmsDraftCount with exact parity, '
+      'isolates budgets/recurringRules/smsDrafts, and caches all period modes',
+      () async {
+        final fixture = await _createFixture();
+        await fixture.controller.recordDirectExpense(
+          accountId: 'acc-cbe',
+          categoryId: fixture.expenseCategoryId,
+          amountCents: 12000,
+          date: fixture.today,
+          description: 'Transit Pass',
+        );
+        final cache = FinanceOverviewCache();
+        final base = fixture.controller.state;
+
+        // Warm all relevant caches on base state.
+        final monthSnap = cache.periodSnapshot(
+          base,
+          mode: ReportPeriodMode.thisMonth,
+          today: fixture.today,
+        );
+        cache.monthlyBudgetSummary(
+          base,
+          periodSnapshot: monthSnap,
+          today: fixture.today,
+        );
+        cache.upcomingObligations(base, today: fixture.today);
+        cache.accountsSnapshot(base);
+        cache.reconciliation(base);
+        cache.presentedTransactions(base);
+        final stats = cache.ledgerStats(base);
+        final smsCount = cache.pendingSmsDraftCount(base);
+
+        // Exact financial parity with uncached state getters.
+        expect(stats.netFinancialPositionCents, base.netFinancialPositionCents);
+        expect(stats.totalPayablesCents, base.totalPayablesCents);
+        expect(stats.legacyNonEtbEntryCount, base.legacyNonEtbEntryCount);
+        final auditMap = base.currencyIsolationAudit.classificationsByEntryId;
+        final auditLegacyCount = base.journalEntries
+            .where((e) => auditMap[e.id]?.isEligibleEtb != true)
+            .length;
+        expect(base.legacyNonEtbEntryCount, auditLegacyCount);
+        expect(smsCount, base.pendingSmsDraftCount);
+
+        final lsBefore = cache.ledgerStatsComputeCount;
+        final smsBefore = cache.pendingSmsCountComputeCount;
+        final upBefore = cache.upcomingObligationsComputeCount;
+        final budBefore = cache.budgetSummaryComputeCount;
+        final accBefore = cache.accountsSnapshotComputeCount;
+        final perBefore = cache.periodSnapshotComputeCount;
+        final recBefore = cache.reconciliationComputeCount;
+        final preBefore = cache.presentAllComputeCount;
+
+        // Unrelated UI/planning/category/party/commitment changes keep
+        // ledgerStats and pendingSmsDraftCount warm.
+        final unrelated = base.copyWith(
+          searchQuery: 'transit',
+          overviewPeriodMode: ReportPeriodMode.thisYear,
+          planningPeriodEnd: fixture.today.addDays(30),
+          categories: List<TransactionCategoryModel>.from(base.categories),
+          parties: List<PartyModel>.from(base.parties),
+          commitments: List<CommitmentModel>.from(base.commitments),
+          commitmentSettlements: List<CommitmentSettlementModel>.from(
+            base.commitmentSettlements,
+          ),
+        );
+        cache.ledgerStats(unrelated);
+        cache.pendingSmsDraftCount(unrelated);
+        expect(cache.ledgerStatsComputeCount, lsBefore);
+        expect(cache.pendingSmsCountComputeCount, smsBefore);
+
+        // Budgets replacement invalidates ONLY budgetSummary.
+        final budgetsChanged = base.copyWith(
+          budgets: List<BudgetModel>.from(base.budgets),
+        );
+        cache.monthlyBudgetSummary(
+          budgetsChanged,
+          periodSnapshot: monthSnap,
+          today: fixture.today,
+        );
+        cache.ledgerStats(budgetsChanged);
+        cache.pendingSmsDraftCount(budgetsChanged);
+        cache.upcomingObligations(budgetsChanged, today: fixture.today);
+        cache.accountsSnapshot(budgetsChanged);
+        expect(cache.budgetSummaryComputeCount, budBefore + 1);
+        expect(cache.ledgerStatsComputeCount, lsBefore);
+        expect(cache.pendingSmsCountComputeCount, smsBefore);
+        expect(cache.upcomingObligationsComputeCount, upBefore);
+        expect(cache.accountsSnapshotComputeCount, accBefore);
+        expect(cache.periodSnapshotComputeCount, perBefore);
+        expect(cache.reconciliationComputeCount, recBefore);
+        expect(cache.presentAllComputeCount, preBefore);
+
+        // Recurring rules replacement invalidates ONLY upcomingObligations.
+        final rulesChanged = base.copyWith(
+          recurringRules: List<RecurringRuleModel>.from(base.recurringRules),
+        );
+        cache.upcomingObligations(rulesChanged, today: fixture.today);
+        cache.ledgerStats(rulesChanged);
+        cache.pendingSmsDraftCount(rulesChanged);
+        cache.accountsSnapshot(rulesChanged);
+        expect(cache.upcomingObligationsComputeCount, upBefore + 1);
+        expect(cache.ledgerStatsComputeCount, lsBefore);
+        expect(cache.pendingSmsCountComputeCount, smsBefore);
+        expect(cache.accountsSnapshotComputeCount, accBefore);
+        expect(cache.budgetSummaryComputeCount, budBefore + 1);
+
+        // SMS drafts replacement invalidates pendingSmsDraftCount without
+        // invalidating ledgerStats, periodSnapshot, accounts, or upcoming.
+        final smsChanged = base.copyWith(
+          smsDrafts: List<FinanceSmsDraftModel>.from(base.smsDrafts),
+        );
+        cache.pendingSmsDraftCount(smsChanged);
+        cache.ledgerStats(smsChanged);
+        cache.accountsSnapshot(smsChanged);
+        expect(cache.pendingSmsCountComputeCount, smsBefore + 1);
+        expect(cache.ledgerStatsComputeCount, lsBefore);
+        expect(cache.accountsSnapshotComputeCount, accBefore);
+
+        // Postings/accounts/debts invalidate ledgerStats.
+        final postingsChanged = base.copyWith(
+          postings: List<PostingModel>.from(base.postings),
+        );
+        cache.ledgerStats(postingsChanged);
+        expect(cache.ledgerStatsComputeCount, lsBefore + 1);
+
+        final debtsChanged = base.copyWith(
+          debts: List<DebtModel>.from(base.debts),
+        );
+        cache.ledgerStats(debtsChanged);
+        expect(cache.ledgerStatsComputeCount, lsBefore + 2);
+
+        // Switching across all 4 period modes computes each once, then hits cache.
+        for (final mode in kSupportedOverviewPeriodModes) {
+          cache.periodSnapshot(base, mode: mode, today: fixture.today);
+        }
+        final afterAllModes = cache.periodSnapshotComputeCount;
+        expect(afterAllModes, perBefore + 3);
+        for (final mode in kSupportedOverviewPeriodModes) {
+          cache.periodSnapshot(base, mode: mode, today: fixture.today);
+        }
+        expect(cache.periodSnapshotComputeCount, afterAllModes);
+
+        // Explicit invalidate clears ledgerStats and pendingSmsDraftCount.
+        cache.invalidate();
+        cache.ledgerStats(base);
+        cache.pendingSmsDraftCount(base);
+        expect(cache.ledgerStatsComputeCount, lsBefore + 3);
+        expect(cache.pendingSmsCountComputeCount, smsBefore + 2);
+      },
+    );
   });
 }

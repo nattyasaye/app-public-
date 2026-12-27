@@ -523,7 +523,13 @@ class FinanceModuleState {
       .toList(growable: false);
 
   int get legacyNonEtbEntryCount {
-    final map = classificationsByEntryId;
+    final map = DoubleEntryEngine.classifyAllEntries(
+      accounts: accounts,
+      entries: journalEntries,
+      postings: postings,
+      debts: debts,
+      allocations: settlementAllocations,
+    );
     return journalEntries.where((e) => map[e.id]?.isEligibleEtb != true).length;
   }
 

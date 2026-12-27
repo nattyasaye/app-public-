@@ -313,26 +313,25 @@ void main() {
         );
         await _settle(tester);
 
-        // Compact entry point present; calendar is NOT permanently expanded on Overview.
-        expect(
-          find.byKey(FinanceOverviewTab.calendarExplorerButtonKey),
-          findsOneWidget,
-        );
+        // Compact entry point sits below Recent Activity; calendar is NOT permanently expanded on Overview.
         expect(
           find.byKey(FinanceOverviewCalendarSheet.sheetKey),
           findsNothing,
         );
 
-        // Open Calendar Activity Explorer bottom sheet.
+        // Scroll to and open Calendar Activity Explorer bottom sheet.
         final calBtn = find.byKey(FinanceOverviewTab.calendarExplorerButtonKey);
         await tester.scrollUntilVisible(
           calBtn,
           200,
-          scrollable: find.descendant(
-            of: find.byType(FinanceOverviewTab),
-            matching: find.byType(Scrollable),
-          ),
+          scrollable: find
+              .descendant(
+                of: find.byType(FinanceOverviewTab),
+                matching: find.byType(Scrollable),
+              )
+              .first,
         );
+        expect(calBtn, findsOneWidget);
         await tester.ensureVisible(calBtn);
         await _settle(tester);
         await tester.tap(calBtn);
@@ -522,10 +521,12 @@ void main() {
         );
         await _settle(tester);
 
-        final overviewScrollable = find.descendant(
-          of: find.byType(FinanceOverviewTab),
-          matching: find.byType(Scrollable),
-        );
+        final overviewScrollable = find
+            .descendant(
+              of: find.byType(FinanceOverviewTab),
+              matching: find.byType(Scrollable),
+            )
+            .first;
 
         // 1. Cash Flow card -> Cash Flow sheet -> switch period -> Open Full Reports.
         final cashFlowCard = find.byKey(FinanceOverviewTab.cashFlowCardKey);
@@ -587,18 +588,22 @@ void main() {
         final firstCatKey = FinanceSpendingBreakdownSheet.categoryRowKey(
           catReport.rows.first.categoryId,
         );
+        final firstCatRow = find.descendant(
+          of: find.byKey(FinanceSpendingBreakdownSheet.sheetKey),
+          matching: find.byKey(firstCatKey),
+        );
         await tester.scrollUntilVisible(
-          find.byKey(firstCatKey),
+          firstCatRow,
           200,
           scrollable: spScrollable,
         );
-        await tester.ensureVisible(find.byKey(firstCatKey));
+        await tester.ensureVisible(firstCatRow);
         await _settle(tester);
-        await tester.tap(find.byKey(firstCatKey));
+        await tester.tap(firstCatRow);
         await _settle(tester);
         expect(find.text('Tap to clear'), findsOneWidget);
         // Clear selection
-        await tester.tap(find.byKey(firstCatKey));
+        await tester.tap(firstCatRow);
         await _settle(tester);
         expect(find.text('Tap to filter'), findsOneWidget);
         final spReportsBtn =
@@ -683,10 +688,12 @@ void main() {
             );
             await _settle(tester);
 
-            final overviewScrollable = find.descendant(
-              of: find.byType(FinanceOverviewTab),
-              matching: find.byType(Scrollable),
-            );
+            final overviewScrollable = find
+                .descendant(
+                  of: find.byType(FinanceOverviewTab),
+                  matching: find.byType(Scrollable),
+                )
+                .first;
 
             // Open & dismiss Cash Flow sheet
             final cfCard = find.byKey(FinanceOverviewTab.cashFlowCardKey);

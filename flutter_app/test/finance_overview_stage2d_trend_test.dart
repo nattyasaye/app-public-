@@ -894,111 +894,114 @@ void main() {
       'zeros at 0 height, signed semantics, and preserves tap selection',
       (WidgetTester tester) async {
         final handle = tester.ensureSemantics();
-        addTearDown(handle.dispose);
+        try {
+          final buckets = <FinanceOverviewTrendBucket>[
+            makeBucket(
+              0,
+              label: 'Week 1',
+              shortLabel: 'W1',
+              incomeCents: 100000,
+              expenseCents: 40000,
+            ),
+            makeBucket(
+              1,
+              label: 'Week 2',
+              shortLabel: 'W2',
+              incomeCents: -50000,
+              expenseCents: 0,
+            ),
+            makeBucket(
+              2,
+              label: 'Week 3',
+              shortLabel: 'W3',
+              incomeCents: 0,
+              expenseCents: -25000,
+            ),
+            makeBucket(
+              3,
+              label: 'Week 4',
+              shortLabel: 'W4',
+              incomeCents: 0,
+              expenseCents: 0,
+            ),
+          ];
 
-        final buckets = <FinanceOverviewTrendBucket>[
-          makeBucket(
-            0,
-            label: 'Week 1',
-            shortLabel: 'W1',
-            incomeCents: 100000,
-            expenseCents: 40000,
-          ),
-          makeBucket(
-            1,
-            label: 'Week 2',
-            shortLabel: 'W2',
-            incomeCents: -50000,
-            expenseCents: 0,
-          ),
-          makeBucket(
-            2,
-            label: 'Week 3',
-            shortLabel: 'W3',
-            incomeCents: 0,
-            expenseCents: -25000,
-          ),
-          makeBucket(
-            3,
-            label: 'Week 4',
-            shortLabel: 'W4',
-            incomeCents: 0,
-            expenseCents: 0,
-          ),
-        ];
-
-        int? selected;
-        await tester.pumpWidget(
-          _wrapHost(
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: FinanceOverviewTrendChart(
-                buckets: buckets,
-                selectedIndex: null,
-                onSelectBucket: (idx) => selected = idx,
+          int? selected;
+          await tester.pumpWidget(
+            _wrapHost(
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: FinanceOverviewTrendChart(
+                  buckets: buckets,
+                  selectedIndex: null,
+                  onSelectBucket: (idx) => selected = idx,
+                ),
               ),
             ),
-          ),
-        );
-        await _settle(tester);
+          );
+          await _settle(tester);
 
-        final baselineFinder =
-            find.byKey(FinanceOverviewTrendChart.zeroBaselineKey);
-        expect(baselineFinder, findsOneWidget);
-        final baselineRect = tester.getRect(baselineFinder);
+          final baselineFinder =
+              find.byKey(FinanceOverviewTrendChart.zeroBaselineKey);
+          expect(baselineFinder, findsOneWidget);
+          final baselineRect = tester.getRect(baselineFinder);
 
-        final posIncome0 = tester.getRect(
-          find.byKey(FinanceOverviewTrendChart.positiveIncomeBarKey(0)),
-        );
-        final posExpense0 = tester.getRect(
-          find.byKey(FinanceOverviewTrendChart.positiveExpenseBarKey(0)),
-        );
-        final negIncome1 = tester.getRect(
-          find.byKey(FinanceOverviewTrendChart.negativeIncomeBarKey(1)),
-        );
-        final negExpense2 = tester.getRect(
-          find.byKey(FinanceOverviewTrendChart.negativeExpenseBarKey(2)),
-        );
-        final posIncome3 = tester.getRect(
-          find.byKey(FinanceOverviewTrendChart.positiveIncomeBarKey(3)),
-        );
-        final posExpense3 = tester.getRect(
-          find.byKey(FinanceOverviewTrendChart.positiveExpenseBarKey(3)),
-        );
+          final posIncome0 = tester.getRect(
+            find.byKey(FinanceOverviewTrendChart.positiveIncomeBarKey(0)),
+          );
+          final posExpense0 = tester.getRect(
+            find.byKey(FinanceOverviewTrendChart.positiveExpenseBarKey(0)),
+          );
+          final negIncome1 = tester.getRect(
+            find.byKey(FinanceOverviewTrendChart.negativeIncomeBarKey(1)),
+          );
+          final negExpense2 = tester.getRect(
+            find.byKey(FinanceOverviewTrendChart.negativeExpenseBarKey(2)),
+          );
+          final posIncome3 = tester.getRect(
+            find.byKey(FinanceOverviewTrendChart.positiveIncomeBarKey(3)),
+          );
+          final posExpense3 = tester.getRect(
+            find.byKey(FinanceOverviewTrendChart.positiveExpenseBarKey(3)),
+          );
 
-        expect(posIncome0.height, closeTo(64.0, 0.1));
-        expect(posExpense0.height, closeTo(25.6, 0.1));
-        expect(posIncome0.bottom, lessThanOrEqualTo(baselineRect.top + 0.01));
-        expect(posExpense0.bottom, lessThanOrEqualTo(baselineRect.top + 0.01));
+          expect(posIncome0.height, closeTo(64.0, 0.1));
+          expect(posExpense0.height, closeTo(25.6, 0.1));
+          expect(posIncome0.bottom, lessThanOrEqualTo(baselineRect.top + 0.01));
+          expect(
+              posExpense0.bottom, lessThanOrEqualTo(baselineRect.top + 0.01));
 
-        expect(negIncome1.height, closeTo(32.0, 0.1));
-        expect(
-            negIncome1.top, greaterThanOrEqualTo(baselineRect.bottom - 0.01));
+          expect(negIncome1.height, closeTo(32.0, 0.1));
+          expect(
+              negIncome1.top, greaterThanOrEqualTo(baselineRect.bottom - 0.01));
 
-        expect(negExpense2.height, closeTo(16.0, 0.1));
-        expect(
-            negExpense2.top, greaterThanOrEqualTo(baselineRect.bottom - 0.01));
+          expect(negExpense2.height, closeTo(16.0, 0.1));
+          expect(negExpense2.top,
+              greaterThanOrEqualTo(baselineRect.bottom - 0.01));
 
-        expect(posIncome3.height, 0.0);
-        expect(posExpense3.height, 0.0);
+          expect(posIncome3.height, 0.0);
+          expect(posExpense3.height, 0.0);
 
-        expect(
-          find.text('* Below zero baseline: net refund or reversal'),
-          findsOneWidget,
-        );
+          expect(
+            find.text('* Below zero baseline: net refund or reversal'),
+            findsOneWidget,
+          );
 
-        // Signed reversal semantics include explicit non-color note.
-        expect(
-          find.bySemanticsLabel(
-            RegExp(r'Week 2.*includes net refund or reversal'),
-          ),
-          findsOneWidget,
-        );
+          // Signed reversal semantics include explicit non-color note.
+          expect(
+            find.bySemanticsLabel(
+              RegExp(r'Week 2.*includes net refund or reversal'),
+            ),
+            findsOneWidget,
+          );
 
-        // Bucket tap selection still fires.
-        await tester.tap(find.byKey(FinanceTrendSheet.barKey(2)));
-        await _settle(tester);
-        expect(selected, 2);
+          // Bucket tap selection still fires.
+          await tester.tap(find.byKey(FinanceTrendSheet.barKey(2)));
+          await _settle(tester);
+          expect(selected, 2);
+        } finally {
+          handle.dispose();
+        }
       },
     );
   });

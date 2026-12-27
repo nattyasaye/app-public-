@@ -489,15 +489,17 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     final hairline = context.daywellHairline;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final legacyNonEtbAccounts = state.legacyNonEtbAccounts;
-    final legacyEntriesCount = state.legacyNonEtbEntryCount;
+    final ledgerStats = widget.controller.overviewCache.ledgerStats(state);
+    final legacyEntriesCount = ledgerStats.legacyNonEtbEntryCount;
     final bool hasLegacyNonEtbRecords = legacyNonEtbAccounts.isNotEmpty ||
         legacyEntriesCount > 0 ||
         breakdown.nonEtbAccountCount > 0 ||
         breakdown.unverifiedAccountCount > 0 ||
         breakdown.excludedNonEtbEntryCount > 0 ||
         breakdown.currencyReviewEntryCount > 0;
-    final int pendingSmsDraftCount = state.pendingSmsDraftCount;
-    final int netWorthCents = state.netFinancialPositionCents;
+    final int pendingSmsDraftCount =
+        widget.controller.overviewCache.pendingSmsDraftCount(state);
+    final int netWorthCents = ledgerStats.netFinancialPositionCents;
     final CalendarDate horizonEnd = state.effectivePlanningPeriodEnd;
 
     final selectedPeriodMode =
@@ -517,13 +519,15 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
       periodSnapshot: periodSnapshot,
       today: today,
     );
-    final currentMonthIso = '${today.year.toString().padLeft(4, '0')}-'
-        '${today.month.toString().padLeft(2, '0')}';
     final bool showBudgetPeriodNote =
         selectedPeriodMode != ReportPeriodMode.thisMonth &&
-            state.budgets.any(
-              (b) => b.monthIso == currentMonthIso && b.limitCents > 0,
-            );
+            () {
+              final currentMonthIso = '${today.year.toString().padLeft(4, '0')}-'
+                  '${today.month.toString().padLeft(2, '0')}';
+              return state.budgets.any(
+                (b) => b.monthIso == currentMonthIso && b.limitCents > 0,
+              );
+            }();
     final activePeriodSubtitle = FinanceUiFormatters.formatReportPeriodLabel(
       activePeriod,
       includeModePrefix: false,
@@ -552,7 +556,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
       today: today,
       horizonEnd: horizonEnd,
     );
-    final payablesCents = state.totalPayablesCents;
+    final payablesCents = ledgerStats.totalPayablesCents;
 
     final alerts = _buildAlerts(
       context,
@@ -1643,58 +1647,93 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
           horizontal: metrics.spacingCompact,
           vertical: metrics.spacingSm,
         ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: DaywellTypography.subhead(
-                      color: semantic.labelPrimary,
-                    ).copyWith(fontWeight: FontWeight.w600),
+        child: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final double textScale = MediaQuery.textScalerOf(context).scale(1.0);
+            final bool stackVertically =
+                constraints.maxWidth < 240.0 || textScale >= 1.6;
+
+            final Widget details = Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item.title,
+                  maxLines: stackVertically ? 2 : 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: DaywellTypography.subhead(
+                    color: semantic.labelPrimary,
+                  ).copyWith(fontWeight: FontWeight.w600),
+                ),
+                SizedBox(height: metrics.spacingXxs),
+                Text(
+                  statusText,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: DaywellTypography.caption1(
+                    color: statusColor,
+                  ).copyWith(
+                    fontWeight: item.isOverdue || isDueToday
+                        ? FontWeight.w500
+                        : FontWeight.w400,
                   ),
-                  SizedBox(height: metrics.spacingXxs),
-                  Text(
-                    statusText,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: DaywellTypography.caption1(
-                      color: statusColor,
-                    ).copyWith(
-                      fontWeight: item.isOverdue || isDueToday
-                          ? FontWeight.w500
-                          : FontWeight.w400,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            SizedBox(width: metrics.spacingSm),
-            Text(
+                ),
+              ],
+            );
+            final Widget amount = Text(
               formattedAmount,
-              maxLines: 1,
+              maxLines: stackVertically ? 2 : 1,
               overflow: TextOverflow.ellipsis,
               style: DaywellTypography.withTabularFigures(
                 DaywellTypography.subhead(color: amountColor),
               ).copyWith(fontWeight: FontWeight.w600),
-            ),
-            if (onTap != null) ...[
-              SizedBox(width: metrics.spacingXs),
-              ExcludeSemantics(
-                child: Icon(
-                  DaywellIcons.chevronRight,
-                  size: DaywellIconSize.xs,
-                  color: semantic.labelTertiary,
-                ),
-              ),
-            ],
-          ],
+            );
+            final Widget? chevron = onTap != null
+                ? ExcludeSemantics(
+                    child: Icon(
+                      DaywellIcons.chevronRight,
+                      size: DaywellIconSize.xs,
+                      color: semantic.labelTertiary,
+                    ),
+                  )
+                : null;
+
+            if (stackVertically) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        details,
+                        SizedBox(height: metrics.spacingXxs),
+                        amount,
+                      ],
+                    ),
+                  ),
+                  if (chevron != null) ...[
+                    SizedBox(width: metrics.spacingXs),
+                    chevron,
+                  ],
+                ],
+              );
+            }
+
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(child: details),
+                SizedBox(width: metrics.spacingSm),
+                amount,
+                if (chevron != null) ...[
+                  SizedBox(width: metrics.spacingXs),
+                  chevron,
+                ],
+              ],
+            );
+          },
         ),
       ),
     );
@@ -2539,10 +2578,14 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
               state.effectivePlanningPeriodEnd,
             );
             final breakdown = state.availableToSpendBreakdown;
-            final pendingSmsDraftCount = state.pendingSmsDraftCount;
+            final pendingSmsDraftCount =
+                widget.controller.overviewCache.pendingSmsDraftCount(state);
             final hasLegacyNonEtbRecords =
                 state.legacyNonEtbAccounts.isNotEmpty ||
-                    state.legacyNonEtbEntryCount > 0 ||
+                    widget.controller.overviewCache
+                            .ledgerStats(state)
+                            .legacyNonEtbEntryCount >
+                        0 ||
                     breakdown.nonEtbAccountCount > 0 ||
                     breakdown.unverifiedAccountCount > 0 ||
                     breakdown.excludedNonEtbEntryCount > 0 ||
