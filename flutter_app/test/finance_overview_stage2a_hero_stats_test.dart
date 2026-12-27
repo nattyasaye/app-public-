@@ -782,8 +782,8 @@ void main() {
             fixture.controller.state.netFinancialPositionCents,
           );
           final expectedVault = FinanceUiFormatters.formatEtbCents(
-            fixture.controller.state.availableToSpendBreakdown
-                .vaultSavingsCents,
+            fixture
+                .controller.state.availableToSpendBreakdown.vaultSavingsCents,
           );
 
           await tester.pumpWidget(
@@ -888,10 +888,9 @@ void main() {
             );
             await _settle(tester);
 
-            final netPos =
-                tester.getTopLeft(
-                  find.byKey(FinanceOverviewTab.netWorthTileKey),
-                );
+            final netPos = tester.getTopLeft(
+              find.byKey(FinanceOverviewTab.netWorthTileKey),
+            );
             final vaultPos = tester
                 .getTopLeft(find.byKey(FinanceOverviewTab.vaultSavingsTileKey));
             expect(vaultPos.dx, closeTo(netPos.dx, 0.5));
@@ -906,8 +905,8 @@ void main() {
               FinanceOverviewTab(
                 controller: fixture.controller,
                 onOpenReports: () {},
-                onOpenPeopleBalancesFocus: ({String? partyId, String? debtId}) {
-                },
+                onOpenPeopleBalancesFocus: (
+                    {String? partyId, String? debtId}) {},
               ),
             ),
           );
@@ -915,10 +914,9 @@ void main() {
 
           final netRect =
               tester.getRect(find.byKey(FinanceOverviewTab.netWorthTileKey));
-          final vaultRect =
-              tester.getRect(
-                find.byKey(FinanceOverviewTab.vaultSavingsTileKey),
-              );
+          final vaultRect = tester.getRect(
+            find.byKey(FinanceOverviewTab.vaultSavingsTileKey),
+          );
           expect(netRect.top, closeTo(vaultRect.top, 0.5));
           expect(vaultRect.left, greaterThan(netRect.left));
           expect(netRect.height, greaterThanOrEqualTo(48.0));
@@ -960,8 +958,8 @@ void main() {
                 controller: fixture.controller,
                 onOpenReports: () {},
                 onOpenSavingsGoals: () {},
-                onOpenPeopleBalancesFocus: ({String? partyId, String? debtId}) {
-                },
+                onOpenPeopleBalancesFocus: (
+                    {String? partyId, String? debtId}) {},
               ),
             ),
           );

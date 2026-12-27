@@ -522,7 +522,8 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     final bool showBudgetPeriodNote =
         selectedPeriodMode != ReportPeriodMode.thisMonth &&
             () {
-              final currentMonthIso = '${today.year.toString().padLeft(4, '0')}-'
+              final currentMonthIso =
+                  '${today.year.toString().padLeft(4, '0')}-'
                   '${today.month.toString().padLeft(2, '0')}';
               return state.budgets.any(
                 (b) => b.monthIso == currentMonthIso && b.limitCents > 0,
@@ -1649,7 +1650,8 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
         ),
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
-            final double textScale = MediaQuery.textScalerOf(context).scale(1.0);
+            final double textScale =
+                MediaQuery.textScalerOf(context).scale(1.0);
             final bool stackVertically =
                 constraints.maxWidth < 240.0 || textScale >= 1.6;
 
