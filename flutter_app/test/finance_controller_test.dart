@@ -118,7 +118,7 @@ void main() {
           ),
         ]);
 
-        controller.setPlanningPeriodEnd(
+        await controller.setPlanningPeriodEnd(
           CalendarDate(year: 2026, month: 11, day: 30),
         );
 
@@ -311,7 +311,7 @@ void main() {
         expect(history.length, 2);
         expect(controller.state.liquidCashCents, 600000);
 
-        controller.setPlanningPeriodEnd(
+        await controller.setPlanningPeriodEnd(
           CalendarDate(year: 2026, month: 11, day: 30),
         );
 

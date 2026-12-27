@@ -848,7 +848,8 @@ class DashboardFinanceSection extends StatelessWidget {
                       initialDate: financeState.effectivePlanningPeriodEnd,
                     );
                     if (picked != null) {
-                      state.financeController.setPlanningPeriodEnd(picked);
+                      await state.financeController
+                          .setPlanningPeriodEnd(picked);
                     }
                   },
                 ),

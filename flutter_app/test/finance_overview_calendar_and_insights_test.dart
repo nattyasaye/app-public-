@@ -324,9 +324,19 @@ void main() {
         );
 
         // Open Calendar Activity Explorer bottom sheet.
-        await tester.tap(
-          find.byKey(FinanceOverviewTab.calendarExplorerButtonKey),
+        final calBtn =
+            find.byKey(FinanceOverviewTab.calendarExplorerButtonKey);
+        await tester.scrollUntilVisible(
+          calBtn,
+          200,
+          scrollable: find.descendant(
+            of: find.byType(FinanceOverviewTab),
+            matching: find.byType(Scrollable),
+          ),
         );
+        await tester.ensureVisible(calBtn);
+        await _settle(tester);
+        await tester.tap(calBtn);
         await _settle(tester);
         expect(
           find.byKey(FinanceOverviewCalendarSheet.sheetKey),
@@ -679,26 +689,6 @@ void main() {
               matching: find.byType(Scrollable),
             );
 
-            // Open & scroll Calendar Activity Explorer
-            final calBtn =
-                find.byKey(FinanceOverviewTab.calendarExplorerButtonKey);
-            await tester.scrollUntilVisible(
-              calBtn,
-              200,
-              scrollable: overviewScrollable,
-            );
-            await tester.ensureVisible(calBtn);
-            await _settle(tester);
-            await tester.tap(calBtn);
-            await _settle(tester);
-            await tester.drag(
-              find.byKey(FinanceOverviewCalendarSheet.sheetKey),
-              const Offset(0, -300),
-            );
-            await _settle(tester);
-            await tester.binding.handlePopRoute();
-            await _settle(tester);
-
             // Open & dismiss Cash Flow sheet
             final cfCard = find.byKey(FinanceOverviewTab.cashFlowCardKey);
             await tester.scrollUntilVisible(
@@ -738,6 +728,26 @@ void main() {
             await tester.ensureVisible(trCard);
             await _settle(tester);
             await tester.tap(trCard);
+            await _settle(tester);
+            await tester.binding.handlePopRoute();
+            await _settle(tester);
+
+            // Open & scroll Calendar Activity Explorer (below Recent Activity)
+            final calBtn =
+                find.byKey(FinanceOverviewTab.calendarExplorerButtonKey);
+            await tester.scrollUntilVisible(
+              calBtn,
+              200,
+              scrollable: overviewScrollable,
+            );
+            await tester.ensureVisible(calBtn);
+            await _settle(tester);
+            await tester.tap(calBtn);
+            await _settle(tester);
+            await tester.drag(
+              find.byKey(FinanceOverviewCalendarSheet.sheetKey),
+              const Offset(0, -300),
+            );
             await _settle(tester);
             await tester.binding.handlePopRoute();
             await _settle(tester);

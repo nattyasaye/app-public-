@@ -249,7 +249,7 @@ class _FinancePlanTabState extends State<FinancePlanTab> {
                     initialDate: state.effectivePlanningPeriodEnd,
                   );
                   if (picked != null) {
-                    widget.controller.setPlanningPeriodEnd(picked);
+                    await widget.controller.setPlanningPeriodEnd(picked);
                   }
                 },
               ),

@@ -13,8 +13,6 @@ import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_formatters.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_overview_tab.dart';
-import 'package:personal_management_app/ui/widgets/finance/finance_shared_widgets.dart';
-import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
 

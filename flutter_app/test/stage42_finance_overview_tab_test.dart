@@ -481,7 +481,7 @@ void main() {
 
         // Planning horizon date picker & Reset Month button.
         final nextEnd = CalendarDate(year: 2026, month: 12, day: 28);
-        fixture.controller.setPlanningPeriodEnd(nextEnd);
+        unawaited(fixture.controller.setPlanningPeriodEnd(nextEnd));
         await _settle(tester);
         final listScrollable = find.descendant(
           of: find.byType(ListView),

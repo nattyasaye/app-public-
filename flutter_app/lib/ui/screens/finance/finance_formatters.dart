@@ -24,6 +24,38 @@ class FinanceUiFormatters {
     return '$sign$wholeFormatted.$frac$suffix';
   }
 
+  /// Formats a [ResolvedReportPeriod] label for UI display.
+  ///
+  /// Replaces raw ISO date ranges on [ReportPeriodMode.last30Days] with a
+  /// concise Gregorian range (`Nov 28 – Dec 27`, `Nov 1 – 30`, or
+  /// `Dec 12, 2026 – Jan 10, 2027` across year boundaries) without modifying
+  /// domain report labels or period boundaries. Set [includeModePrefix] to
+  /// `false` when the `Last 30 Days` heading is already shown directly above.
+  static String formatReportPeriodLabel(
+    ResolvedReportPeriod period, {
+    bool includeModePrefix = true,
+  }) {
+    if (period.mode != ReportPeriodMode.last30Days) {
+      return period.label;
+    }
+    final start = CalendarDate.tryParse(period.currentStart);
+    final end = CalendarDate.tryParse(period.currentEnd);
+    if (start == null || end == null) {
+      return period.label;
+    }
+    final String range;
+    if (start.year != end.year) {
+      range = '${start.gregorianShortMonthName} ${start.day}, ${start.year} – '
+          '${end.gregorianShortMonthName} ${end.day}, ${end.year}';
+    } else if (start.month == end.month) {
+      range = '${start.gregorianShortMonthName} ${start.day} – ${end.day}';
+    } else {
+      range = '${start.gregorianShortMonthName} ${start.day} – '
+          '${end.gregorianShortMonthName} ${end.day}';
+    }
+    return includeModePrefix ? 'Last 30 Days · $range' : range;
+  }
+
   static String currencyDisplayLabel(String? currencyCode) {
     final tier = DoubleEntryEngine.classifyCurrencyCode(currencyCode);
     switch (tier) {

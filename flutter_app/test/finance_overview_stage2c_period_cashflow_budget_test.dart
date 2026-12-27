@@ -8,13 +8,9 @@ import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
-import 'package:personal_management_app/domain/finance/double_entry_engine.dart';
-import 'package:personal_management_app/domain/finance/finance_models.dart';
-import 'package:personal_management_app/domain/finance/finance_sms_models.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_formatters.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_overview_tab.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_overview_insight_sheets.dart';
-import 'package:personal_management_app/ui/widgets/finance/finance_shared_widgets.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
@@ -791,8 +787,22 @@ void main() {
         );
         expect(find.text('Last 30 Days'), findsOneWidget);
         expect(
+          find.textContaining(
+            RegExp(r'\(\d{4}-\d{2}-\d{2} - \d{4}-\d{2}-\d{2}\)'),
+          ),
+          findsNothing,
+        );
+        expect(
           find.byKey(FinanceOverviewTab.spendingBudgetBarKey),
           findsNothing,
+        );
+        expect(
+          find.byKey(FinanceOverviewTab.monthlyBudgetPeriodNoteKey),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Monthly budgets are shown under This Month.'),
+          findsOneWidget,
         );
 
         // Verify persistence and skipped redundant write.
@@ -926,10 +936,150 @@ void main() {
         ).pop();
         await _settle(tester);
 
-        // Inline Reports button invokes onOpenReports directly.
-        await tester.tap(find.text('Reports'));
+        // Duplicate inline Reports CTA is removed; Full Report is sole inline
+        // Reports action while Explore remains present.
+        expect(find.text('Reports'), findsNothing);
+        expect(find.text('Full Report'), findsOneWidget);
+        expect(find.text('Explore'), findsWidgets);
+        await tester.ensureVisible(find.text('Full Report'));
+        await _settle(tester);
+        await tester.tap(find.text('Full Report'));
         await _settle(tester);
         expect(openedReports, 1);
+      },
+    );
+
+    test(
+      'Stage 3.2 formatReportPeriodLabel handles same-month, cross-month, '
+      'cross-year Last 30 Days, and preserves other modes',
+      () {
+        final sameMonth = DoubleEntryEngine.resolveReportPeriodWithComparison(
+          mode: ReportPeriodMode.last30Days,
+          todayIso: '2026-03-31',
+        );
+        expect(
+          FinanceUiFormatters.formatReportPeriodLabel(sameMonth),
+          'Last 30 Days · Mar 2 – 31',
+        );
+        expect(
+          FinanceUiFormatters.formatReportPeriodLabel(
+            sameMonth,
+            includeModePrefix: false,
+          ),
+          'Mar 2 – 31',
+        );
+
+        final crossMonth = DoubleEntryEngine.resolveReportPeriodWithComparison(
+          mode: ReportPeriodMode.last30Days,
+          todayIso: '2026-12-27',
+        );
+        expect(
+          FinanceUiFormatters.formatReportPeriodLabel(crossMonth),
+          'Last 30 Days · Nov 28 – Dec 27',
+        );
+        expect(
+          FinanceUiFormatters.formatReportPeriodLabel(
+            crossMonth,
+            includeModePrefix: false,
+          ),
+          'Nov 28 – Dec 27',
+        );
+
+        final crossYear = DoubleEntryEngine.resolveReportPeriodWithComparison(
+          mode: ReportPeriodMode.last30Days,
+          todayIso: '2027-01-10',
+        );
+        expect(
+          FinanceUiFormatters.formatReportPeriodLabel(crossYear),
+          'Last 30 Days · Dec 12, 2026 – Jan 10, 2027',
+        );
+
+        final thisMonth = DoubleEntryEngine.resolveReportPeriodWithComparison(
+          mode: ReportPeriodMode.thisMonth,
+          todayIso: '2026-12-27',
+        );
+        expect(
+          FinanceUiFormatters.formatReportPeriodLabel(thisMonth),
+          thisMonth.label,
+        );
+
+        final ethMonth = DoubleEntryEngine.resolveReportPeriodWithComparison(
+          mode: ReportPeriodMode.ethiopianMonth,
+          todayIso: '2026-12-27',
+        );
+        expect(
+          FinanceUiFormatters.formatReportPeriodLabel(ethMonth),
+          ethMonth.label,
+        );
+
+        final thisYear = DoubleEntryEngine.resolveReportPeriodWithComparison(
+          mode: ReportPeriodMode.thisYear,
+          todayIso: '2026-12-27',
+        );
+        expect(
+          FinanceUiFormatters.formatReportPeriodLabel(thisYear),
+          thisYear.label,
+        );
+      },
+    );
+
+    testWidgets(
+      'Stage 3.2 hides budget note when no monthly budgets exist and places '
+      'Activity by Date after Recent Activity',
+      (WidgetTester tester) async {
+        final fixture = await _createFixture(tester);
+        await tester.runAsync(() async {
+          await fixture.controller.setOverviewPeriodMode(
+            ReportPeriodMode.last30Days,
+          );
+          await fixture.controller.recordDirectExpense(
+            accountId: 'acc-cbe',
+            categoryId: fixture.expenseCategoryId,
+            amountCents: 150000,
+            date: fixture.today,
+            description: 'Coffee',
+          );
+        });
+
+        await tester.pumpWidget(
+          _wrapHost(FinanceOverviewTab(controller: fixture.controller)),
+        );
+        await _settle(tester);
+
+        expect(
+          find.byKey(FinanceOverviewTab.monthlyBudgetPeriodNoteKey),
+          findsNothing,
+        );
+        expect(find.text('Net Movement'), findsNothing);
+
+        final overviewScrollable = find.descendant(
+          of: find.byType(FinanceOverviewTab),
+          matching: find.byType(Scrollable),
+        );
+        final scrollableState =
+            tester.state<ScrollableState>(overviewScrollable);
+        final recentFinder =
+            find.byKey(FinanceOverviewTab.recentActivitySectionKey);
+        await tester.scrollUntilVisible(
+          recentFinder,
+          200,
+          scrollable: overviewScrollable,
+        );
+        await _settle(tester);
+        final recentDocY = tester.getTopLeft(recentFinder).dy +
+            scrollableState.position.pixels;
+
+        final calFinder =
+            find.byKey(FinanceOverviewTab.calendarExplorerButtonKey);
+        await tester.scrollUntilVisible(
+          calFinder,
+          200,
+          scrollable: overviewScrollable,
+        );
+        await _settle(tester);
+        final calDocY =
+            tester.getTopLeft(calFinder).dy + scrollableState.position.pixels;
+        expect(calDocY, greaterThan(recentDocY));
       },
     );
 

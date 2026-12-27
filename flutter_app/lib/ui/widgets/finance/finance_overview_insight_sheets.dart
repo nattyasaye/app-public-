@@ -302,7 +302,7 @@ class _FinanceCashFlowSheetState extends State<FinanceCashFlowSheet> {
           children: [
             _InsightSheetHeader(
               title: 'Cash Flow',
-              subtitle: period.label,
+              subtitle: FinanceUiFormatters.formatReportPeriodLabel(period),
               onClose: () => Navigator.of(context).pop(),
             ),
             SizedBox(height: metrics.spacingCompact),
@@ -588,7 +588,7 @@ class _FinanceSpendingBreakdownSheetState
           children: [
             _InsightSheetHeader(
               title: 'Spending Breakdown',
-              subtitle: period.label,
+              subtitle: FinanceUiFormatters.formatReportPeriodLabel(period),
               onClose: () => Navigator.of(context).pop(),
             ),
             SizedBox(height: metrics.spacingCompact),
@@ -919,7 +919,7 @@ class _FinanceTrendSheetState extends State<FinanceTrendSheet> {
           children: [
             _InsightSheetHeader(
               title: 'Financial Trend',
-              subtitle: period.label,
+              subtitle: FinanceUiFormatters.formatReportPeriodLabel(period),
               onClose: () => Navigator.of(context).pop(),
             ),
             SizedBox(height: metrics.spacingCompact),
