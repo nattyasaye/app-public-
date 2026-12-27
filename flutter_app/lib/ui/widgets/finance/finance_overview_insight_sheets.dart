@@ -1459,14 +1459,14 @@ class FinanceOverviewTrendChart extends StatelessWidget {
 
       final incomePosColor = semantic.income.withValues(alpha: opacity);
       final incomeNegBorder = semantic.warning.withValues(alpha: opacity);
-      final incomeNegFill = semantic.warning
-          .withValues(alpha: (isDark ? 0.28 : 0.16) * opacity);
+      final incomeNegFill =
+          semantic.warning.withValues(alpha: (isDark ? 0.28 : 0.16) * opacity);
       final expensePosBorder = semantic.expense.withValues(alpha: opacity);
-      final expensePosFill = semantic.expense
-          .withValues(alpha: (isDark ? 0.45 : 0.28) * opacity);
+      final expensePosFill =
+          semantic.expense.withValues(alpha: (isDark ? 0.45 : 0.28) * opacity);
       final expenseNegBorder = semantic.income.withValues(alpha: opacity);
-      final expenseNegFill = semantic.income
-          .withValues(alpha: (isDark ? 0.25 : 0.16) * opacity);
+      final expenseNegFill =
+          semantic.income.withValues(alpha: (isDark ? 0.25 : 0.16) * opacity);
 
       final barStack = Container(
         padding: EdgeInsets.symmetric(

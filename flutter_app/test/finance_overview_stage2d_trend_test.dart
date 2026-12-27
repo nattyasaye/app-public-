@@ -737,7 +737,8 @@ void main() {
       );
     }
 
-    test('computeScale and computeBarHeight keep zeros at 0 and scale '
+    test(
+        'computeScale and computeBarHeight keep zeros at 0 and scale '
         'positive and negative spans proportionally', () {
       // 1. All-positive data preserves full positive track height.
       final allPos = <FinanceOverviewTrendBucket>[
@@ -971,10 +972,12 @@ void main() {
         expect(posExpense0.bottom, lessThanOrEqualTo(baselineRect.top + 0.01));
 
         expect(negIncome1.height, closeTo(32.0, 0.1));
-        expect(negIncome1.top, greaterThanOrEqualTo(baselineRect.bottom - 0.01));
+        expect(
+            negIncome1.top, greaterThanOrEqualTo(baselineRect.bottom - 0.01));
 
         expect(negExpense2.height, closeTo(16.0, 0.1));
-        expect(negExpense2.top, greaterThanOrEqualTo(baselineRect.bottom - 0.01));
+        expect(
+            negExpense2.top, greaterThanOrEqualTo(baselineRect.bottom - 0.01));
 
         expect(posIncome3.height, 0.0);
         expect(posExpense3.height, 0.0);

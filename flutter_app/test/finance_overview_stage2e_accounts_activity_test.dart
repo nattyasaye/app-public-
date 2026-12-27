@@ -703,7 +703,8 @@ void main() {
         final handle = tester.ensureSemantics();
         addTearDown(handle.dispose);
 
-        const longName = 'Commercial Bank of Ethiopia Business Reserve Checking';
+        const longName =
+            'Commercial Bank of Ethiopia Business Reserve Checking';
         final openingDate = CalendarDate.today().subtractDays(90).toIsoString();
         final fixture = await _createFixture(
           tester,
