@@ -1158,9 +1158,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                 ),
               ),
             ),
-          if (drCtrl != null &&
-              reminderEval != null &&
-              reminderEval.isVisible)
+          if (drCtrl != null && reminderEval != null && reminderEval.isVisible)
             PositionedDirectional(
               start: 0,
               bottom: 0,
