@@ -524,20 +524,42 @@ void main() {
             .pumpWidget(_wrapEditorScreen(controller: controller, note: note));
         await tester.pumpAndSettle();
 
-        // Single-finger vertical drag scrolls the editor surface.
+        // Single-finger vertical drag on the visible editor surface (where
+        // pinch is attached) scrolls cleanly. Edit mode embeds AppFlowyEditor
+        // with its own vertical Scrollable inside the outer
+        // SingleChildScrollView, so dragging the editor scrolls the inner
+        // Scrollable (or the outer one if the inner has no scroll extent).
         final scrollViewFinder = find.byType(SingleChildScrollView).first;
-        final scrollState = tester.state<ScrollableState>(
-          find
-              .descendant(
-                of: scrollViewFinder,
-                matching: find.byType(Scrollable),
-              )
-              .first,
+        final editorFinder = find.byType(DaywellAppFlowyNoteEditor);
+        final allScrollables = tester.stateList<ScrollableState>(
+          find.descendant(
+            of: scrollViewFinder,
+            matching: find.byType(Scrollable),
+          ),
         );
-        expect(scrollState.position.pixels, equals(0.0));
-        await tester.drag(scrollViewFinder, const Offset(0.0, -180.0));
+        final verticalScrollables = <ScrollableState>[
+          for (final state in allScrollables)
+            if (state.widget.axisDirection == AxisDirection.down ||
+                state.widget.axisDirection == AxisDirection.up)
+              state,
+        ];
+        expect(verticalScrollables, isNotEmpty);
+        for (final state in verticalScrollables) {
+          expect(state.position.pixels, equals(0.0));
+        }
+        final scrollRect = tester.getRect(scrollViewFinder);
+        final editorRect = tester.getRect(editorFinder);
+        final visibleEditorRect = scrollRect.intersect(editorRect);
+        expect(visibleEditorRect.height, greaterThan(40.0));
+        await tester.dragFrom(
+          visibleEditorRect.center,
+          const Offset(0.0, -180.0),
+        );
         await tester.pumpAndSettle();
-        expect(scrollState.position.pixels, greaterThan(0.0));
+        final anyScrolled = verticalScrollables.any(
+          (ScrollableState state) => state.position.pixels > 0.0,
+        );
+        expect(anyScrolled, isTrue);
 
         // Verify Stage 3 table resizing & horizontal scroll still work at 150% zoom.
         final tableDoc = Document.blank()

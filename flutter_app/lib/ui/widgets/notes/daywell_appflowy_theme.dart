@@ -70,6 +70,7 @@ class DaywellAppFlowyTheme {
     final bodyStyle = rawBodyStyle.copyWith(
       fontSize: scaledBodyFontSize,
       height: 1.55,
+      leadingDistribution: TextLeadingDistribution.even,
     );
     final rawMonoStyle = DaywellTypography.mono(color: colors.textPrimary);
     final scaledMonoFontSize = textScaler.scale(
@@ -803,6 +804,8 @@ class _DaywellBulletedListBlockComponentWidgetState
     final textDirection = _resolveBlockTextDirection(context, node);
     final textStyleConfig = editorState.editorStyle.textStyleConfiguration;
     final baseTextStyle = textStyleConfig.text;
+    final resolvedLineHeight =
+        baseTextStyle.height ?? textStyleConfig.lineHeight;
     final textHeightBehavior = TextHeightBehavior(
       applyHeightToFirstAscent: textStyleConfig.applyHeightToFirstAscent,
       applyHeightToLastDescent: textStyleConfig.applyHeightToLastDescent,
@@ -811,7 +814,7 @@ class _DaywellBulletedListBlockComponentWidgetState
     final firstLineHeight = DaywellNoteBlockMetrics.firstLineHeight(
       context,
       baseTextStyle.copyWith(
-        height: baseTextStyle.height ?? textStyleConfig.lineHeight,
+        height: resolvedLineHeight,
       ),
       textDirection: textDirection,
       textHeightBehavior: textHeightBehavior,
@@ -838,9 +841,17 @@ class _DaywellBulletedListBlockComponentWidgetState
               delegate: this,
               node: widget.node,
               editorState: editorState,
+              lineHeight: resolvedLineHeight,
               textAlign: alignment?.toTextAlign ?? TextAlign.start,
               placeholderText: configuration.placeholderText(widget.node),
-              textSpanDecorator: (TextSpan textSpan) => textSpan,
+              textSpanDecorator: (TextSpan textSpan) =>
+                  _applyTextStylePreservingWidgets(
+                textSpan,
+                TextStyle(
+                  height: resolvedLineHeight,
+                  leadingDistribution: textStyleConfig.leadingDistribution,
+                ),
+              ),
               placeholderTextSpanDecorator: (TextSpan textSpan) {
                 final style =
                     placeholderTextStyleWithTextSpan(textSpan: textSpan);
@@ -1043,6 +1054,8 @@ class _DaywellTodoListBlockComponentWidgetState
     final mutedColor = colors.textMuted;
     final textStyleConfig = editorState.editorStyle.textStyleConfiguration;
     final baseTextStyle = textStyleConfig.text;
+    final resolvedLineHeight =
+        baseTextStyle.height ?? textStyleConfig.lineHeight;
     final textHeightBehavior = TextHeightBehavior(
       applyHeightToFirstAscent: textStyleConfig.applyHeightToFirstAscent,
       applyHeightToLastDescent: textStyleConfig.applyHeightToLastDescent,
@@ -1051,7 +1064,7 @@ class _DaywellTodoListBlockComponentWidgetState
     final firstLineHeight = DaywellNoteBlockMetrics.firstLineHeight(
       context,
       baseTextStyle.copyWith(
-        height: baseTextStyle.height ?? textStyleConfig.lineHeight,
+        height: resolvedLineHeight,
       ),
       textDirection: textDirection,
       textHeightBehavior: textHeightBehavior,
@@ -1117,13 +1130,23 @@ class _DaywellTodoListBlockComponentWidgetState
                 delegate: this,
                 node: widget.node,
                 editorState: editorState,
+                lineHeight: resolvedLineHeight,
                 textAlign: alignment?.toTextAlign ?? TextAlign.start,
                 placeholderText: configuration.placeholderText(widget.node),
                 textSpanDecorator: (TextSpan textSpan) {
-                  if (!isChecked) return textSpan;
+                  final baseLineStyle = TextStyle(
+                    height: resolvedLineHeight,
+                    leadingDistribution: textStyleConfig.leadingDistribution,
+                  );
+                  if (!isChecked) {
+                    return _applyTextStylePreservingWidgets(
+                      textSpan,
+                      baseLineStyle,
+                    );
+                  }
                   return _applyTextStylePreservingWidgets(
                     textSpan,
-                    TextStyle(
+                    baseLineStyle.copyWith(
                       color: mutedColor,
                       decoration: TextDecoration.lineThrough,
                       decorationColor: mutedColor,
@@ -1334,6 +1357,8 @@ class _DaywellNumberedListBlockComponentWidgetState
     final colors = context.daywellColors;
     final textStyleConfig = editorState.editorStyle.textStyleConfiguration;
     final baseTextStyle = textStyleConfig.text;
+    final resolvedLineHeight =
+        baseTextStyle.height ?? textStyleConfig.lineHeight;
     final numberStyle = DaywellNoteBlockMetrics.numberedMarkerTextStyle(
       context,
       baseTextStyle,
@@ -1388,9 +1413,17 @@ class _DaywellNumberedListBlockComponentWidgetState
               delegate: this,
               node: widget.node,
               editorState: editorState,
+              lineHeight: resolvedLineHeight,
               textAlign: alignment?.toTextAlign ?? TextAlign.start,
               placeholderText: configuration.placeholderText(widget.node),
-              textSpanDecorator: (TextSpan textSpan) => textSpan,
+              textSpanDecorator: (TextSpan textSpan) =>
+                  _applyTextStylePreservingWidgets(
+                textSpan,
+                TextStyle(
+                  height: resolvedLineHeight,
+                  leadingDistribution: textStyleConfig.leadingDistribution,
+                ),
+              ),
               placeholderTextSpanDecorator: (TextSpan textSpan) {
                 final style =
                     placeholderTextStyleWithTextSpan(textSpan: textSpan);
@@ -1819,6 +1852,10 @@ class _DaywellParagraphBlockComponentWidgetState
     bool withBackgroundColor = true,
   }) {
     final textDirection = _resolveBlockTextDirection(context, node);
+    final textStyleConfig = editorState.editorStyle.textStyleConfiguration;
+    final baseTextStyle = textStyleConfig.text;
+    final resolvedLineHeight =
+        baseTextStyle.height ?? textStyleConfig.lineHeight;
 
     Widget child = Directionality(
       textDirection: textDirection,
@@ -1829,9 +1866,17 @@ class _DaywellParagraphBlockComponentWidgetState
           delegate: this,
           node: widget.node,
           editorState: editorState,
+          lineHeight: resolvedLineHeight,
           textAlign: alignment?.toTextAlign ?? TextAlign.start,
           placeholderText: configuration.placeholderText(widget.node),
-          textSpanDecorator: (TextSpan textSpan) => textSpan,
+          textSpanDecorator: (TextSpan textSpan) =>
+              _applyTextStylePreservingWidgets(
+            textSpan,
+            TextStyle(
+              height: resolvedLineHeight,
+              leadingDistribution: textStyleConfig.leadingDistribution,
+            ),
+          ),
           placeholderTextSpanDecorator: (TextSpan textSpan) {
             final style = placeholderTextStyleWithTextSpan(textSpan: textSpan);
             return textSpan.updateTextStyle(style);
