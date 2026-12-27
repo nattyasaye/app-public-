@@ -2,6 +2,7 @@ import 'dart:async' show unawaited;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 
 import '../../../application/finance/finance_controller.dart';
 import '../../../application/finance/finance_overview_snapshot.dart';
@@ -418,7 +419,7 @@ class _FinanceCashFlowSheetState extends State<FinanceCashFlowSheet> {
                 ),
                 children: [
                   for (final vm in visibleEntries)
-                    _InsightTransactionRow(
+                    FinanceTransactionRow(
                       vm: vm,
                       controller: widget.controller,
                       onOpenSmsDrafts: widget.onOpenSmsDrafts,
@@ -696,7 +697,7 @@ class _FinanceSpendingBreakdownSheetState
                 ),
                 children: [
                   for (final vm in visibleEntries)
-                    _InsightTransactionRow(
+                    FinanceTransactionRow(
                       vm: vm,
                       controller: widget.controller,
                       onOpenSmsDrafts: widget.onOpenSmsDrafts,
@@ -1055,7 +1056,7 @@ class _FinanceTrendSheetState extends State<FinanceTrendSheet> {
                 ),
                 children: [
                   for (final vm in visibleEntries)
-                    _InsightTransactionRow(
+                    FinanceTransactionRow(
                       vm: vm,
                       controller: widget.controller,
                       onOpenSmsDrafts: widget.onOpenSmsDrafts,
@@ -1280,9 +1281,13 @@ class _InsightComparisonBar extends StatelessWidget {
 
 /// Reusable Quiet Ledger paired bar chart for cash-flow trend buckets.
 ///
-/// Distinguishes Income from Expenses using both shape/fill and color:
-/// - Income: solid rounded-top bar with filled circular legend marker.
-/// - Expenses: bordered flat-top bar with outlined square legend marker.
+/// Distinguishes Income from Expenses and positive from negative intervals
+/// using both geometry/fill and color:
+/// - Positive Income: solid rounded-top bar above the zero baseline.
+/// - Positive Expenses: outlined flat-top bar above the zero baseline.
+/// - Negative Income (reversal): outlined rounded-bottom bar below baseline.
+/// - Negative Expenses (refund): outlined flat-bottom bar below baseline.
+/// - Zero values render strictly at height `0.0` on the zero baseline.
 class FinanceOverviewTrendChart extends StatelessWidget {
   final List<FinanceOverviewTrendBucket> buckets;
   final int? selectedIndex;
@@ -1299,49 +1304,169 @@ class FinanceOverviewTrendChart extends StatelessWidget {
     this.maxBarHeight = 96.0,
   });
 
+  static const ValueKey<String> zeroBaselineKey =
+      ValueKey<String>('finance_trend_zero_baseline');
+
+  static ValueKey<String> positiveIncomeBarKey(int index) =>
+      ValueKey<String>('finance_trend_pos_income_$index');
+
+  static ValueKey<String> positiveExpenseBarKey(int index) =>
+      ValueKey<String>('finance_trend_pos_expense_$index');
+
+  static ValueKey<String> negativeIncomeBarKey(int index) =>
+      ValueKey<String>('finance_trend_neg_income_$index');
+
+  static ValueKey<String> negativeExpenseBarKey(int index) =>
+      ValueKey<String>('finance_trend_neg_expense_$index');
+
+  /// Computes a unified proportional vertical scale across positive and
+  /// negative bucket components while preserving exact zero-baseline geometry.
+  static ({
+    int maxPositive,
+    int maxNegative,
+    bool hasNegative,
+    double positiveTrackHeight,
+    double negativeTrackHeight,
+  }) computeScale(
+    List<FinanceOverviewTrendBucket> buckets, {
+    double maxBarHeight = 96.0,
+  }) {
+    var maxPositive = 0;
+    var maxNegative = 0;
+    var hasNegative = false;
+    for (final b in buckets) {
+      if (b.incomeCents > maxPositive) maxPositive = b.incomeCents;
+      if (b.expenseCents > maxPositive) maxPositive = b.expenseCents;
+      if (b.incomeCents < 0) {
+        hasNegative = true;
+        if (-b.incomeCents > maxNegative) maxNegative = -b.incomeCents;
+      }
+      if (b.expenseCents < 0) {
+        hasNegative = true;
+        if (-b.expenseCents > maxNegative) maxNegative = -b.expenseCents;
+      }
+    }
+    if (!hasNegative) {
+      return (
+        maxPositive: maxPositive,
+        maxNegative: 0,
+        hasNegative: false,
+        positiveTrackHeight: maxBarHeight,
+        negativeTrackHeight: 0.0,
+      );
+    }
+    if (maxPositive == 0) {
+      return (
+        maxPositive: 0,
+        maxNegative: maxNegative,
+        hasNegative: true,
+        positiveTrackHeight: 0.0,
+        negativeTrackHeight: maxBarHeight,
+      );
+    }
+    final totalSpan = maxPositive + maxNegative;
+    final positiveHeight = maxBarHeight * (maxPositive / totalSpan);
+    final negativeHeight = maxBarHeight * (maxNegative / totalSpan);
+    return (
+      maxPositive: maxPositive,
+      maxNegative: maxNegative,
+      hasNegative: true,
+      positiveTrackHeight: positiveHeight,
+      negativeTrackHeight: negativeHeight,
+    );
+  }
+
+  /// Returns exact proportional bar height for a signed value on either side
+  /// of the zero baseline. Zero always returns `0.0` (never a fake stub).
+  static double computeBarHeight(
+    int valueCents, {
+    required int maxPositive,
+    required int maxNegative,
+    required double positiveTrackHeight,
+    required double negativeTrackHeight,
+  }) {
+    if (valueCents > 0 && maxPositive > 0 && positiveTrackHeight > 0) {
+      return (valueCents / maxPositive) * positiveTrackHeight;
+    }
+    if (valueCents < 0 && maxNegative > 0 && negativeTrackHeight > 0) {
+      return (-valueCents / maxNegative) * negativeTrackHeight;
+    }
+    return 0.0;
+  }
+
   @override
   Widget build(BuildContext context) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
     final hairline = context.daywellHairline;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    var maxVal = 0;
-    var hasNegativeBucketComponent = false;
-    for (final b in buckets) {
-      if (b.incomeCents > maxVal) maxVal = b.incomeCents;
-      if (b.expenseCents > maxVal) maxVal = b.expenseCents;
-      if (b.incomeCents < 0 || b.expenseCents < 0) {
-        hasNegativeBucketComponent = true;
-      }
-    }
+    final scale = computeScale(buckets, maxBarHeight: maxBarHeight);
     final bool useScrollable = buckets.length > 7;
     final resolveBarKey = barKeyBuilder ?? FinanceTrendSheet.barKey;
+    final double baselineThickness =
+        scale.hasNegative ? math.max(hairline, 1.0) : hairline;
+    final Color baselineColor = scale.hasNegative
+        ? semantic.labelTertiary
+        : semantic.separator.withValues(alpha: 0.65);
 
     Widget buildColumn(FinanceOverviewTrendBucket bucket) {
       final isSelected = selectedIndex == bucket.index;
       final isDimmed = selectedIndex != null && !isSelected;
       final double opacity = isDimmed ? 0.35 : 1.0;
       final bool hasPositiveIncome = bucket.incomeCents > 0;
+      final bool hasNegativeIncome = bucket.incomeCents < 0;
       final bool hasPositiveExpense = bucket.expenseCents > 0;
+      final bool hasNegativeExpense = bucket.expenseCents < 0;
       final bool hasNegativeNetComponent =
-          bucket.incomeCents < 0 || bucket.expenseCents < 0;
+          hasNegativeIncome || hasNegativeExpense;
 
-      final incomeColor = hasPositiveIncome
-          ? semantic.income.withValues(alpha: opacity)
-          : (bucket.incomeCents < 0
-              ? semantic.warning.withValues(alpha: opacity)
-              : semantic.fillSecondary);
-      final expenseBorderColor = hasPositiveExpense
-          ? semantic.expense.withValues(alpha: opacity)
-          : (bucket.expenseCents < 0
-              ? semantic.income.withValues(alpha: opacity)
-              : semantic.fillSecondary);
-      final expenseFillColor = hasPositiveExpense
-          ? semantic.expense.withValues(alpha: (isDark ? 0.45 : 0.28) * opacity)
-          : (bucket.expenseCents < 0
-              ? semantic.income
-                  .withValues(alpha: (isDark ? 0.25 : 0.16) * opacity)
-              : semantic.fillSecondary);
+      final posIncomeHeight = hasPositiveIncome
+          ? computeBarHeight(
+              bucket.incomeCents,
+              maxPositive: scale.maxPositive,
+              maxNegative: scale.maxNegative,
+              positiveTrackHeight: scale.positiveTrackHeight,
+              negativeTrackHeight: scale.negativeTrackHeight,
+            )
+          : 0.0;
+      final posExpenseHeight = hasPositiveExpense
+          ? computeBarHeight(
+              bucket.expenseCents,
+              maxPositive: scale.maxPositive,
+              maxNegative: scale.maxNegative,
+              positiveTrackHeight: scale.positiveTrackHeight,
+              negativeTrackHeight: scale.negativeTrackHeight,
+            )
+          : 0.0;
+      final negIncomeHeight = hasNegativeIncome
+          ? computeBarHeight(
+              bucket.incomeCents,
+              maxPositive: scale.maxPositive,
+              maxNegative: scale.maxNegative,
+              positiveTrackHeight: scale.positiveTrackHeight,
+              negativeTrackHeight: scale.negativeTrackHeight,
+            )
+          : 0.0;
+      final negExpenseHeight = hasNegativeExpense
+          ? computeBarHeight(
+              bucket.expenseCents,
+              maxPositive: scale.maxPositive,
+              maxNegative: scale.maxNegative,
+              positiveTrackHeight: scale.positiveTrackHeight,
+              negativeTrackHeight: scale.negativeTrackHeight,
+            )
+          : 0.0;
+
+      final incomePosColor = semantic.income.withValues(alpha: opacity);
+      final incomeNegBorder = semantic.warning.withValues(alpha: opacity);
+      final incomeNegFill = semantic.warning
+          .withValues(alpha: (isDark ? 0.28 : 0.16) * opacity);
+      final expensePosBorder = semantic.expense.withValues(alpha: opacity);
+      final expensePosFill = semantic.expense
+          .withValues(alpha: (isDark ? 0.45 : 0.28) * opacity);
+      final expenseNegBorder = semantic.income.withValues(alpha: opacity);
+      final expenseNegFill = semantic.income
+          .withValues(alpha: (isDark ? 0.25 : 0.16) * opacity);
 
       final barStack = Container(
         padding: EdgeInsets.symmetric(
@@ -1357,58 +1482,110 @@ class FinanceOverviewTrendChart extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
-              height: maxBarHeight,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Flexible(
-                    child: Container(
-                      width: 8.0,
-                      height: maxVal > 0 && hasPositiveIncome
-                          ? math.max(
-                              4.0,
-                              (bucket.incomeCents / maxVal) * maxBarHeight,
-                            )
-                          : (bucket.incomeCents < 0 ? 4.0 : 2.0),
-                      decoration: BoxDecoration(
-                        color: incomeColor,
-                        borderRadius: BorderRadius.vertical(
-                          top: Radius.circular(metrics.smallRadius),
+            if (scale.positiveTrackHeight > 0)
+              SizedBox(
+                height: scale.positiveTrackHeight,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Flexible(
+                      child: Container(
+                        key: FinanceOverviewTrendChart.positiveIncomeBarKey(
+                          bucket.index,
                         ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 2.0),
-                  Flexible(
-                    child: Container(
-                      width: 8.0,
-                      height: maxVal > 0 && hasPositiveExpense
-                          ? math.max(
-                              4.0,
-                              (bucket.expenseCents / maxVal) * maxBarHeight,
-                            )
-                          : (bucket.expenseCents < 0 ? 4.0 : 2.0),
-                      decoration: BoxDecoration(
-                        color: expenseFillColor,
-                        border: hasPositiveExpense || bucket.expenseCents < 0
-                            ? Border.all(
-                                color: expenseBorderColor,
-                                width: 1.5,
+                        width: 8.0,
+                        height: posIncomeHeight,
+                        decoration: hasPositiveIncome
+                            ? BoxDecoration(
+                                color: incomePosColor,
+                                borderRadius: BorderRadius.vertical(
+                                  top: Radius.circular(metrics.smallRadius),
+                                ),
                               )
                             : null,
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 2.0),
+                    Flexible(
+                      child: Container(
+                        key: FinanceOverviewTrendChart.positiveExpenseBarKey(
+                          bucket.index,
+                        ),
+                        width: 8.0,
+                        height: posExpenseHeight,
+                        decoration: hasPositiveExpense
+                            ? BoxDecoration(
+                                color: expensePosFill,
+                                border: Border.all(
+                                  color: expensePosBorder,
+                                  width: 1.5,
+                                ),
+                              )
+                            : null,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
             Divider(
-              height: hairline,
-              thickness: hairline,
-              color: semantic.separator.withValues(alpha: 0.65),
+              key: bucket.index == buckets.first.index
+                  ? FinanceOverviewTrendChart.zeroBaselineKey
+                  : null,
+              height: baselineThickness,
+              thickness: baselineThickness,
+              color: baselineColor,
             ),
+            if (scale.negativeTrackHeight > 0)
+              SizedBox(
+                height: scale.negativeTrackHeight,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Flexible(
+                      child: Container(
+                        key: FinanceOverviewTrendChart.negativeIncomeBarKey(
+                          bucket.index,
+                        ),
+                        width: 8.0,
+                        height: negIncomeHeight,
+                        decoration: hasNegativeIncome
+                            ? BoxDecoration(
+                                color: incomeNegFill,
+                                border: Border.all(
+                                  color: incomeNegBorder,
+                                  width: 1.5,
+                                ),
+                                borderRadius: BorderRadius.vertical(
+                                  bottom: Radius.circular(metrics.smallRadius),
+                                ),
+                              )
+                            : null,
+                      ),
+                    ),
+                    const SizedBox(width: 2.0),
+                    Flexible(
+                      child: Container(
+                        key: FinanceOverviewTrendChart.negativeExpenseBarKey(
+                          bucket.index,
+                        ),
+                        width: 8.0,
+                        height: negExpenseHeight,
+                        decoration: hasNegativeExpense
+                            ? BoxDecoration(
+                                color: expenseNegFill,
+                                border: Border.all(
+                                  color: expenseNegBorder,
+                                  width: 1.5,
+                                ),
+                              )
+                            : null,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             SizedBox(height: metrics.spacingXxs),
             Text(
               hasNegativeNetComponent
@@ -1428,10 +1605,18 @@ class FinanceOverviewTrendChart extends StatelessWidget {
 
       final refundNote =
           hasNegativeNetComponent ? ' (includes net refund or reversal)' : '';
+      final incomeFormatted =
+          FinanceUiFormatters.formatEtbCents(bucket.incomeCents);
+      final expenseFormatted =
+          FinanceUiFormatters.formatEtbCents(bucket.expenseCents);
+      final netFormatted = FinanceUiFormatters.formatEtbCents(
+        bucket.netCents,
+        includePlusSign: true,
+      );
       final semanticText = '${bucket.label}$refundNote: '
-          'Income ${FinanceUiFormatters.formatEtbCents(bucket.incomeCents)}, '
-          'Expenses ${FinanceUiFormatters.formatEtbCents(bucket.expenseCents)}, '
-          'Net ${FinanceUiFormatters.formatEtbCents(bucket.netCents, includePlusSign: true)}';
+          'Income $incomeFormatted, '
+          'Expenses $expenseFormatted, '
+          'Net $netFormatted';
 
       if (onSelectBucket == null) {
         return Semantics(
@@ -1501,10 +1686,10 @@ class FinanceOverviewTrendChart extends StatelessWidget {
                 Expanded(child: buildColumn(bucket)),
             ],
           ),
-        if (hasNegativeBucketComponent) ...[
+        if (scale.hasNegative) ...[
           SizedBox(height: metrics.spacingXxs),
           Text(
-            '* Net refund or reversal in interval',
+            '* Below zero baseline: net refund or reversal',
             style: DaywellTypography.caption2(color: semantic.labelTertiary),
           ),
         ],
@@ -1558,17 +1743,28 @@ class _ChartLegendMarker extends StatelessWidget {
   }
 }
 
-class _InsightTransactionRow extends StatelessWidget {
+/// Shared Quiet Ledger transaction row used by Overview Recent Activity and
+/// Finance Overview insight sheets.
+///
+/// Centralizes direction color/icon mapping (including refunds, transfers,
+/// splits, and debt entries), signed ETB formatting, date/account subtitle
+/// composition, semantics, and tap navigation to [FinanceTransactionDetailSheet].
+class FinanceTransactionRow extends StatelessWidget {
   final UnifiedTransactionViewModel vm;
   final FinanceController controller;
   final VoidCallback? onOpenSmsDrafts;
   final void Function({String? partyId, String? debtId})? onOpenPeopleBalances;
+  final bool compact;
+  final bool enableContextActions;
 
-  const _InsightTransactionRow({
+  const FinanceTransactionRow({
+    super.key,
     required this.vm,
     required this.controller,
     this.onOpenSmsDrafts,
     this.onOpenPeopleBalances,
+    this.compact = true,
+    this.enableContextActions = false,
   });
 
   @override
@@ -1576,56 +1772,65 @@ class _InsightTransactionRow extends StatelessWidget {
     final semantic = context.daywellColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final amountText = FinanceTransactionDetailSheet.formatVmSignedAmount(vm);
+    final isRefund =
+        vm.transactionType == UnifiedTransactionType.expenseRefund ||
+            vm.isRefundEntry;
     final Color accentColor = switch (vm.direction) {
       UnifiedFinancialDirection.inflow => semantic.income,
       UnifiedFinancialDirection.outflow => semantic.expense,
       UnifiedFinancialDirection.internalTransfer => semantic.transfer,
       UnifiedFinancialDirection.nonCash => semantic.labelSecondary,
     };
-    final IconData leadingIcon = switch (vm.transactionType) {
-      UnifiedTransactionType.transfer ||
-      UnifiedTransactionType.smsSplitTransfer =>
-        DaywellIcons.transfer,
-      UnifiedTransactionType.lend ||
-      UnifiedTransactionType.borrow ||
-      UnifiedTransactionType.cashSettlement ||
-      UnifiedTransactionType.nonCashSettlement ||
-      UnifiedTransactionType.debtWriteOff ||
-      UnifiedTransactionType.openingDebt =>
-        DaywellIcons.handshake,
-      UnifiedTransactionType.expenseRefund => DaywellIcons.undo,
-      UnifiedTransactionType.manualSplitExpense ||
-      UnifiedTransactionType.smsSplitExpense ||
-      UnifiedTransactionType.smsSplitReceivable =>
-        DaywellIcons.split,
-      _ => switch (vm.direction) {
-          UnifiedFinancialDirection.inflow => DaywellIcons.arrowDown,
-          UnifiedFinancialDirection.outflow => DaywellIcons.arrowUp,
-          UnifiedFinancialDirection.internalTransfer => DaywellIcons.transfer,
-          UnifiedFinancialDirection.nonCash => DaywellIcons.receipt,
-        },
-    };
+    final IconData leadingIcon = isRefund
+        ? DaywellIcons.undo
+        : switch (vm.transactionType) {
+            UnifiedTransactionType.transfer ||
+            UnifiedTransactionType.smsSplitTransfer =>
+              DaywellIcons.transfer,
+            UnifiedTransactionType.lend ||
+            UnifiedTransactionType.borrow ||
+            UnifiedTransactionType.cashSettlement ||
+            UnifiedTransactionType.nonCashSettlement ||
+            UnifiedTransactionType.debtWriteOff ||
+            UnifiedTransactionType.openingDebt =>
+              DaywellIcons.handshake,
+            UnifiedTransactionType.manualSplitExpense ||
+            UnifiedTransactionType.smsSplitExpense ||
+            UnifiedTransactionType.smsSplitReceivable =>
+              DaywellIcons.split,
+            _ => switch (vm.direction) {
+                UnifiedFinancialDirection.inflow => DaywellIcons.arrowDown,
+                UnifiedFinancialDirection.outflow => DaywellIcons.arrowUp,
+                UnifiedFinancialDirection.internalTransfer =>
+                  DaywellIcons.transfer,
+                UnifiedFinancialDirection.nonCash => DaywellIcons.receipt,
+              },
+          };
 
     final parsedDate =
         SharedDateFormatter.tryParseFlexibleToCalendarDate(vm.occurrenceDate);
     final dateLabel = parsedDate != null
         ? SharedDateFormatter.formatGregorianShort(parsedDate)
         : vm.occurrenceDate;
+    final categoryOrTypeLabel =
+        (vm.categoryName != null && vm.categoryName!.isNotEmpty)
+            ? vm.categoryName!
+            : (isRefund ? 'Refund' : vm.typeLabel);
     final subtitleParts = <String>[
-      if (vm.categoryName != null && vm.categoryName!.isNotEmpty)
-        vm.categoryName!
-      else
-        vm.typeLabel,
+      categoryOrTypeLabel,
       if (vm.accountsDisplayLabel != null &&
           vm.accountsDisplayLabel!.isNotEmpty)
         vm.accountsDisplayLabel!,
       dateLabel,
     ];
+    final double iconContainerSize = compact ? 30.0 : 32.0;
+    final double iconSize =
+        compact ? DaywellIconSize.xs : DaywellIconSize.compact;
 
     return DaywellListRow(
       leading: Container(
-        width: 30.0,
-        height: 30.0,
+        width: iconContainerSize,
+        height: iconContainerSize,
         decoration: BoxDecoration(
           color: accentColor.withValues(alpha: isDark ? 0.18 : 0.10),
           shape: BoxShape.circle,
@@ -1633,7 +1838,7 @@ class _InsightTransactionRow extends StatelessWidget {
         alignment: Alignment.center,
         child: Icon(
           leadingIcon,
-          size: DaywellIconSize.xs,
+          size: iconSize,
           color: accentColor,
         ),
       ),
@@ -1653,6 +1858,31 @@ class _InsightTransactionRow extends StatelessWidget {
           onOpenPeopleBalances: onOpenPeopleBalances,
         ),
       ),
+      onLongPress: enableContextActions
+          ? () => unawaited(
+                FinanceTransactionDetailSheet.showContextActions(
+                  context,
+                  controller: controller,
+                  vm: vm,
+                  onOpenSmsDrafts: onOpenSmsDrafts,
+                  onOpenPeopleBalances: onOpenPeopleBalances,
+                ),
+              )
+          : null,
+      customSemanticsActions: enableContextActions
+          ? {
+              const CustomSemanticsAction(label: 'More actions'): () =>
+                  unawaited(
+                    FinanceTransactionDetailSheet.showContextActions(
+                      context,
+                      controller: controller,
+                      vm: vm,
+                      onOpenSmsDrafts: onOpenSmsDrafts,
+                      onOpenPeopleBalances: onOpenPeopleBalances,
+                    ),
+                  ),
+            }
+          : null,
     );
   }
 }

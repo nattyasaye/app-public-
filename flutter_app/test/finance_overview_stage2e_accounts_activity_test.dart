@@ -1,5 +1,6 @@
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/finance/finance_controller.dart';
 import 'package:personal_management_app/application/finance/finance_overview_snapshot.dart';
@@ -9,7 +10,9 @@ import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_overview_tab.dart';
+import 'package:personal_management_app/ui/widgets/finance/finance_overview_insight_sheets.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_transaction_detail_sheet.dart';
+import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -688,6 +691,247 @@ void main() {
           await _settle(tester);
           expect(tester.takeException(), isNull);
         }
+      },
+    );
+  });
+
+  group('Stage 3.3 — Responsive Account Tiles & Shared Row', () {
+    testWidgets(
+      'account tiles adapt cleanly across 320dp and 412dp widths at '
+      '1.0x, 1.5x, and 2.0x text scales in light and dark modes',
+      (WidgetTester tester) async {
+        final handle = tester.ensureSemantics();
+        addTearDown(handle.dispose);
+
+        const longName = 'Commercial Bank of Ethiopia Business Reserve Checking';
+        final openingDate = CalendarDate.today().subtractDays(90).toIsoString();
+        final fixture = await _createFixture(
+          tester,
+          initialAccounts: <AccountModel>[
+            AccountModel(
+              id: 'acc-long',
+              name: longName,
+              type: AccountType.asset,
+              subType: AccountSubType.bank,
+              openingBalanceCents: 12345678900,
+              openingBalanceDate: openingDate,
+            ),
+            AccountModel(
+              id: 'acc-neg',
+              name: 'Overdrawn Everyday Cash Account',
+              type: AccountType.asset,
+              subType: AccountSubType.cash,
+              openingBalanceCents: -4525000,
+              openingBalanceDate: openingDate,
+            ),
+            AccountModel(
+              id: 'acc-extra',
+              name: 'Travel Savings Vault',
+              type: AccountType.asset,
+              subType: AccountSubType.savingsVault,
+              openingBalanceCents: 500000,
+              openingBalanceDate: openingDate,
+            ),
+          ],
+        );
+
+        String? tappedAccountId;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        tester.view.devicePixelRatio = 1.0;
+
+        for (final width in const <double>[320, 412]) {
+          tester.view.physicalSize = Size(width, 720);
+          for (final mode in const <ThemeMode>[
+            ThemeMode.light,
+            ThemeMode.dark,
+          ]) {
+            for (final scale in const <double>[1.0, 1.5, 2.0]) {
+              await tester.pumpWidget(
+                _wrapHost(
+                  FinanceOverviewTab(
+                    key: ValueKey<String>(
+                      'overview_${width}_${mode.name}_$scale',
+                    ),
+                    controller: fixture.controller,
+                    onOpenAccount: ({String? accountId}) {
+                      tappedAccountId = accountId;
+                    },
+                  ),
+                  themeMode: mode,
+                  textScale: scale,
+                ),
+              );
+              await _settle(tester);
+
+              final accountsSection =
+                  find.byKey(FinanceOverviewTab.accountsSnapshotSectionKey);
+              await tester.scrollUntilVisible(
+                accountsSection,
+                200,
+                scrollable: find.byType(Scrollable).first,
+              );
+              await _settle(tester);
+
+              final longTile = find.byKey(
+                FinanceOverviewTab.accountSnapshotTileKey('acc-long'),
+              );
+              final negTile = find.byKey(
+                FinanceOverviewTab.accountSnapshotTileKey('acc-neg'),
+              );
+              expect(longTile, findsOneWidget);
+              expect(negTile, findsOneWidget);
+
+              final nameText = tester.widget<Text>(
+                find.descendant(of: longTile, matching: find.text(longName)),
+              );
+              expect(nameText.maxLines, 2);
+              expect(nameText.softWrap, isTrue);
+
+              final negBalanceFinder = find.descendant(
+                of: negTile,
+                matching: find.textContaining('-'),
+              );
+              final negBalanceText = tester.widget<Text>(negBalanceFinder);
+              expect(negBalanceText.maxLines, 2);
+              expect(negBalanceText.softWrap, isTrue);
+              expect(
+                negBalanceText.style?.color,
+                tester.element(negBalanceFinder).daywellColors.error,
+              );
+              expect(
+                find.bySemanticsLabel(
+                  RegExp(r'Overdrawn Everyday Cash Account.*-'),
+                ),
+                findsOneWidget,
+              );
+
+              if (width == 320 && mode == ThemeMode.light && scale == 1.0) {
+                expect(tester.getSize(longTile).width, closeTo(168.0, 0.5));
+              }
+
+              expect(tester.takeException(), isNull);
+            }
+          }
+        }
+
+        // Verify horizontal scroll and tap callback remain intact.
+        final extraTile = find.byKey(
+          FinanceOverviewTab.accountSnapshotTileKey('acc-extra'),
+        );
+        await tester.ensureVisible(extraTile);
+        await _settle(tester);
+        await tester.tap(extraTile);
+        await _settle(tester);
+        expect(tappedAccountId, 'acc-extra');
+      },
+    );
+
+    testWidgets(
+      'FinanceTransactionRow shares icons, opens detail sheet, and gates '
+      'context actions behind enableContextActions',
+      (WidgetTester tester) async {
+        final handle = tester.ensureSemantics();
+        addTearDown(handle.dispose);
+
+        final fixture = await _createFixture(tester);
+        await tester.runAsync(() async {
+          final expense = await fixture.controller.recordDirectExpense(
+            accountId: 'acc-cbe',
+            categoryId: fixture.expenseCategoryId,
+            amountCents: 100000,
+            date: fixture.today.subtractDays(2),
+            description: 'Jacket Purchase',
+          );
+          await fixture.controller.recordExpenseRefund(
+            originalEntryId: expense!.id,
+            refundAccountId: 'acc-cbe',
+            refundCents: 25000,
+            date: fixture.today.subtractDays(1),
+            note: 'Size exchange refund',
+          );
+          await fixture.controller.recordTransfer(
+            fromAssetAccountId: 'acc-cbe',
+            toAssetAccountId: 'acc-vault',
+            amountCents: 40000,
+            date: fixture.today.toIsoString(),
+            description: 'Savings Sweep',
+          );
+          await fixture.controller.loadAll();
+        });
+
+        final vms = fixture.controller.overviewCache
+            .presentedTransactions(fixture.controller.state)
+            .allViewModels;
+        final refundVm = vms.firstWhere((v) => v.isRefundEntry);
+        final transferVm =
+            vms.firstWhere((v) => v.title.contains('Savings Sweep'));
+        final expenseVm =
+            vms.firstWhere((v) => v.title.contains('Jacket Purchase'));
+
+        const overviewRowKey = ValueKey<String>('shared_row_overview');
+        const compactRowKey = ValueKey<String>('shared_row_compact');
+
+        await tester.pumpWidget(
+          _wrapHost(
+            ListView(
+              children: [
+                FinanceTransactionRow(
+                  key: overviewRowKey,
+                  vm: refundVm,
+                  controller: fixture.controller,
+                  compact: false,
+                  enableContextActions: true,
+                ),
+                FinanceTransactionRow(
+                  key: compactRowKey,
+                  vm: transferVm,
+                  controller: fixture.controller,
+                  compact: true,
+                  enableContextActions: false,
+                ),
+                FinanceTransactionRow(
+                  vm: expenseVm,
+                  controller: fixture.controller,
+                  compact: true,
+                  enableContextActions: false,
+                ),
+              ],
+            ),
+          ),
+        );
+        await _settle(tester);
+
+        expect(find.byIcon(DaywellIcons.undo), findsOneWidget);
+        expect(find.byIcon(DaywellIcons.transfer), findsOneWidget);
+        expect(find.byIcon(DaywellIcons.arrowUp), findsOneWidget);
+
+        const moreAction = CustomSemanticsAction(label: 'More actions');
+        final moreActionId = CustomSemanticsAction.getIdentifier(moreAction);
+
+        final overviewSemantics = tester.getSemantics(
+          find.byKey(overviewRowKey),
+        );
+        expect(
+          overviewSemantics.getSemanticsData().customSemanticsActionIds,
+          contains(moreActionId),
+        );
+
+        final compactSemantics = tester.getSemantics(
+          find.byKey(compactRowKey),
+        );
+        expect(
+          compactSemantics.getSemanticsData().customSemanticsActionIds,
+          isNot(contains(moreActionId)),
+        );
+
+        await tester.tap(find.byKey(overviewRowKey));
+        await _settle(tester);
+        expect(find.byType(FinanceTransactionDetailSheet), findsOneWidget);
+        Navigator.of(
+          tester.element(find.byType(FinanceTransactionDetailSheet)),
+        ).pop();
+        await _settle(tester);
       },
     );
   });

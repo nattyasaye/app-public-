@@ -715,4 +715,288 @@ void main() {
       },
     );
   });
+
+  group('Stage 3.3 — Zero-Baseline Chart Scaling', () {
+    FinanceOverviewTrendBucket makeBucket(
+      int index, {
+      required String label,
+      required String shortLabel,
+      required int incomeCents,
+      required int expenseCents,
+    }) {
+      final date = CalendarDate(2026, 12, index + 1);
+      return FinanceOverviewTrendBucket(
+        index: index,
+        label: label,
+        shortLabel: shortLabel,
+        start: date,
+        end: date,
+        incomeCents: incomeCents,
+        expenseCents: expenseCents,
+        netCents: incomeCents - expenseCents,
+      );
+    }
+
+    test('computeScale and computeBarHeight keep zeros at 0 and scale '
+        'positive and negative spans proportionally', () {
+      // 1. All-positive data preserves full positive track height.
+      final allPos = <FinanceOverviewTrendBucket>[
+        makeBucket(
+          0,
+          label: 'Day 1',
+          shortLabel: 'D1',
+          incomeCents: 100000,
+          expenseCents: 40000,
+        ),
+        makeBucket(
+          1,
+          label: 'Day 2',
+          shortLabel: 'D2',
+          incomeCents: 0,
+          expenseCents: 0,
+        ),
+      ];
+      final posScale = FinanceOverviewTrendChart.computeScale(allPos);
+      expect(posScale.hasNegative, isFalse);
+      expect(posScale.maxPositive, 100000);
+      expect(posScale.maxNegative, 0);
+      expect(posScale.positiveTrackHeight, 96.0);
+      expect(posScale.negativeTrackHeight, 0.0);
+      expect(
+        FinanceOverviewTrendChart.computeBarHeight(
+          0,
+          maxPositive: posScale.maxPositive,
+          maxNegative: posScale.maxNegative,
+          positiveTrackHeight: posScale.positiveTrackHeight,
+          negativeTrackHeight: posScale.negativeTrackHeight,
+        ),
+        0.0,
+      );
+
+      // 2. All-zero data strictly returns 0.0 (never a fake stub).
+      final allZero = <FinanceOverviewTrendBucket>[
+        makeBucket(
+          0,
+          label: 'Day 1',
+          shortLabel: 'D1',
+          incomeCents: 0,
+          expenseCents: 0,
+        ),
+      ];
+      final zeroScale = FinanceOverviewTrendChart.computeScale(allZero);
+      expect(zeroScale.hasNegative, isFalse);
+      expect(zeroScale.maxPositive, 0);
+      expect(
+        FinanceOverviewTrendChart.computeBarHeight(
+          0,
+          maxPositive: zeroScale.maxPositive,
+          maxNegative: zeroScale.maxNegative,
+          positiveTrackHeight: zeroScale.positiveTrackHeight,
+          negativeTrackHeight: zeroScale.negativeTrackHeight,
+        ),
+        0.0,
+      );
+
+      // 3. Negative-only reversal uses full negative track height.
+      final negIncomeOnly = <FinanceOverviewTrendBucket>[
+        makeBucket(
+          0,
+          label: 'Day 1',
+          shortLabel: 'D1',
+          incomeCents: -50000,
+          expenseCents: 0,
+        ),
+      ];
+      final negOnlyScale =
+          FinanceOverviewTrendChart.computeScale(negIncomeOnly);
+      expect(negOnlyScale.hasNegative, isTrue);
+      expect(negOnlyScale.maxPositive, 0);
+      expect(negOnlyScale.maxNegative, 50000);
+      expect(negOnlyScale.positiveTrackHeight, 0.0);
+      expect(negOnlyScale.negativeTrackHeight, 96.0);
+      expect(
+        FinanceOverviewTrendChart.computeBarHeight(
+          -50000,
+          maxPositive: negOnlyScale.maxPositive,
+          maxNegative: negOnlyScale.maxNegative,
+          positiveTrackHeight: negOnlyScale.positiveTrackHeight,
+          negativeTrackHeight: negOnlyScale.negativeTrackHeight,
+        ),
+        96.0,
+      );
+
+      // 4. Negative expense refund only scales proportionally downward.
+      final negRefundOnly = <FinanceOverviewTrendBucket>[
+        makeBucket(
+          0,
+          label: 'Day 1',
+          shortLabel: 'D1',
+          incomeCents: 0,
+          expenseCents: -25000,
+        ),
+        makeBucket(
+          1,
+          label: 'Day 2',
+          shortLabel: 'D2',
+          incomeCents: 0,
+          expenseCents: -50000,
+        ),
+      ];
+      final refundScale = FinanceOverviewTrendChart.computeScale(negRefundOnly);
+      expect(refundScale.positiveTrackHeight, 0.0);
+      expect(refundScale.negativeTrackHeight, 96.0);
+      expect(
+        FinanceOverviewTrendChart.computeBarHeight(
+          -25000,
+          maxPositive: refundScale.maxPositive,
+          maxNegative: refundScale.maxNegative,
+          positiveTrackHeight: refundScale.positiveTrackHeight,
+          negativeTrackHeight: refundScale.negativeTrackHeight,
+        ),
+        closeTo(48.0, 0.001),
+      );
+
+      // 5. Mixed positive & negative splits track strictly by span ratio.
+      final mixed = <FinanceOverviewTrendBucket>[
+        makeBucket(
+          0,
+          label: 'Day 1',
+          shortLabel: 'D1',
+          incomeCents: 100000,
+          expenseCents: 40000,
+        ),
+        makeBucket(
+          1,
+          label: 'Day 2',
+          shortLabel: 'D2',
+          incomeCents: -50000,
+          expenseCents: -25000,
+        ),
+      ];
+      final mixedScale = FinanceOverviewTrendChart.computeScale(mixed);
+      expect(mixedScale.hasNegative, isTrue);
+      expect(mixedScale.maxPositive, 100000);
+      expect(mixedScale.maxNegative, 50000);
+      expect(
+        mixedScale.positiveTrackHeight + mixedScale.negativeTrackHeight,
+        closeTo(96.0, 0.001),
+      );
+      expect(mixedScale.positiveTrackHeight, closeTo(64.0, 0.001));
+      expect(mixedScale.negativeTrackHeight, closeTo(32.0, 0.001));
+      for (final b in mixed) {
+        expect(b.incomeCents - b.expenseCents, b.netCents);
+      }
+    });
+
+    testWidgets(
+      'renders positive bars above baseline, negative bars below baseline, '
+      'zeros at 0 height, signed semantics, and preserves tap selection',
+      (WidgetTester tester) async {
+        final handle = tester.ensureSemantics();
+        addTearDown(handle.dispose);
+
+        final buckets = <FinanceOverviewTrendBucket>[
+          makeBucket(
+            0,
+            label: 'Week 1',
+            shortLabel: 'W1',
+            incomeCents: 100000,
+            expenseCents: 40000,
+          ),
+          makeBucket(
+            1,
+            label: 'Week 2',
+            shortLabel: 'W2',
+            incomeCents: -50000,
+            expenseCents: 0,
+          ),
+          makeBucket(
+            2,
+            label: 'Week 3',
+            shortLabel: 'W3',
+            incomeCents: 0,
+            expenseCents: -25000,
+          ),
+          makeBucket(
+            3,
+            label: 'Week 4',
+            shortLabel: 'W4',
+            incomeCents: 0,
+            expenseCents: 0,
+          ),
+        ];
+
+        int? selected;
+        await tester.pumpWidget(
+          _wrapHost(
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: FinanceOverviewTrendChart(
+                buckets: buckets,
+                selectedIndex: null,
+                onSelectBucket: (idx) => selected = idx,
+              ),
+            ),
+          ),
+        );
+        await _settle(tester);
+
+        final baselineFinder =
+            find.byKey(FinanceOverviewTrendChart.zeroBaselineKey);
+        expect(baselineFinder, findsOneWidget);
+        final baselineRect = tester.getRect(baselineFinder);
+
+        final posIncome0 = tester.getRect(
+          find.byKey(FinanceOverviewTrendChart.positiveIncomeBarKey(0)),
+        );
+        final posExpense0 = tester.getRect(
+          find.byKey(FinanceOverviewTrendChart.positiveExpenseBarKey(0)),
+        );
+        final negIncome1 = tester.getRect(
+          find.byKey(FinanceOverviewTrendChart.negativeIncomeBarKey(1)),
+        );
+        final negExpense2 = tester.getRect(
+          find.byKey(FinanceOverviewTrendChart.negativeExpenseBarKey(2)),
+        );
+        final posIncome3 = tester.getRect(
+          find.byKey(FinanceOverviewTrendChart.positiveIncomeBarKey(3)),
+        );
+        final posExpense3 = tester.getRect(
+          find.byKey(FinanceOverviewTrendChart.positiveExpenseBarKey(3)),
+        );
+
+        expect(posIncome0.height, closeTo(64.0, 0.1));
+        expect(posExpense0.height, closeTo(25.6, 0.1));
+        expect(posIncome0.bottom, lessThanOrEqualTo(baselineRect.top + 0.01));
+        expect(posExpense0.bottom, lessThanOrEqualTo(baselineRect.top + 0.01));
+
+        expect(negIncome1.height, closeTo(32.0, 0.1));
+        expect(negIncome1.top, greaterThanOrEqualTo(baselineRect.bottom - 0.01));
+
+        expect(negExpense2.height, closeTo(16.0, 0.1));
+        expect(negExpense2.top, greaterThanOrEqualTo(baselineRect.bottom - 0.01));
+
+        expect(posIncome3.height, 0.0);
+        expect(posExpense3.height, 0.0);
+
+        expect(
+          find.text('* Below zero baseline: net refund or reversal'),
+          findsOneWidget,
+        );
+
+        // Signed reversal semantics include explicit non-color note.
+        expect(
+          find.bySemanticsLabel(
+            RegExp(r'Week 2.*includes net refund or reversal'),
+          ),
+          findsOneWidget,
+        );
+
+        // Bucket tap selection still fires.
+        await tester.tap(find.byKey(FinanceTrendSheet.barKey(2)));
+        await _settle(tester);
+        expect(selected, 2);
+      },
+    );
+  });
 }

@@ -324,8 +324,7 @@ void main() {
         );
 
         // Open Calendar Activity Explorer bottom sheet.
-        final calBtn =
-            find.byKey(FinanceOverviewTab.calendarExplorerButtonKey);
+        final calBtn = find.byKey(FinanceOverviewTab.calendarExplorerButtonKey);
         await tester.scrollUntilVisible(
           calBtn,
           200,

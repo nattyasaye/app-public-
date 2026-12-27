@@ -18,7 +18,6 @@ import '../../widgets/finance/finance_modal_theme.dart';
 import '../../widgets/finance/finance_overview_calendar_sheet.dart';
 import '../../widgets/finance/finance_overview_insight_sheets.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
-import '../../widgets/finance/finance_transaction_detail_sheet.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'finance_formatters.dart';
 import 'finance_sms_drafts_sheet.dart';
@@ -1833,10 +1832,10 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
   }) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
-    final safeIncome = math.max(0, incomeCents);
-    final safeExpense = math.max(0, expenseCents);
-    final peak = math.max(safeIncome, safeExpense);
+    final absPeak = math.max(incomeCents.abs(), expenseCents.abs());
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final bool isIncomeNegative = incomeCents < 0;
+    final bool isExpenseNegative = expenseCents < 0;
 
     final incomeText = FinanceUiFormatters.formatEtbCents(
       incomeCents,
@@ -1854,18 +1853,21 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
         ? semantic.income
         : (netCents < 0 ? semantic.error : semantic.labelPrimary);
     final Color expenseColor =
-        expenseCents < 0 ? semantic.income : semantic.expense;
-    final Color incomeColor =
-        incomeCents == 0 ? semantic.labelPrimary : semantic.income;
+        isExpenseNegative ? semantic.income : semantic.expense;
+    final Color incomeColor = isIncomeNegative
+        ? semantic.warning
+        : (incomeCents == 0 ? semantic.labelPrimary : semantic.income);
 
     final incomeTile = _buildCashFlowTile(
       context,
       key: FinanceOverviewTab.cashFlowIncomeRowKey,
       label: 'Income',
       valueText: incomeText,
-      ratio: peak > 0 ? safeIncome / peak : 0.0,
-      barColor: semantic.income,
+      ratio: absPeak > 0 ? incomeCents.abs() / absPeak : 0.0,
+      barColor: isIncomeNegative ? semantic.warning : semantic.income,
       valueColor: incomeColor,
+      isNegative: isIncomeNegative,
+      statusNote: isIncomeNegative ? 'Net reversal' : null,
       semanticHint: 'Open cash flow details',
       onTap: onTapIncome,
     );
@@ -1874,9 +1876,11 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
       key: FinanceOverviewTab.cashFlowExpensesRowKey,
       label: 'Expenses',
       valueText: expenseText,
-      ratio: peak > 0 ? safeExpense / peak : 0.0,
+      ratio: absPeak > 0 ? expenseCents.abs() / absPeak : 0.0,
       barColor: expenseColor,
       valueColor: expenseCents == 0 ? semantic.labelPrimary : expenseColor,
+      isNegative: isExpenseNegative,
+      statusNote: isExpenseNegative ? 'Net refund' : null,
       semanticHint: 'Open spending breakdown',
       onTap: onTapExpenses,
     );
@@ -1944,14 +1948,20 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     required Color valueColor,
     required String semanticHint,
     required VoidCallback onTap,
+    bool isNegative = false,
+    String? statusNote,
   }) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final clamped = ratio.clamp(0.0, 1.0);
+    final semanticLabel = statusNote != null
+        ? '$label: $valueText ($statusNote)'
+        : '$label: $valueText';
 
     return Semantics(
       button: true,
-      label: '$label: $valueText',
+      label: semanticLabel,
       hint: semanticHint,
       excludeSemantics: true,
       onTap: onTap,
@@ -2000,6 +2010,17 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                       DaywellTypography.subhead(color: valueColor),
                     ).copyWith(fontWeight: FontWeight.w600),
                   ),
+                  if (statusNote != null) ...[
+                    SizedBox(height: metrics.spacingXxs),
+                    Text(
+                      statusNote,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: DaywellTypography.caption2(
+                        color: semantic.labelSecondary,
+                      ),
+                    ),
+                  ],
                   SizedBox(height: metrics.spacingXs),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(metrics.smallRadius),
@@ -2008,6 +2029,9 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                         final trackWidth = constraints.hasBoundedWidth
                             ? constraints.maxWidth
                             : 80.0;
+                        final barWidth = clamped > 0
+                            ? math.min(trackWidth, trackWidth * clamped)
+                            : 0.0;
                         return Stack(
                           children: [
                             Container(
@@ -2015,13 +2039,22 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                               width: trackWidth,
                               color: semantic.fillSecondary,
                             ),
-                            Container(
-                              height: 6.0,
-                              width: clamped > 0
-                                  ? math.max(4.0, trackWidth * clamped)
-                                  : 0.0,
-                              color: barColor,
-                            ),
+                            if (barWidth > 0)
+                              Container(
+                                height: 6.0,
+                                width: barWidth,
+                                decoration: isNegative
+                                    ? BoxDecoration(
+                                        color: barColor.withValues(
+                                          alpha: isDark ? 0.25 : 0.16,
+                                        ),
+                                        border: Border.all(
+                                          color: barColor,
+                                          width: 1.5,
+                                        ),
+                                      )
+                                    : BoxDecoration(color: barColor),
+                              ),
                           ],
                         );
                       },
@@ -2322,23 +2355,38 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     required List<OverviewAccountSnapshotItem> items,
   }) {
     final metrics = context.daywellMetrics;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (var i = 0; i < items.length; i++) ...[
-            if (i > 0) SizedBox(width: metrics.spacingSm),
-            _buildAccountSnapshotTile(context, item: items[i]),
-          ],
-        ],
-      ),
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final scaledTarget = 168.0 * textScale.clamp(1.0, 1.45);
+        final double maxTileWidth = constraints.hasBoundedWidth
+            ? math.max(168.0, constraints.maxWidth - 24.0)
+            : scaledTarget;
+        final double tileWidth = math.min(scaledTarget, maxTileWidth);
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var i = 0; i < items.length; i++) ...[
+                if (i > 0) SizedBox(width: metrics.spacingSm),
+                _buildAccountSnapshotTile(
+                  context,
+                  item: items[i],
+                  width: tileWidth,
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 
   Widget _buildAccountSnapshotTile(
     BuildContext context, {
     required OverviewAccountSnapshotItem item,
+    required double width,
   }) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
@@ -2357,7 +2405,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
         widget.onOpenAccount != null || widget.onOpenAccounts != null;
 
     return SizedBox(
-      width: 168.0,
+      width: width,
       child: DaywellCard.finance(
         padding: EdgeInsets.zero,
         child: Semantics(
@@ -2415,7 +2463,8 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                       SizedBox(height: metrics.spacingSm),
                       Text(
                         account.name,
-                        maxLines: 1,
+                        maxLines: 2,
+                        softWrap: true,
                         overflow: TextOverflow.ellipsis,
                         style: DaywellTypography.footnote(
                           color: semantic.labelSecondary,
@@ -2424,7 +2473,8 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                       SizedBox(height: metrics.spacingXxs),
                       Text(
                         balanceText,
-                        maxLines: 1,
+                        maxLines: 2,
+                        softWrap: true,
                         overflow: TextOverflow.ellipsis,
                         style: DaywellTypography.withTabularFigures(
                           DaywellTypography.subhead(color: balanceColor),
@@ -2445,96 +2495,14 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     BuildContext context, {
     required UnifiedTransactionViewModel vm,
   }) {
-    final semantic = context.daywellColors;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final amountText = FinanceTransactionDetailSheet.formatVmSignedAmount(vm);
-    final isRefund =
-        vm.transactionType == UnifiedTransactionType.expenseRefund ||
-            vm.isRefundEntry;
-    final Color accentColor = switch (vm.direction) {
-      UnifiedFinancialDirection.inflow => semantic.income,
-      UnifiedFinancialDirection.outflow => semantic.expense,
-      UnifiedFinancialDirection.internalTransfer => semantic.transfer,
-      UnifiedFinancialDirection.nonCash => semantic.labelSecondary,
-    };
-    final IconData leadingIcon = isRefund
-        ? DaywellIcons.undo
-        : switch (vm.direction) {
-            UnifiedFinancialDirection.inflow => DaywellIcons.arrowDown,
-            UnifiedFinancialDirection.outflow => DaywellIcons.arrowUp,
-            UnifiedFinancialDirection.internalTransfer => DaywellIcons.transfer,
-            UnifiedFinancialDirection.nonCash => DaywellIcons.receipt,
-          };
-
-    final parsedDate =
-        SharedDateFormatter.tryParseFlexibleToCalendarDate(vm.occurrenceDate);
-    final dateLabel = parsedDate != null
-        ? SharedDateFormatter.formatGregorianShort(parsedDate)
-        : vm.occurrenceDate;
-    final categoryOrTypeLabel =
-        (vm.categoryName != null && vm.categoryName!.isNotEmpty)
-            ? vm.categoryName!
-            : (isRefund ? 'Refund' : vm.typeLabel);
-    final subtitleParts = <String>[
-      categoryOrTypeLabel,
-      if (vm.accountsDisplayLabel != null &&
-          vm.accountsDisplayLabel!.isNotEmpty)
-        vm.accountsDisplayLabel!,
-      dateLabel,
-    ];
-
-    return DaywellListRow(
+    return FinanceTransactionRow(
       key: FinanceOverviewTab.recentActivityRowKey(vm.entryId),
-      leading: Container(
-        width: 32.0,
-        height: 32.0,
-        decoration: BoxDecoration(
-          color: accentColor.withValues(alpha: isDark ? 0.18 : 0.10),
-          shape: BoxShape.circle,
-        ),
-        alignment: Alignment.center,
-        child: Icon(
-          leadingIcon,
-          size: DaywellIconSize.compact,
-          color: accentColor,
-        ),
-      ),
-      title: vm.title,
-      titleMaxLines: 1,
-      subtitle: subtitleParts.join(' · '),
-      trailingValue: amountText,
-      trailingValueColor: accentColor,
-      showChevron: true,
-      semanticLabel: '${vm.title}, $amountText, $dateLabel',
-      onTap: () => unawaited(
-        FinanceTransactionDetailSheet.show(
-          context,
-          controller: widget.controller,
-          initialEntryId: vm.entryId,
-          onOpenSmsDrafts: widget.onOpenSmsDrafts,
-          onOpenPeopleBalances: _openPeopleCallback,
-        ),
-      ),
-      onLongPress: () => unawaited(
-        FinanceTransactionDetailSheet.showContextActions(
-          context,
-          controller: widget.controller,
-          vm: vm,
-          onOpenSmsDrafts: widget.onOpenSmsDrafts,
-          onOpenPeopleBalances: _openPeopleCallback,
-        ),
-      ),
-      customSemanticsActions: {
-        const CustomSemanticsAction(label: 'More actions'): () => unawaited(
-              FinanceTransactionDetailSheet.showContextActions(
-                context,
-                controller: widget.controller,
-                vm: vm,
-                onOpenSmsDrafts: widget.onOpenSmsDrafts,
-                onOpenPeopleBalances: _openPeopleCallback,
-              ),
-            ),
-      },
+      vm: vm,
+      controller: widget.controller,
+      onOpenSmsDrafts: widget.onOpenSmsDrafts,
+      onOpenPeopleBalances: _openPeopleCallback,
+      compact: false,
+      enableContextActions: true,
     );
   }
 
