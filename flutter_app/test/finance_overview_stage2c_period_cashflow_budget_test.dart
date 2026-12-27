@@ -56,21 +56,71 @@ Future<AppSetting?> _readSetting(AppDatabase db, String key) async {
   return null;
 }
 
+class _TrackingFinanceRepository extends DriftFinanceRepository {
+  _TrackingFinanceRepository(super.db);
+
+  int _inFlightPeriodWrites = 0;
+  Object? lastPeriodWriteError;
+  StackTrace? lastPeriodWriteStackTrace;
+
+  bool get hasInFlightPeriodWrites => _inFlightPeriodWrites > 0;
+
+  @override
+  Future<void> setOverviewPeriodMode(ReportPeriodMode mode) async {
+    _inFlightPeriodWrites += 1;
+    lastPeriodWriteError = null;
+    lastPeriodWriteStackTrace = null;
+    try {
+      await super.setOverviewPeriodMode(mode);
+    } catch (error, stackTrace) {
+      lastPeriodWriteError = error;
+      lastPeriodWriteStackTrace = stackTrace;
+      rethrow;
+    } finally {
+      _inFlightPeriodWrites -= 1;
+    }
+  }
+}
+
 Future<AppSetting?> _waitForSettingValue(
   WidgetTester tester,
   AppDatabase db,
+  _TrackingFinanceRepository repo,
   String key, {
   required String expectedValue,
   Duration timeout = const Duration(seconds: 5),
 }) async {
   final stopwatch = Stopwatch()..start();
+  // Drain any in-flight period-mode write before querying SQLite in runAsync
+  // so FakeAsync and real-async never contend on the same Drift executor.
+  while (repo.hasInFlightPeriodWrites && stopwatch.elapsed < timeout) {
+    await tester.pump(const Duration(milliseconds: 10));
+    if (!repo.hasInFlightPeriodWrites) break;
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+  }
+  if (repo.hasInFlightPeriodWrites) {
+    fail(
+      'Timed out waiting for in-flight setOverviewPeriodMode write '
+      'for "$expectedValue".',
+    );
+  }
+  if (repo.lastPeriodWriteError != null) {
+    fail(
+      'setOverviewPeriodMode threw while persisting "$expectedValue": '
+      '${repo.lastPeriodWriteError}\n${repo.lastPeriodWriteStackTrace}',
+    );
+  }
   AppSetting? last;
   while (stopwatch.elapsed < timeout) {
-    await tester.pump();
-    last = await tester.runAsync<AppSetting?>(() => _readSetting(db, key));
+    last = await tester.runAsync<AppSetting?>(
+      () => _readSetting(db, key).timeout(const Duration(seconds: 5)),
+    );
     if (last?.value == expectedValue) {
       return last;
     }
+    await tester.pump(const Duration(milliseconds: 10));
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 10)),
     );
@@ -81,7 +131,7 @@ Future<AppSetting?> _waitForSettingValue(
 Future<
     ({
       AppDatabase db,
-      DriftFinanceRepository repo,
+      _TrackingFinanceRepository repo,
       FinanceController controller,
       CalendarDate today,
       String expenseCategoryId,
@@ -92,7 +142,7 @@ Future<
   int vaultCents = 1000000,
 }) async {
   final db = AppDatabase(NativeDatabase.memory());
-  final repo = DriftFinanceRepository(db);
+  final repo = _TrackingFinanceRepository(db);
   final controller = FinanceController(repository: repo);
 
   addTearDown(() async {
@@ -831,20 +881,22 @@ void main() {
         final stored = await _waitForSettingValue(
           tester,
           fixture.db,
+          fixture.repo,
           DriftFinanceRepository.overviewPeriodModeKey,
           expectedValue: ReportPeriodMode.last30Days.name,
         );
         expect(stored, isNotNull);
         expect(stored!.value, ReportPeriodMode.last30Days.name);
-        await tester.runAsync(
+        await tester.runAsync<void>(
           () => fixture.controller
-              .setOverviewPeriodMode(ReportPeriodMode.last30Days),
+              .setOverviewPeriodMode(ReportPeriodMode.last30Days)
+              .timeout(const Duration(seconds: 5)),
         );
-        final storedAgain = await tester.runAsync(
+        final storedAgain = await tester.runAsync<AppSetting?>(
           () => _readSetting(
             fixture.db,
             DriftFinanceRepository.overviewPeriodModeKey,
-          ),
+          ).timeout(const Duration(seconds: 5)),
         );
         expect(storedAgain, isNotNull);
         expect(storedAgain!.updatedAt, stored.updatedAt);
@@ -865,6 +917,7 @@ void main() {
         final yearStored = await _waitForSettingValue(
           tester,
           fixture.db,
+          fixture.repo,
           DriftFinanceRepository.overviewPeriodModeKey,
           expectedValue: ReportPeriodMode.thisYear.name,
         );
@@ -878,6 +931,7 @@ void main() {
         final ethStored = await _waitForSettingValue(
           tester,
           fixture.db,
+          fixture.repo,
           DriftFinanceRepository.overviewPeriodModeKey,
           expectedValue: ReportPeriodMode.ethiopianMonth.name,
         );
@@ -1404,6 +1458,7 @@ void main() {
         final monthStored = await _waitForSettingValue(
           tester,
           fixture.db,
+          fixture.repo,
           DriftFinanceRepository.overviewPeriodModeKey,
           expectedValue: ReportPeriodMode.thisMonth.name,
         );

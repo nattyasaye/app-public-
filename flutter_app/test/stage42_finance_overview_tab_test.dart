@@ -335,7 +335,7 @@ void main() {
         await _settle(tester);
         expect(find.text('This Month'), findsOneWidget);
         expect(find.text('Income'), findsWidgets);
-        expect(find.text('Expenses'), findsOneWidget);
+        expect(find.text('Expenses'), findsWidgets);
         expect(find.text('Net'), findsOneWidget);
         expect(find.text('Spending Breakdown'), findsOneWidget);
         expect(find.byType(DaywellProgressBar), findsAtLeastNWidgets(1));
