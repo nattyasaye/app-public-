@@ -146,6 +146,8 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
               onSelectDestination(FinanceDestination.legacyMore),
           onOpenPlan: onOpenLegacyPlan ??
               () => onSelectDestination(FinanceDestination.budgets),
+          onOpenBillsCommitments: () =>
+              onSelectDestination(FinanceDestination.billsCommitments),
           onOpenSavingsGoals: () =>
               onSelectDestination(FinanceDestination.savingsGoals),
           onOpenSmsDrafts: onOpenSmsImport ??

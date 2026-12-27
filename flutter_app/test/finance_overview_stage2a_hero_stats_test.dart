@@ -311,8 +311,8 @@ void main() {
           findsOneWidget,
         );
         final updatedPace = FinanceOverviewTab.computeDailyPace(
-          availableToSpendCents: healthy.controller.state
-              .availableToSpendBreakdown.availableToSpendCents,
+          availableToSpendCents: healthy
+              .controller.state.availableToSpendBreakdown.availableToSpendCents,
           today: today,
           horizonEnd: futureHorizon,
         )!;
@@ -553,8 +553,8 @@ void main() {
         expect(
           find.text(
             FinanceUiFormatters.formatEtbCents(
-              fixture.controller.state.availableToSpendBreakdown
-                  .receivablesCents,
+              fixture
+                  .controller.state.availableToSpendBreakdown.receivablesCents,
             ),
           ),
           findsOneWidget,
@@ -568,9 +568,7 @@ void main() {
           findsOneWidget,
         );
         expect(
-          tester
-              .getSize(find.byKey(FinanceOverviewTab.owedToYouTileKey))
-              .width,
+          tester.getSize(find.byKey(FinanceOverviewTab.owedToYouTileKey)).width,
           lessThan(stripWidth * 0.6),
         );
       },
@@ -821,8 +819,8 @@ void main() {
           );
           await _settle(tester);
 
-          final netPos = tester
-              .getTopLeft(find.byKey(FinanceOverviewTab.netWorthTileKey));
+          final netPos =
+              tester.getTopLeft(find.byKey(FinanceOverviewTab.netWorthTileKey));
           final vaultPos = tester
               .getTopLeft(find.byKey(FinanceOverviewTab.vaultSavingsTileKey));
           expect(vaultPos.dx, closeTo(netPos.dx, 0.5));

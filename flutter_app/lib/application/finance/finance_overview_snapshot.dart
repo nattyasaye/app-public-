@@ -7,6 +7,7 @@ import '../../domain/finance/double_entry_engine.dart';
 import '../../domain/finance/finance_models.dart';
 import '../../domain/finance/finance_reconciliation.dart';
 import '../../domain/finance/finance_sms_models.dart';
+import '../../domain/finance/recurring_engine.dart';
 import '../../domain/finance/unified_transaction_presenter.dart';
 import 'finance_state.dart';
 
@@ -313,6 +314,229 @@ class FinanceOverviewSnapshot {
   });
 }
 
+/// A single unpaid ETB outflow obligation (materialized commitment or
+/// unmaterialized recurring rule occurrence) for the Overview Upcoming & Due
+/// Soon section.
+@immutable
+class OverviewUpcomingObligation {
+  final String id;
+  final String title;
+  final CalendarDate dueDate;
+  final int amountCents;
+  final bool isOverdue;
+  final bool isPartial;
+  final bool isRecurring;
+  final bool isMaterialized;
+  final String? commitmentId;
+
+  const OverviewUpcomingObligation({
+    required this.id,
+    required this.title,
+    required this.dueDate,
+    required this.amountCents,
+    required this.isOverdue,
+    required this.isPartial,
+    required this.isRecurring,
+    required this.isMaterialized,
+    this.commitmentId,
+  });
+}
+
+/// Bounded Upcoming & Due Soon summary retaining the full qualifying count.
+@immutable
+class OverviewUpcomingSummary {
+  final List<OverviewUpcomingObligation> items;
+  final int totalCount;
+
+  const OverviewUpcomingSummary({
+    required this.items,
+    required this.totalCount,
+  });
+
+  static const OverviewUpcomingSummary empty = OverviewUpcomingSummary(
+    items: <OverviewUpcomingObligation>[],
+    totalCount: 0,
+  );
+}
+
+/// Builds the sorted, deduplicated list of unpaid ETB outflow obligations due
+/// on or before [horizonEnd] (defaulting to
+/// `state.effectivePlanningPeriodEnd`), capped at [maxItems].
+///
+/// Reuses `state.pendingOutflowCommitments`,
+/// `DoubleEntryEngine.resolveCommitmentCurrencyStatus`, and
+/// `RecurringEngine.collectDueOccurrences`. Authoritative deduplication follows
+/// `DriftFinanceRepository.processDueRecurringRules`:
+/// - materialized commitment ID `'com-rec-<ruleId>-<dueDateIso>'`
+/// - materialized commitment `recurringRuleId` + `dueDate`
+/// - recurring journal entry `legacySourceTxId == 'rec:<ruleId>:<dueDateIso>'`
+OverviewUpcomingSummary buildOverviewUpcomingObligations({
+  required FinanceModuleState state,
+  required CalendarDate today,
+  CalendarDate? horizonEnd,
+  int maxItems = 3,
+}) {
+  final effectiveHorizon = horizonEnd ?? state.effectivePlanningPeriodEnd;
+  final accountById = <String, AccountModel>{
+    for (final a in state.accounts) a.id: a,
+  };
+  final debtById = <String, DebtModel>{
+    for (final d in state.debts) d.id: d,
+  };
+  final entryById = <String, JournalEntryModel>{
+    for (final e in state.journalEntries) e.id: e,
+  };
+  final ruleById = <String, RecurringRuleModel>{
+    for (final r in state.recurringRules) r.id: r,
+  };
+  final settlementsByCommitmentId = <String, List<CommitmentSettlementModel>>{};
+  for (final s in state.commitmentSettlements) {
+    settlementsByCommitmentId.putIfAbsent(s.commitmentId, () => []).add(s);
+  }
+  final classificationsByEntryId = DoubleEntryEngine.classifyAllEntries(
+    accounts: state.accounts,
+    entries: state.journalEntries,
+    postings: state.postings,
+    debts: state.debts,
+    allocations: state.settlementAllocations,
+  );
+
+  // Authoritative deduplication sets across ALL commitments (including paid,
+  // partial, unpaid, and legacy unverified paid) and all recurring-origin
+  // entries (including voided, matching processDueRecurringRules).
+  final materializedCommitmentIds = <String>{};
+  final materializedRuleDateKeys = <String>{};
+  for (final c in state.commitments) {
+    materializedCommitmentIds.add(c.id);
+    final ruleId = c.recurringRuleId?.trim();
+    if (ruleId != null && ruleId.isNotEmpty) {
+      materializedRuleDateKeys.add('$ruleId:${c.dueDate.toIsoString()}');
+    }
+  }
+  final postedRecurringSourceKeys = <String>{
+    for (final e in state.journalEntries)
+      if (e.legacySourceTxId != null && e.legacySourceTxId!.startsWith('rec:'))
+        e.legacySourceTxId!,
+  };
+
+  final obligations = <OverviewUpcomingObligation>[];
+
+  for (final c in state.pendingOutflowCommitments) {
+    final remaining = c.remainingCents;
+    if (remaining <= 0) continue;
+    if (c.dueDate > effectiveHorizon) continue;
+
+    final linkedDebtId = c.linkedDebtId?.trim();
+    if (linkedDebtId != null && linkedDebtId.isNotEmpty) {
+      final debt = debtById[linkedDebtId];
+      if (debt == null || debt.status != DebtStatus.active) continue;
+    }
+
+    final res = DoubleEntryEngine.resolveCommitmentCurrencyStatus(
+      commitment: c,
+      accountById: accountById,
+      debtById: debtById,
+      entryById: entryById,
+      classificationsByEntryId: classificationsByEntryId,
+      ruleById: ruleById,
+      settlementsByCommitmentId: settlementsByCommitmentId,
+    );
+    if (!res.isEligibleEtb) continue;
+
+    final ruleId = c.recurringRuleId?.trim();
+    obligations.add(
+      OverviewUpcomingObligation(
+        id: c.id,
+        title: c.title,
+        dueDate: c.dueDate,
+        amountCents: remaining,
+        isOverdue: c.dueDate < today,
+        isPartial: c.status == CommitmentStatus.partial,
+        isRecurring: ruleId != null && ruleId.isNotEmpty,
+        isMaterialized: true,
+        commitmentId: c.id,
+      ),
+    );
+  }
+
+  for (final rule in state.activeRecurringRules) {
+    if (rule.ruleType != RecurringRuleType.commitment &&
+        rule.ruleType != RecurringRuleType.expense) {
+      continue;
+    }
+    if (rule.amountCents <= 0) continue;
+
+    final linkedDebtId = rule.linkedDebtId?.trim();
+    final accountId = rule.accountId?.trim();
+    final bool isEligibleEtb;
+    if (linkedDebtId != null && linkedDebtId.isNotEmpty) {
+      final debt = debtById[linkedDebtId];
+      isEligibleEtb = debt != null &&
+          debt.status == DebtStatus.active &&
+          DoubleEntryEngine.isDebtEligibleEtb(
+            debt,
+            entryById: entryById,
+            classifications: classificationsByEntryId,
+          );
+    } else if (accountId != null && accountId.isNotEmpty) {
+      final acc = accountById[accountId];
+      isEligibleEtb =
+          acc != null && DoubleEntryEngine.isActiveVerifiedEtbAccount(acc);
+    } else {
+      // Unlinked recurring rule cannot assume ETB under Stage 2.2 isolation.
+      isEligibleEtb = false;
+    }
+    if (!isEligibleEtb) continue;
+
+    final dueDates = RecurringEngine.collectDueOccurrences(
+      rule: rule,
+      asOfDate: effectiveHorizon,
+    );
+    for (final occDate in dueDates) {
+      final occIso = occDate.toIsoString();
+      final commitmentId = 'com-rec-${rule.id}-$occIso';
+      if (materializedCommitmentIds.contains(commitmentId)) continue;
+      if (materializedRuleDateKeys.contains('${rule.id}:$occIso')) continue;
+      if (postedRecurringSourceKeys.contains('rec:${rule.id}:$occIso')) {
+        continue;
+      }
+
+      obligations.add(
+        OverviewUpcomingObligation(
+          id: commitmentId,
+          title: rule.title,
+          dueDate: occDate,
+          amountCents: rule.amountCents,
+          isOverdue: occDate < today,
+          isPartial: false,
+          isRecurring: true,
+          isMaterialized: false,
+        ),
+      );
+    }
+  }
+
+  obligations.sort((a, b) {
+    if (a.isOverdue != b.isOverdue) return a.isOverdue ? -1 : 1;
+    final dateCmp = a.dueDate.jdn.compareTo(b.dueDate.jdn);
+    if (dateCmp != 0) return dateCmp;
+    final amountCmp = b.amountCents.compareTo(a.amountCents);
+    if (amountCmp != 0) return amountCmp;
+    final titleCmp = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+    if (titleCmp != 0) return titleCmp;
+    return a.id.compareTo(b.id);
+  });
+
+  if (obligations.isEmpty) return OverviewUpcomingSummary.empty;
+  final capped = maxItems <= 0
+      ? const <OverviewUpcomingObligation>[]
+      : obligations.take(maxItems).toList(growable: false);
+  return OverviewUpcomingSummary(
+    items: List<OverviewUpcomingObligation>.unmodifiable(capped),
+    totalCount: obligations.length,
+  );
+}
+
 /// Identity-based memoization key covering all ledger collections read by
 /// [UnifiedTransactionPresenter.presentAll].
 class _PresentedDataKey {
@@ -477,6 +701,70 @@ class _PeriodDataKey {
   }
 }
 
+/// Identity-based memoization key covering the exact inputs read by
+/// [buildOverviewUpcomingObligations].
+class _UpcomingDataKey {
+  final List<AccountModel> accounts;
+  final List<JournalEntryModel> journalEntries;
+  final List<PostingModel> postings;
+  final List<DebtModel> debts;
+  final List<SettlementAllocationModel> settlementAllocations;
+  final List<CommitmentModel> commitments;
+  final List<RecurringRuleModel> recurringRules;
+  final List<CommitmentSettlementModel> commitmentSettlements;
+  final String todayIso;
+  final String horizonIso;
+
+  const _UpcomingDataKey({
+    required this.accounts,
+    required this.journalEntries,
+    required this.postings,
+    required this.debts,
+    required this.settlementAllocations,
+    required this.commitments,
+    required this.recurringRules,
+    required this.commitmentSettlements,
+    required this.todayIso,
+    required this.horizonIso,
+  });
+
+  factory _UpcomingDataKey.fromState(
+    FinanceModuleState state, {
+    required String todayIso,
+    required String horizonIso,
+  }) {
+    return _UpcomingDataKey(
+      accounts: state.accounts,
+      journalEntries: state.journalEntries,
+      postings: state.postings,
+      debts: state.debts,
+      settlementAllocations: state.settlementAllocations,
+      commitments: state.commitments,
+      recurringRules: state.recurringRules,
+      commitmentSettlements: state.commitmentSettlements,
+      todayIso: todayIso,
+      horizonIso: horizonIso,
+    );
+  }
+
+  bool matches(
+    FinanceModuleState state, {
+    required String todayIso,
+    required String horizonIso,
+  }) {
+    return this.todayIso == todayIso &&
+        this.horizonIso == horizonIso &&
+        identical(accounts, state.accounts) &&
+        identical(journalEntries, state.journalEntries) &&
+        identical(postings, state.postings) &&
+        identical(debts, state.debts) &&
+        identical(settlementAllocations, state.settlementAllocations) &&
+        identical(commitments, state.commitments) &&
+        identical(recurringRules, state.recurringRules) &&
+        identical(commitmentSettlements, state.commitmentSettlements);
+  }
+}
+
 /// Controller-scoped memoized cache eliminating redundant synchronous Overview
 /// and insight-sheet recomputations on unrelated rebuilds.
 ///
@@ -498,6 +786,8 @@ class FinanceOverviewCache {
   String? _periodCacheTodayIso;
   final Map<ReportPeriodMode, FinanceOverviewPeriodSnapshot> _periodSnapshots =
       <ReportPeriodMode, FinanceOverviewPeriodSnapshot>{};
+  _UpcomingDataKey? _upcomingKey;
+  OverviewUpcomingSummary? _upcomingSummary;
 
   int _presentAllComputeCount = 0;
   int _reconciliationComputeCount = 0;
@@ -528,6 +818,8 @@ class FinanceOverviewCache {
     _periodKey = null;
     _periodCacheTodayIso = null;
     _periodSnapshots.clear();
+    _upcomingKey = null;
+    _upcomingSummary = null;
   }
 
   /// Returns memoized [UnifiedTransactionPresenter.presentAll] output plus the
@@ -727,5 +1019,41 @@ class FinanceOverviewCache {
       recentActivity: recentActivity,
       todayEntryCount: todayEntryCount,
     );
+  }
+
+  /// Returns memoized Upcoming & Due Soon ETB outflow obligations for [state]
+  /// scoped strictly to [today] and `state.effectivePlanningPeriodEnd`.
+  OverviewUpcomingSummary upcomingObligations(
+    FinanceModuleState state, {
+    CalendarDate? today,
+  }) {
+    final effectiveToday = today ?? CalendarDate.today();
+    final todayIso = effectiveToday.toIsoString();
+    final horizonEnd = state.effectivePlanningPeriodEnd;
+    final horizonIso = horizonEnd.toIsoString();
+
+    final cached = _upcomingSummary;
+    if (cached != null &&
+        _upcomingKey != null &&
+        _upcomingKey!.matches(
+          state,
+          todayIso: todayIso,
+          horizonIso: horizonIso,
+        )) {
+      return cached;
+    }
+
+    final summary = buildOverviewUpcomingObligations(
+      state: state,
+      today: effectiveToday,
+      horizonEnd: horizonEnd,
+    );
+    _upcomingKey = _UpcomingDataKey.fromState(
+      state,
+      todayIso: todayIso,
+      horizonIso: horizonIso,
+    );
+    _upcomingSummary = summary;
+    return summary;
   }
 }

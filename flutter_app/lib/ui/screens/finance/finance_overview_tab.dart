@@ -6,6 +6,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
 import '../../../application/finance/finance_controller.dart';
+import '../../../application/finance/finance_overview_snapshot.dart';
 import '../../../application/finance/finance_state.dart';
 import '../../../core/date/shared_date.dart';
 import '../../../core/theme/daywell_theme.dart';
@@ -30,6 +31,7 @@ class FinanceOverviewTab extends StatefulWidget {
   final FinanceController controller;
   final VoidCallback? onOpenTransactions;
   final VoidCallback? onOpenPlan;
+  final VoidCallback? onOpenBillsCommitments;
   final VoidCallback? onOpenSavingsGoals;
   final VoidCallback? onOpenReports;
   final VoidCallback? onOpenAccounts;
@@ -47,6 +49,7 @@ class FinanceOverviewTab extends StatefulWidget {
     required this.controller,
     this.onOpenTransactions,
     this.onOpenPlan,
+    this.onOpenBillsCommitments,
     this.onOpenSavingsGoals,
     this.onOpenReports,
     this.onOpenAccounts,
@@ -85,6 +88,21 @@ class FinanceOverviewTab extends StatefulWidget {
 
   static const ValueKey<String> moreAlertsButtonKey =
       ValueKey<String>('finance_overview_more_alerts_btn');
+
+  static const ValueKey<String> pendingSmsChipKey =
+      ValueKey<String>('finance_overview_pending_sms_chip');
+
+  static const ValueKey<String> pendingSmsChipDismissKey =
+      ValueKey<String>('finance_overview_pending_sms_chip_dismiss');
+
+  static const ValueKey<String> upcomingSectionKey =
+      ValueKey<String>('finance_overview_upcoming_section');
+
+  static const ValueKey<String> seePlanButtonKey =
+      ValueKey<String>('finance_overview_see_plan_btn');
+
+  static ValueKey<String> upcomingItemKey(String id) =>
+      ValueKey<String>('finance_overview_upcoming_item_$id');
 
   static const ValueKey<String> horizonButtonKey =
       ValueKey<String>('finance_overview_horizon_btn');
@@ -150,6 +168,7 @@ class _OverviewAlertItem {
 
 class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
   bool _showLegacyArchive = false;
+  String? _dismissedSmsChipSignature;
 
   Widget _buildScopedContent(BuildContext context) {
     if (DaywellFinanceTheme.isActive(context)) {
@@ -170,6 +189,23 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
 
   VoidCallback? get _openSavingsGoalsCallback =>
       widget.onOpenSavingsGoals ?? widget.onOpenPlan;
+
+  VoidCallback? get _openBillsCommitmentsCallback =>
+      widget.onOpenBillsCommitments ?? widget.onOpenPlan;
+
+  void _openSmsDrafts(BuildContext context) {
+    if (widget.onOpenSmsDrafts != null) {
+      widget.onOpenSmsDrafts!();
+      return;
+    }
+    unawaited(
+      FinanceSmsDraftsSheet.openReviewScreen(
+        context,
+        controller: widget.controller,
+        startInSingleDraftReview: false,
+      ),
+    );
+  }
 
   void Function({String? partyId, String? debtId})? get _openPeopleCallback {
     if (widget.onOpenPeopleBalancesFocus != null) {
@@ -442,6 +478,18 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
       discrepancies: discrepancies,
       horizonLabel: horizonLabel,
     );
+    final upcoming = widget.controller.overviewCache.upcomingObligations(
+      state,
+      today: today,
+    );
+    final bool smsDraftsMaskedByTopAlert = alerts.isNotEmpty &&
+        alerts.first.id != 'sms_drafts' &&
+        state.pendingSmsDraftCount > 0;
+    final String? smsChipSignature = smsDraftsMaskedByTopAlert
+        ? '${alerts.first.id}:${state.pendingSmsDraftCount}'
+        : null;
+    final bool showMaskedSmsChip = smsDraftsMaskedByTopAlert &&
+        smsChipSignature != _dismissedSmsChipSignature;
 
     final Color softSeparator = semantic.separator.withValues(alpha: 0.65);
 
@@ -591,7 +639,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
             softSeparator: softSeparator,
           ),
 
-          // 2. Consolidated Status Strip (+ disclosure sheet for extra notices)
+          // 2. Consolidated Status Strip (+ masked SMS chip & disclosure sheet)
           if (alerts.isNotEmpty) ...[
             SizedBox(height: metrics.spacingCompact),
             DaywellStatusBanner.financeCompact(
@@ -602,10 +650,28 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
               onActionPressed: alerts.first.onActionPressed,
               onDismiss: alerts.first.onDismiss,
             ),
+            if (showMaskedSmsChip) ...[
+              SizedBox(height: metrics.spacingXs),
+              _buildMaskedPendingSmsChip(
+                context,
+                count: state.pendingSmsDraftCount,
+                signature: smsChipSignature!,
+              ),
+            ],
             if (alerts.length > 1) ...[
               SizedBox(height: metrics.spacingXxs),
               _buildMoreAlertsLink(context, alerts.sublist(1)),
             ],
+          ],
+
+          // 2a. Upcoming & Due Soon (collapses completely when empty)
+          if (upcoming.items.isNotEmpty) ...[
+            SizedBox(height: metrics.spacingCompact),
+            _buildUpcomingSection(
+              context,
+              summary: upcoming,
+              today: today,
+            ),
           ],
           SizedBox(height: metrics.spacingCompact),
 
@@ -1039,9 +1105,8 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
           label: 'You Owe',
           formattedValue: FinanceUiFormatters.formatEtbCents(payablesCents),
           valueColor: semantic.expense,
-          semanticHint: openPeople != null
-              ? 'Open payables in People & Balances'
-              : null,
+          semanticHint:
+              openPeople != null ? 'Open payables in People & Balances' : null,
           onTap: openPeople != null
               ? () {
                   final focus = _resolveObligationFocus(
@@ -1222,6 +1287,242 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMaskedPendingSmsChip(
+    BuildContext context, {
+    required int count,
+    required String signature,
+  }) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final label = count == 1
+        ? '1 SMS draft pending · Review'
+        : '$count SMS drafts pending · Review';
+
+    return DaywellCard.finance(
+      padding: EdgeInsets.zero,
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              button: true,
+              label: '$label. Open SMS Inbox.',
+              excludeSemantics: true,
+              onTap: () => _openSmsDrafts(context),
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: FinanceOverviewTab.pendingSmsChipKey,
+                  onTap: () => _openSmsDrafts(context),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: metrics.minTouchTarget,
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: metrics.spacingCompact,
+                        vertical: metrics.spacingXs,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            DaywellIcons.sms,
+                            size: DaywellIconSize.compact,
+                            color: semantic.tint,
+                          ),
+                          SizedBox(width: metrics.spacingSm),
+                          Expanded(
+                            child: Text(
+                              label,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: DaywellTypography.footnote(
+                                color: semantic.labelPrimary,
+                              ).copyWith(fontWeight: FontWeight.w500),
+                            ),
+                          ),
+                          SizedBox(width: metrics.spacingXs),
+                          Icon(
+                            DaywellIcons.chevronRight,
+                            size: DaywellIconSize.xs,
+                            color: semantic.labelTertiary,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Tooltip(
+            message: 'Dismiss notice',
+            child: Semantics(
+              button: true,
+              label: 'Dismiss pending SMS notice',
+              excludeSemantics: true,
+              onTap: () => setState(() {
+                _dismissedSmsChipSignature = signature;
+              }),
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: FinanceOverviewTab.pendingSmsChipDismissKey,
+                  onTap: () => setState(() {
+                    _dismissedSmsChipSignature = signature;
+                  }),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minWidth: metrics.minTouchTarget,
+                      minHeight: metrics.minTouchTarget,
+                    ),
+                    child: Center(
+                      child: Icon(
+                        DaywellIcons.close,
+                        size: DaywellIconSize.xs,
+                        color: semantic.labelTertiary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildUpcomingSection(
+    BuildContext context, {
+    required OverviewUpcomingSummary summary,
+    required CalendarDate today,
+  }) {
+    final metrics = context.daywellMetrics;
+    final openPlan = _openBillsCommitmentsCallback;
+    final subtitle = summary.totalCount > summary.items.length
+        ? 'Showing ${summary.items.length} of ${summary.totalCount}'
+        : null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FinanceSectionBar(
+          key: FinanceOverviewTab.upcomingSectionKey,
+          title: 'Upcoming & Due Soon',
+          count: summary.totalCount,
+          subtitle: subtitle,
+          trailing: openPlan != null
+              ? DaywellButton.finance(
+                  key: FinanceOverviewTab.seePlanButtonKey,
+                  label: 'See Plan',
+                  trailingIcon: DaywellIcons.chevronRight,
+                  variant: DaywellFinanceButtonVariant.plain,
+                  size: DaywellFinanceButtonSize.small,
+                  onPressed: openPlan,
+                )
+              : null,
+        ),
+        SizedBox(height: metrics.spacingSm),
+        DaywellGroupedSection.finance(
+          showSeparators: true,
+          separatorIndent: metrics.spacingMd,
+          cardPadding: EdgeInsets.zero,
+          children: [
+            for (final item in summary.items)
+              _buildUpcomingRow(context, item: item, today: today),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildUpcomingRow(
+    BuildContext context, {
+    required OverviewUpcomingObligation item,
+    required CalendarDate today,
+  }) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final dateLabel = SharedDateFormatter.formatGregorianShort(item.dueDate);
+    final isDueToday = !item.isOverdue && item.dueDate.isSameDay(today);
+    final formattedAmount = FinanceUiFormatters.formatEtbCents(
+      item.amountCents,
+    );
+
+    final statusParts = <String>[
+      if (item.isOverdue)
+        'Overdue · $dateLabel'
+      else if (isDueToday)
+        'Due today · $dateLabel'
+      else
+        'Due $dateLabel',
+      if (item.isPartial) 'Partial',
+      if (item.isRecurring) 'Recurring',
+    ];
+    final statusText = statusParts.join(' · ');
+    final Color statusColor = item.isOverdue
+        ? semantic.error
+        : (isDueToday ? semantic.warning : semantic.labelSecondary);
+    final Color amountColor =
+        item.isOverdue ? semantic.error : semantic.labelPrimary;
+
+    return Semantics(
+      container: true,
+      label: '${item.title}, $statusText, $formattedAmount',
+      excludeSemantics: true,
+      child: Padding(
+        key: FinanceOverviewTab.upcomingItemKey(item.id),
+        padding: EdgeInsets.symmetric(
+          horizontal: metrics.spacingCompact,
+          vertical: metrics.spacingSm,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: DaywellTypography.subhead(
+                      color: semantic.labelPrimary,
+                    ).copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  SizedBox(height: metrics.spacingXxs),
+                  Text(
+                    statusText,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: DaywellTypography.caption1(
+                      color: statusColor,
+                    ).copyWith(
+                      fontWeight: item.isOverdue || isDueToday
+                          ? FontWeight.w500
+                          : FontWeight.w400,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(width: metrics.spacingSm),
+            Text(
+              formattedAmount,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: DaywellTypography.withTabularFigures(
+                DaywellTypography.subhead(color: amountColor),
+              ).copyWith(fontWeight: FontWeight.w600),
+            ),
+          ],
         ),
       ),
     );
