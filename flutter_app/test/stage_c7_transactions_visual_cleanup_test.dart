@@ -342,7 +342,6 @@ void main() {
           _wrapHost(
             FinanceView(
               controller: fixture.financeController,
-              dailyRhythmController: fixture.dailyRhythmController,
               onOpenMore: () {},
             ),
           ),
@@ -993,7 +992,6 @@ void main() {
           _wrapHost(
             FinanceView(
               controller: fixture.financeController,
-              dailyRhythmController: fixture.dailyRhythmController,
               onOpenMore: () {},
             ),
           ),
@@ -1076,7 +1074,6 @@ void main() {
           _wrapHost(
             FinanceView(
               controller: fixture.financeController,
-              dailyRhythmController: fixture.dailyRhythmController,
               onOpenMore: () {},
             ),
           ),
