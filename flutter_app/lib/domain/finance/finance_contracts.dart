@@ -506,6 +506,20 @@ abstract class IFinanceRepository
   /// Persists dismissal of the historical non-ETB preservation notice.
   Future<void> dismissLegacyNonEtbNotice();
 
+  /// Reads persisted Overview scope preferences (`planningPeriodEnd` and
+  /// `overviewPeriodMode`) from SQLite `app_settings`, falling back safely on
+  /// missing or invalid stored values.
+  Future<({CalendarDate? planningPeriodEnd, ReportPeriodMode overviewPeriodMode})>
+      getOverviewPreferences();
+
+  /// Persists (or clears when `null`) the user's Finance planning horizon date
+  /// in SQLite `app_settings`.
+  Future<void> setPlanningPeriodEnd(CalendarDate? date);
+
+  /// Persists the user's preferred Finance Overview reporting period mode in
+  /// SQLite `app_settings`.
+  Future<void> setOverviewPeriodMode(ReportPeriodMode mode);
+
   /// Reads the latest v7 ledger migration diagnostic report, if any.
   Future<MigrationDiagnosticReport?> getLatestMigrationReport();
 

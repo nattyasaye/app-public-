@@ -8,7 +8,6 @@ import '../../../application/finance/finance_controller.dart';
 import '../../../application/finance/finance_state.dart';
 import '../../../core/date/shared_date.dart';
 import '../../../core/theme/daywell_theme.dart';
-import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/finance_models.dart';
 import '../../../domain/finance/finance_reconciliation.dart';
 import '../../../domain/finance/unified_transaction_presenter.dart';
@@ -30,10 +29,14 @@ class FinanceOverviewTab extends StatefulWidget {
   final VoidCallback? onOpenPlan;
   final VoidCallback? onOpenReports;
   final VoidCallback? onOpenAccounts;
+  final void Function({String? accountId})? onOpenAccount;
   final VoidCallback? onOpenMoreTab;
   final VoidCallback? onOpenSmsDrafts;
   final VoidCallback? onOpenLegacyArchive;
   final VoidCallback? onOpenPeopleBalances;
+  final void Function({String? partyId, String? debtId})?
+      onOpenPeopleBalancesFocus;
+  final bool listenToController;
 
   const FinanceOverviewTab({
     super.key,
@@ -42,10 +45,13 @@ class FinanceOverviewTab extends StatefulWidget {
     this.onOpenPlan,
     this.onOpenReports,
     this.onOpenAccounts,
+    this.onOpenAccount,
     this.onOpenMoreTab,
     this.onOpenSmsDrafts,
     this.onOpenLegacyArchive,
     this.onOpenPeopleBalances,
+    this.onOpenPeopleBalancesFocus,
+    this.listenToController = true,
   });
 
   static const ValueKey<String> moreAlertsButtonKey =
@@ -99,18 +105,42 @@ class _OverviewAlertItem {
 class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
   bool _showLegacyArchive = false;
 
+  Widget _buildScopedContent(BuildContext context) {
+    if (DaywellFinanceTheme.isActive(context)) {
+      return _buildContent(context);
+    }
+    return FinanceThemeScope(
+      child: Builder(builder: _buildContent),
+    );
+  }
+
+  void _openAccount({String? accountId}) {
+    if (widget.onOpenAccount != null) {
+      widget.onOpenAccount!(accountId: accountId);
+    } else {
+      widget.onOpenAccounts?.call();
+    }
+  }
+
+  void Function({String? partyId, String? debtId})? get _openPeopleCallback {
+    if (widget.onOpenPeopleBalancesFocus != null) {
+      return widget.onOpenPeopleBalancesFocus;
+    }
+    if (widget.onOpenPeopleBalances != null) {
+      return ({String? partyId, String? debtId}) =>
+          widget.onOpenPeopleBalances!();
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (!widget.listenToController) {
+      return _buildScopedContent(context);
+    }
     return ListenableBuilder(
       listenable: widget.controller,
-      builder: (BuildContext context, _) {
-        if (DaywellFinanceTheme.isActive(context)) {
-          return _buildContent(context);
-        }
-        return FinanceThemeScope(
-          child: Builder(builder: _buildContent),
-        );
-      },
+      builder: (BuildContext context, _) => _buildScopedContent(context),
     );
   }
 
@@ -163,8 +193,18 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
           title: '${discrepancies.length} account balance(s) differ from '
               'latest SMS',
           message: 'Compare SMS and recorded balances in Accounts.',
-          actionLabel: widget.onOpenAccounts != null ? 'Check Accounts' : null,
-          onActionPressed: widget.onOpenAccounts,
+          actionLabel:
+              (widget.onOpenAccount != null || widget.onOpenAccounts != null)
+                  ? 'Check Accounts'
+                  : null,
+          onActionPressed:
+              (widget.onOpenAccount != null || widget.onOpenAccounts != null)
+                  ? () => _openAccount(
+                        accountId: discrepancies.length == 1
+                            ? discrepancies.first.account.id
+                            : null,
+                      )
+                  : null,
         ),
       );
     }
@@ -242,91 +282,21 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     final legacyNonEtbAccounts = state.legacyNonEtbAccounts;
     final legacyEntriesCount = state.legacyNonEtbEntryCount;
 
-    final summaries = FinanceReconciliationHelper.buildAccountSummaries(
-      accounts: state.accounts,
-      entries: state.journalEntries,
-      postings: state.postings,
-      smsDrafts: state.smsDrafts,
-    );
-    final discrepancies =
-        summaries.where((s) => s.isDiscrepancy).toList(growable: false);
-
-    final today = CalendarDate.today();
-    final todayIso = today.toIsoString();
-    final monthPeriod = DoubleEntryEngine.resolveReportPeriodWithComparison(
-      mode: ReportPeriodMode.thisMonth,
-      todayIso: todayIso,
-    );
-    final monthReport = DoubleEntryEngine.calculatePeriodComparisonReport(
-      period: monthPeriod,
-      accounts: state.accounts,
-      entries: state.journalEntries,
-      postings: state.postings,
-      debts: state.debts,
-      allocations: state.settlementAllocations,
-    );
-    final monthCategories = DoubleEntryEngine.calculateCanonicalCategorySpend(
-      entries: state.journalEntries,
-      postings: state.postings,
-      accounts: state.accounts,
-      categories: state.categories,
-      debts: state.debts,
-      allocations: state.settlementAllocations,
-      startDateIso: monthPeriod.currentStart,
-      endDateIso: monthPeriod.currentEnd,
-    );
-
-    final trendPoints = <({
-      CalendarDate date,
-      int incomeCents,
-      int expenseCents,
-    })>[
-      for (var offset = 6; offset >= 0; offset--)
-        () {
-          final day = today.subtractDays(offset);
-          final pnl = state.occurrencePnlForRange(day, day);
-          return (
-            date: day,
-            incomeCents: math.max(0, pnl.incomeCents),
-            expenseCents: math.max(0, pnl.expenseCents),
-          );
-        }(),
-    ];
-    final hasTrendActivity = trendPoints.any(
-      (p) => p.incomeCents > 0 || p.expenseCents > 0,
-    );
-
-    final allActiveEtb = UnifiedTransactionPresenter.presentAll(
-      accounts: state.accounts,
-      entries: state.journalEntries,
-      postings: state.postings,
-      categories: state.categories,
-      parties: state.parties,
-      debts: state.debts,
-      allocations: state.settlementAllocations,
-      commitments: state.commitments,
-      commitmentSettlements: state.commitmentSettlements,
-      smsDrafts: state.smsDrafts,
-    )
-        .where((vm) => vm.isEtb && !vm.isVoided && !vm.isSuperseded)
-        .toList(growable: false)
-      ..sort((a, b) {
-        final dateCmp = b.occurrenceDate.compareTo(a.occurrenceDate);
-        if (dateCmp != 0) return dateCmp;
-        return b.createdAt.compareTo(a.createdAt);
-      });
-    final visibleRecentActivity = allActiveEtb.take(4).toList(growable: false);
-    final todayEntryCount =
-        allActiveEtb.where((vm) => vm.occurrenceDate == todayIso).length;
+    final snapshot = widget.controller.overviewCache.overviewSnapshot(state);
+    final discrepancies = snapshot.reconciliation.discrepancies;
+    final today = snapshot.today;
+    final monthPeriod = snapshot.monthSnapshot.period;
+    final monthReport = snapshot.monthSnapshot.comparison;
+    final monthCategories = snapshot.monthSnapshot.categorySpend;
+    final trendPoints = snapshot.sevenDayTrend;
+    final hasTrendActivity = snapshot.hasTrendActivity;
+    final visibleRecentActivity = snapshot.recentActivity;
+    final todayEntryCount = snapshot.todayEntryCount;
     final spendingDisplayRows = buildOverviewSpendingDisplayRows(
       report: monthCategories,
       maxTopCategories: 4,
     );
-    final void Function({String? partyId, String? debtId})? openPeople =
-        widget.onOpenPeopleBalances != null
-            ? ({String? partyId, String? debtId}) =>
-                widget.onOpenPeopleBalances!()
-            : null;
+    final openPeople = _openPeopleCallback;
 
     final horizonLabel = SharedDateFormatter.formatGregorianShort(
       state.effectivePlanningPeriodEnd,
@@ -534,6 +504,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
               FinanceCashFlowSheet.show(
                 context,
                 controller: widget.controller,
+                initialPeriodMode: state.overviewPeriodMode,
                 onOpenReports: widget.onOpenReports,
                 onOpenSmsDrafts: widget.onOpenSmsDrafts,
                 onOpenPeopleBalances: openPeople,
@@ -565,6 +536,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                   FinanceSpendingBreakdownSheet.show(
                     context,
                     controller: widget.controller,
+                    initialPeriodMode: state.overviewPeriodMode,
                     onOpenReports: widget.onOpenReports,
                     onOpenSmsDrafts: widget.onOpenSmsDrafts,
                     onOpenPeopleBalances: openPeople,
@@ -581,6 +553,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                 FinanceSpendingBreakdownSheet.show(
                   context,
                   controller: widget.controller,
+                  initialPeriodMode: state.overviewPeriodMode,
                   onOpenReports: widget.onOpenReports,
                   onOpenSmsDrafts: widget.onOpenSmsDrafts,
                   onOpenPeopleBalances: openPeople,
@@ -625,6 +598,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                   FinanceTrendSheet.show(
                     context,
                     controller: widget.controller,
+                    initialPeriodMode: state.overviewPeriodMode,
                     onOpenReports: widget.onOpenReports,
                     onOpenSmsDrafts: widget.onOpenSmsDrafts,
                     onOpenPeopleBalances: openPeople,
@@ -641,6 +615,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                 FinanceTrendSheet.show(
                   context,
                   controller: widget.controller,
+                  initialPeriodMode: state.overviewPeriodMode,
                   onOpenReports: widget.onOpenReports,
                   onOpenSmsDrafts: widget.onOpenSmsDrafts,
                   onOpenPeopleBalances: openPeople,
@@ -813,7 +788,9 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
             label: 'Reset Month',
             variant: DaywellFinanceButtonVariant.plain,
             size: DaywellFinanceButtonSize.small,
-            onPressed: () => widget.controller.setPlanningPeriodEnd(null),
+            onPressed: () => unawaited(
+              widget.controller.setPlanningPeriodEnd(null),
+            ),
           ),
       ],
     );
@@ -841,7 +818,8 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
         breakdown.vaultSavingsCents,
       ),
     );
-    final Widget owedCell = widget.onOpenPeopleBalances != null
+    final openPeople = _openPeopleCallback;
+    final Widget owedCell = openPeople != null
         ? _buildOwedToYouLink(
             context,
             receivablesCents: breakdown.receivablesCents,
@@ -953,7 +931,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
         child: InkWell(
           key: const ValueKey<String>('finance_overview_owed_to_you_btn'),
           borderRadius: BorderRadius.circular(metrics.smallRadius),
-          onTap: widget.onOpenPeopleBalances,
+          onTap: () => _openPeopleCallback?.call(),
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: metrics.minTouchTarget),
             child: Align(
@@ -1339,7 +1317,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                 Expanded(
                   child: ExcludeSemantics(
                     child: Text(
-                      point.date.shortEnglishWeekdayName.substring(0, 1),
+                      point.date.shortEnglishWeekdayName,
                       textAlign: TextAlign.center,
                       style: DaywellTypography.caption1(
                         color: semantic.labelTertiary,
@@ -1465,6 +1443,8 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
           context,
           controller: widget.controller,
           initialEntryId: vm.entryId,
+          onOpenSmsDrafts: widget.onOpenSmsDrafts,
+          onOpenPeopleBalances: _openPeopleCallback,
         ),
       ),
       onLongPress: () => unawaited(
@@ -1472,6 +1452,8 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
           context,
           controller: widget.controller,
           vm: vm,
+          onOpenSmsDrafts: widget.onOpenSmsDrafts,
+          onOpenPeopleBalances: _openPeopleCallback,
         ),
       ),
       customSemanticsActions: {
@@ -1480,6 +1462,8 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                 context,
                 controller: widget.controller,
                 vm: vm,
+                onOpenSmsDrafts: widget.onOpenSmsDrafts,
+                onOpenPeopleBalances: _openPeopleCallback,
               ),
             ),
       },
@@ -1497,14 +1481,9 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
             final semantic = ctx.daywellColors;
             final metrics = ctx.daywellMetrics;
             final state = widget.controller.state;
-            final summaries = FinanceReconciliationHelper.buildAccountSummaries(
-              accounts: state.accounts,
-              entries: state.journalEntries,
-              postings: state.postings,
-              smsDrafts: state.smsDrafts,
-            );
-            final discrepancies =
-                summaries.where((s) => s.isDiscrepancy).toList(growable: false);
+            final discrepancies = widget.controller.overviewCache
+                .reconciliation(state)
+                .discrepancies;
             final horizonLabel = SharedDateFormatter.formatGregorianShort(
               state.effectivePlanningPeriodEnd,
             );
@@ -1589,7 +1568,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
       initialDate: state.effectivePlanningPeriodEnd,
     );
     if (picked != null) {
-      widget.controller.setPlanningPeriodEnd(picked);
+      unawaited(widget.controller.setPlanningPeriodEnd(picked));
     }
   }
 

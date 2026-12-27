@@ -145,6 +145,94 @@ class DriftFinanceRepository implements IFinanceRepository {
         );
   }
 
+  static const String planningHorizonKey = 'daywell_finance_planning_horizon';
+  static const String overviewPeriodModeKey =
+      'daywell_finance_overview_period_mode_v1';
+
+  static ReportPeriodMode _parseOverviewPeriodMode(String? raw) {
+    final normalized = raw?.trim();
+    if (normalized == null || normalized.isEmpty) {
+      return ReportPeriodMode.thisMonth;
+    }
+    return switch (normalized) {
+      'thisMonth' => ReportPeriodMode.thisMonth,
+      'ethiopianMonth' => ReportPeriodMode.ethiopianMonth,
+      'last30Days' => ReportPeriodMode.last30Days,
+      'thisYear' => ReportPeriodMode.thisYear,
+      _ => ReportPeriodMode.thisMonth,
+    };
+  }
+
+  static ReportPeriodMode _normalizeOverviewPeriodMode(ReportPeriodMode mode) {
+    return switch (mode) {
+      ReportPeriodMode.thisMonth ||
+      ReportPeriodMode.ethiopianMonth ||
+      ReportPeriodMode.last30Days ||
+      ReportPeriodMode.thisYear =>
+        mode,
+      ReportPeriodMode.custom => ReportPeriodMode.thisMonth,
+    };
+  }
+
+  @override
+  Future<({CalendarDate? planningPeriodEnd, ReportPeriodMode overviewPeriodMode})>
+      getOverviewPreferences() async {
+    final horizonRow = await (_db.select(_db.appSettings)
+          ..where((tbl) => tbl.key.equals(planningHorizonKey)))
+        .getSingleOrNull();
+    final modeRow = await (_db.select(_db.appSettings)
+          ..where((tbl) => tbl.key.equals(overviewPeriodModeKey)))
+        .getSingleOrNull();
+
+    final planningPeriodEnd = CalendarDate.tryParse(horizonRow?.value);
+    final overviewPeriodMode = _parseOverviewPeriodMode(modeRow?.value);
+
+    return (
+      planningPeriodEnd: planningPeriodEnd,
+      overviewPeriodMode: overviewPeriodMode,
+    );
+  }
+
+  @override
+  Future<void> setPlanningPeriodEnd(CalendarDate? date) async {
+    final existing = await (_db.select(_db.appSettings)
+          ..where((tbl) => tbl.key.equals(planningHorizonKey)))
+        .getSingleOrNull();
+    if (date == null) {
+      if (existing == null) return;
+      await (_db.delete(_db.appSettings)
+            ..where((tbl) => tbl.key.equals(planningHorizonKey)))
+          .go();
+      return;
+    }
+    final iso = date.toIsoString();
+    if (existing?.value == iso) return;
+    await _db.into(_db.appSettings).insertOnConflictUpdate(
+          AppSettingsCompanion.insert(
+            key: planningHorizonKey,
+            value: iso,
+            updatedAt: EthiopiaClock.nowUtc(),
+          ),
+        );
+  }
+
+  @override
+  Future<void> setOverviewPeriodMode(ReportPeriodMode mode) async {
+    final normalized = _normalizeOverviewPeriodMode(mode);
+    final targetValue = normalized.name;
+    final existing = await (_db.select(_db.appSettings)
+          ..where((tbl) => tbl.key.equals(overviewPeriodModeKey)))
+        .getSingleOrNull();
+    if (existing?.value == targetValue) return;
+    await _db.into(_db.appSettings).insertOnConflictUpdate(
+          AppSettingsCompanion.insert(
+            key: overviewPeriodModeKey,
+            value: targetValue,
+            updatedAt: EthiopiaClock.nowUtc(),
+          ),
+        );
+  }
+
   @override
   Future<String> exportFinanceOnlyJson() async {
     final map =

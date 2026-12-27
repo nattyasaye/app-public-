@@ -4,7 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../application/finance/finance_controller.dart';
-import '../../../application/finance/finance_state.dart';
+import '../../../application/finance/finance_overview_snapshot.dart';
 import '../../../core/date/shared_date.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
@@ -13,6 +13,9 @@ import '../../screens/finance/finance_formatters.dart';
 import '../shared_ui_widgets.dart';
 import 'finance_shared_widgets.dart';
 import 'finance_transaction_detail_sheet.dart';
+
+export '../../../application/finance/finance_overview_snapshot.dart'
+    show FinanceOverviewTrendBucket, buildOverviewTrendBuckets;
 
 /// Shared period options surfaced inside interactive Overview insight sheets.
 const List<DaywellSegmentOption<ReportPeriodMode>> _overviewPeriodOptions =
@@ -59,32 +62,6 @@ class FinanceSpendingDisplayRow {
     required this.categoryIds,
     this.isOther = false,
   });
-}
-
-/// Real-data interval bucket used inside Cash Flow and Financial Trend sheets.
-@immutable
-class FinanceOverviewTrendBucket {
-  final int index;
-  final String label;
-  final String shortLabel;
-  final CalendarDate start;
-  final CalendarDate end;
-  final int incomeCents;
-  final int expenseCents;
-  final int netCents;
-
-  const FinanceOverviewTrendBucket({
-    required this.index,
-    required this.label,
-    required this.shortLabel,
-    required this.start,
-    required this.end,
-    required this.incomeCents,
-    required this.expenseCents,
-    required this.netCents,
-  });
-
-  bool get hasActivity => incomeCents > 0 || expenseCents > 0;
 }
 
 /// Builds concise top-N categories plus an accurate `"Other"` remainder row.
@@ -155,96 +132,10 @@ Set<String> _collectCategorySubtreeIds(CategorySpendRow row) {
   return ids;
 }
 
-/// Builds real-data weekly or monthly buckets matching [period].
-List<FinanceOverviewTrendBucket> buildOverviewTrendBuckets({
-  required FinanceModuleState state,
-  required ResolvedReportPeriod period,
-}) {
-  final start = CalendarDate.tryParse(period.currentStart);
-  final end = CalendarDate.tryParse(period.currentEnd);
-  if (start == null || end == null || end.isBefore(start)) {
-    return const <FinanceOverviewTrendBucket>[];
-  }
-
-  final buckets = <FinanceOverviewTrendBucket>[];
-  var index = 0;
-
-  if (period.mode == ReportPeriodMode.thisYear) {
-    var cursor = start.startOfGregorianMonth;
-    while (!cursor.isAfter(end)) {
-      final bucketStart = cursor.isBefore(start) ? start : cursor;
-      final monthEnd = cursor.endOfGregorianMonth;
-      final bucketEnd = monthEnd.isAfter(end) ? end : monthEnd;
-      final pnl = state.occurrencePnlForRange(bucketStart, bucketEnd);
-      buckets.add(
-        FinanceOverviewTrendBucket(
-          index: index++,
-          label: '${cursor.gregorianFullMonthName} ${cursor.year}',
-          shortLabel: cursor.gregorianShortMonthName.substring(0, 1),
-          start: bucketStart,
-          end: bucketEnd,
-          incomeCents: math.max(0, pnl.incomeCents),
-          expenseCents: math.max(0, pnl.expenseCents),
-          netCents: pnl.netCashflowCents,
-        ),
-      );
-      cursor = cursor.nextGregorianMonth().startOfGregorianMonth;
-    }
-    return buckets;
-  }
-
-  final totalDays = end.differenceInDays(start) + 1;
-  if (totalDays <= 7) {
-    var cursor = start;
-    while (!cursor.isAfter(end)) {
-      final pnl = state.occurrencePnlForRange(cursor, cursor);
-      buckets.add(
-        FinanceOverviewTrendBucket(
-          index: index++,
-          label: SharedDateFormatter.formatGregorianShort(cursor),
-          shortLabel: cursor.shortEnglishWeekdayName.substring(0, 1),
-          start: cursor,
-          end: cursor,
-          incomeCents: math.max(0, pnl.incomeCents),
-          expenseCents: math.max(0, pnl.expenseCents),
-          netCents: pnl.netCashflowCents,
-        ),
-      );
-      cursor = cursor.addDays(1);
-    }
-    return buckets;
-  }
-
-  var cursor = start;
-  while (!cursor.isAfter(end)) {
-    final chunkEnd = cursor.addDays(6);
-    final bucketEnd = chunkEnd.isAfter(end) ? end : chunkEnd;
-    final pnl = state.occurrencePnlForRange(cursor, bucketEnd);
-    final startLabel = '${cursor.gregorianShortMonthName} ${cursor.day}';
-    final endLabel = bucketEnd.isSameDay(cursor)
-        ? startLabel
-        : '${bucketEnd.gregorianShortMonthName} ${bucketEnd.day}';
-    buckets.add(
-      FinanceOverviewTrendBucket(
-        index: index++,
-        label: bucketEnd.isSameDay(cursor)
-            ? startLabel
-            : '$startLabel – $endLabel',
-        shortLabel: 'W$index',
-        start: cursor,
-        end: bucketEnd,
-        incomeCents: math.max(0, pnl.incomeCents),
-        expenseCents: math.max(0, pnl.expenseCents),
-        netCents: pnl.netCashflowCents,
-      ),
-    );
-    cursor = bucketEnd.addDays(1);
-  }
-  return buckets;
-}
-
 /// Filters active ETB transactions inside `[startIso, endIso]`, optionally
-/// restricted to expense-bearing categories (excluding internal transfers).
+/// restricted to expense-bearing categories (including `expenseRefund` entries
+/// so drill-downs match net category spending while excluding internal
+/// transfers and unrelated inflows).
 List<UnifiedTransactionViewModel> filterOverviewTransactions({
   required List<UnifiedTransactionViewModel> viewModels,
   required String startIso,
@@ -259,12 +150,15 @@ List<UnifiedTransactionViewModel> filterOverviewTransactions({
       return false;
     }
     if (expensesOnly) {
+      final isRefund =
+          vm.transactionType == UnifiedTransactionType.expenseRefund ||
+              vm.isRefundEntry;
       if (vm.direction == UnifiedFinancialDirection.internalTransfer ||
-          vm.direction == UnifiedFinancialDirection.inflow) {
+          (!isRefund && vm.direction == UnifiedFinancialDirection.inflow)) {
         return false;
       }
-      final isExpenseType = vm.transactionType ==
-              UnifiedTransactionType.expense ||
+      final isExpenseType = isRefund ||
+          vm.transactionType == UnifiedTransactionType.expense ||
           vm.transactionType == UnifiedTransactionType.manualSplitExpense ||
           vm.transactionType == UnifiedTransactionType.smsSplitExpense ||
           vm.transactionType == UnifiedTransactionType.thirdPartyPaidExpense ||
@@ -297,6 +191,7 @@ List<UnifiedTransactionViewModel> filterOverviewTransactions({
 class FinanceCashFlowSheet extends StatefulWidget {
   final FinanceController controller;
   final ScrollController scrollController;
+  final ReportPeriodMode? initialPeriodMode;
   final VoidCallback? onOpenReports;
   final VoidCallback? onOpenSmsDrafts;
   final void Function({String? partyId, String? debtId})? onOpenPeopleBalances;
@@ -305,6 +200,7 @@ class FinanceCashFlowSheet extends StatefulWidget {
     super.key,
     required this.controller,
     required this.scrollController,
+    this.initialPeriodMode,
     this.onOpenReports,
     this.onOpenSmsDrafts,
     this.onOpenPeopleBalances,
@@ -318,6 +214,7 @@ class FinanceCashFlowSheet extends StatefulWidget {
   static Future<void> show(
     BuildContext context, {
     required FinanceController controller,
+    ReportPeriodMode? initialPeriodMode,
     VoidCallback? onOpenReports,
     VoidCallback? onOpenSmsDrafts,
     void Function({String? partyId, String? debtId})? onOpenPeopleBalances,
@@ -333,6 +230,7 @@ class FinanceCashFlowSheet extends StatefulWidget {
         return FinanceCashFlowSheet(
           controller: controller,
           scrollController: scroll,
+          initialPeriodMode: initialPeriodMode,
           onOpenReports: onOpenReports,
           onOpenSmsDrafts: onOpenSmsDrafts,
           onOpenPeopleBalances: onOpenPeopleBalances,
@@ -346,7 +244,15 @@ class FinanceCashFlowSheet extends StatefulWidget {
 }
 
 class _FinanceCashFlowSheetState extends State<FinanceCashFlowSheet> {
-  ReportPeriodMode _periodMode = ReportPeriodMode.thisMonth;
+  late ReportPeriodMode _periodMode;
+
+  @override
+  void initState() {
+    super.initState();
+    _periodMode = normalizeOverviewPeriodMode(
+      widget.initialPeriodMode ?? widget.controller.state.overviewPeriodMode,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -357,26 +263,21 @@ class _FinanceCashFlowSheetState extends State<FinanceCashFlowSheet> {
         final semantic = context.daywellColors;
         final metrics = context.daywellMetrics;
         final hairline = context.daywellHairline;
-        final todayIso = CalendarDate.today().toIsoString();
 
-        final period = DoubleEntryEngine.resolveReportPeriodWithComparison(
+        final periodSnapshot = widget.controller.overviewCache.periodSnapshot(
+          state,
           mode: _periodMode,
-          todayIso: todayIso,
         );
-        final report = DoubleEntryEngine.calculatePeriodComparisonReport(
-          period: period,
-          accounts: state.accounts,
-          entries: state.journalEntries,
-          postings: state.postings,
-          debts: state.debts,
-          allocations: state.settlementAllocations,
-        );
-        final buckets = buildOverviewTrendBuckets(state: state, period: period);
+        final period = periodSnapshot.period;
+        final report = periodSnapshot.comparison;
+        final buckets = periodSnapshot.buckets;
         final hasTrendActivity = buckets.any((b) => b.hasActivity);
         final hasPreviousData = report.previousOccurrence.incomeCents > 0 ||
             report.previousOccurrence.expenseCents > 0;
 
-        final allVms = _presentAll(state);
+        final allVms = widget.controller.overviewCache
+            .presentedTransactions(state)
+            .allViewModels;
         final periodEntries = filterOverviewTransactions(
           viewModels: allVms,
           startIso: period.currentStart,
@@ -409,7 +310,10 @@ class _FinanceCashFlowSheetState extends State<FinanceCashFlowSheet> {
               options: _overviewPeriodOptions,
               selectedValue: _periodMode,
               semanticLabel: 'Cash flow period',
-              onChanged: (mode) => setState(() => _periodMode = mode),
+              onChanged: (mode) {
+                setState(() => _periodMode = mode);
+                unawaited(widget.controller.setOverviewPeriodMode(mode));
+              },
             ),
             SizedBox(height: metrics.spacingMd),
             DaywellCard.finance(
@@ -553,6 +457,7 @@ class _FinanceCashFlowSheetState extends State<FinanceCashFlowSheet> {
 class FinanceSpendingBreakdownSheet extends StatefulWidget {
   final FinanceController controller;
   final ScrollController scrollController;
+  final ReportPeriodMode? initialPeriodMode;
   final VoidCallback? onOpenReports;
   final VoidCallback? onOpenSmsDrafts;
   final void Function({String? partyId, String? debtId})? onOpenPeopleBalances;
@@ -561,6 +466,7 @@ class FinanceSpendingBreakdownSheet extends StatefulWidget {
     super.key,
     required this.controller,
     required this.scrollController,
+    this.initialPeriodMode,
     this.onOpenReports,
     this.onOpenSmsDrafts,
     this.onOpenPeopleBalances,
@@ -577,6 +483,7 @@ class FinanceSpendingBreakdownSheet extends StatefulWidget {
   static Future<void> show(
     BuildContext context, {
     required FinanceController controller,
+    ReportPeriodMode? initialPeriodMode,
     VoidCallback? onOpenReports,
     VoidCallback? onOpenSmsDrafts,
     void Function({String? partyId, String? debtId})? onOpenPeopleBalances,
@@ -592,6 +499,7 @@ class FinanceSpendingBreakdownSheet extends StatefulWidget {
         return FinanceSpendingBreakdownSheet(
           controller: controller,
           scrollController: scroll,
+          initialPeriodMode: initialPeriodMode,
           onOpenReports: onOpenReports,
           onOpenSmsDrafts: onOpenSmsDrafts,
           onOpenPeopleBalances: onOpenPeopleBalances,
@@ -607,8 +515,16 @@ class FinanceSpendingBreakdownSheet extends StatefulWidget {
 
 class _FinanceSpendingBreakdownSheetState
     extends State<FinanceSpendingBreakdownSheet> {
-  ReportPeriodMode _periodMode = ReportPeriodMode.thisMonth;
+  late ReportPeriodMode _periodMode;
   String? _selectedRowId;
+
+  @override
+  void initState() {
+    super.initState();
+    _periodMode = normalizeOverviewPeriodMode(
+      widget.initialPeriodMode ?? widget.controller.state.overviewPeriodMode,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -618,31 +534,14 @@ class _FinanceSpendingBreakdownSheetState
         final state = widget.controller.state;
         final semantic = context.daywellColors;
         final metrics = context.daywellMetrics;
-        final todayIso = CalendarDate.today().toIsoString();
 
-        final period = DoubleEntryEngine.resolveReportPeriodWithComparison(
+        final periodSnapshot = widget.controller.overviewCache.periodSnapshot(
+          state,
           mode: _periodMode,
-          todayIso: todayIso,
         );
-        final categoryReport =
-            DoubleEntryEngine.calculateCanonicalCategorySpend(
-          entries: state.journalEntries,
-          postings: state.postings,
-          accounts: state.accounts,
-          categories: state.categories,
-          debts: state.debts,
-          allocations: state.settlementAllocations,
-          startDateIso: period.currentStart,
-          endDateIso: period.currentEnd,
-        );
-        final comparison = DoubleEntryEngine.calculatePeriodComparisonReport(
-          period: period,
-          accounts: state.accounts,
-          entries: state.journalEntries,
-          postings: state.postings,
-          debts: state.debts,
-          allocations: state.settlementAllocations,
-        );
+        final period = periodSnapshot.period;
+        final categoryReport = periodSnapshot.categorySpend;
+        final comparison = periodSnapshot.comparison;
 
         final displayRows = buildOverviewSpendingDisplayRows(
           report: categoryReport,
@@ -658,7 +557,9 @@ class _FinanceSpendingBreakdownSheetState
           }
         }
 
-        final allVms = _presentAll(state);
+        final allVms = widget.controller.overviewCache
+            .presentedTransactions(state)
+            .allViewModels;
         final entries = filterOverviewTransactions(
           viewModels: allVms,
           startIso: period.currentStart,
@@ -690,10 +591,13 @@ class _FinanceSpendingBreakdownSheetState
               options: _overviewPeriodOptions,
               selectedValue: _periodMode,
               semanticLabel: 'Spending period',
-              onChanged: (mode) => setState(() {
-                _periodMode = mode;
-                _selectedRowId = null;
-              }),
+              onChanged: (mode) {
+                setState(() {
+                  _periodMode = mode;
+                  _selectedRowId = null;
+                });
+                unawaited(widget.controller.setOverviewPeriodMode(mode));
+              },
             ),
             SizedBox(height: metrics.spacingMd),
             DaywellCard.finance(
@@ -886,6 +790,7 @@ class _FinanceSpendingBreakdownSheetState
 class FinanceTrendSheet extends StatefulWidget {
   final FinanceController controller;
   final ScrollController scrollController;
+  final ReportPeriodMode? initialPeriodMode;
   final VoidCallback? onOpenReports;
   final VoidCallback? onOpenSmsDrafts;
   final void Function({String? partyId, String? debtId})? onOpenPeopleBalances;
@@ -894,6 +799,7 @@ class FinanceTrendSheet extends StatefulWidget {
     super.key,
     required this.controller,
     required this.scrollController,
+    this.initialPeriodMode,
     this.onOpenReports,
     this.onOpenSmsDrafts,
     this.onOpenPeopleBalances,
@@ -910,6 +816,7 @@ class FinanceTrendSheet extends StatefulWidget {
   static Future<void> show(
     BuildContext context, {
     required FinanceController controller,
+    ReportPeriodMode? initialPeriodMode,
     VoidCallback? onOpenReports,
     VoidCallback? onOpenSmsDrafts,
     void Function({String? partyId, String? debtId})? onOpenPeopleBalances,
@@ -925,6 +832,7 @@ class FinanceTrendSheet extends StatefulWidget {
         return FinanceTrendSheet(
           controller: controller,
           scrollController: scroll,
+          initialPeriodMode: initialPeriodMode,
           onOpenReports: onOpenReports,
           onOpenSmsDrafts: onOpenSmsDrafts,
           onOpenPeopleBalances: onOpenPeopleBalances,
@@ -938,8 +846,16 @@ class FinanceTrendSheet extends StatefulWidget {
 }
 
 class _FinanceTrendSheetState extends State<FinanceTrendSheet> {
-  ReportPeriodMode _periodMode = ReportPeriodMode.last30Days;
+  late ReportPeriodMode _periodMode;
   int? _selectedBucketIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _periodMode = normalizeOverviewPeriodMode(
+      widget.initialPeriodMode ?? widget.controller.state.overviewPeriodMode,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -949,21 +865,14 @@ class _FinanceTrendSheetState extends State<FinanceTrendSheet> {
         final state = widget.controller.state;
         final semantic = context.daywellColors;
         final metrics = context.daywellMetrics;
-        final todayIso = CalendarDate.today().toIsoString();
 
-        final period = DoubleEntryEngine.resolveReportPeriodWithComparison(
+        final periodSnapshot = widget.controller.overviewCache.periodSnapshot(
+          state,
           mode: _periodMode,
-          todayIso: todayIso,
         );
-        final comparison = DoubleEntryEngine.calculatePeriodComparisonReport(
-          period: period,
-          accounts: state.accounts,
-          entries: state.journalEntries,
-          postings: state.postings,
-          debts: state.debts,
-          allocations: state.settlementAllocations,
-        );
-        final buckets = buildOverviewTrendBuckets(state: state, period: period);
+        final period = periodSnapshot.period;
+        final comparison = periodSnapshot.comparison;
+        final buckets = periodSnapshot.buckets;
         FinanceOverviewTrendBucket? selectedBucket;
         if (_selectedBucketIndex != null &&
             _selectedBucketIndex! >= 0 &&
@@ -978,7 +887,9 @@ class _FinanceTrendSheetState extends State<FinanceTrendSheet> {
         final rangeStart =
             selectedBucket?.start.toIsoString() ?? period.currentStart;
         final rangeEnd = selectedBucket?.end.toIsoString() ?? period.currentEnd;
-        final allVms = _presentAll(state);
+        final allVms = widget.controller.overviewCache
+            .presentedTransactions(state)
+            .allViewModels;
         final entries = filterOverviewTransactions(
           viewModels: allVms,
           startIso: rangeStart,
@@ -1006,10 +917,13 @@ class _FinanceTrendSheetState extends State<FinanceTrendSheet> {
               options: _overviewPeriodOptions,
               selectedValue: _periodMode,
               semanticLabel: 'Trend period',
-              onChanged: (mode) => setState(() {
-                _periodMode = mode;
-                _selectedBucketIndex = null;
-              }),
+              onChanged: (mode) {
+                setState(() {
+                  _periodMode = mode;
+                  _selectedBucketIndex = null;
+                });
+                unawaited(widget.controller.setOverviewPeriodMode(mode));
+              },
             ),
             SizedBox(height: metrics.spacingMd),
             if (!hasAnyActivity)
@@ -1164,21 +1078,6 @@ class _FinanceTrendSheetState extends State<FinanceTrendSheet> {
 // =============================================================================
 // Shared Internal Primitives
 // =============================================================================
-
-List<UnifiedTransactionViewModel> _presentAll(FinanceModuleState state) {
-  return UnifiedTransactionPresenter.presentAll(
-    accounts: state.accounts,
-    entries: state.journalEntries,
-    postings: state.postings,
-    categories: state.categories,
-    parties: state.parties,
-    debts: state.debts,
-    allocations: state.settlementAllocations,
-    commitments: state.commitments,
-    commitmentSettlements: state.commitmentSettlements,
-    smsDrafts: state.smsDrafts,
-  );
-}
 
 class _InsightSheetHeader extends StatelessWidget {
   final String title;

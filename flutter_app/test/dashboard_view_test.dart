@@ -70,6 +70,8 @@ class _FakeFinanceRepository implements IFinanceRepository {
   Completer<void>? loadGate;
   bool isSetupCompleted = true;
   bool legacyNonEtbNoticeDismissed = false;
+  CalendarDate? planningPeriodEnd;
+  ReportPeriodMode overviewPeriodMode = ReportPeriodMode.thisMonth;
   int openingBalanceCents = 0;
 
   List<AccountModel> accounts = <AccountModel>[];
@@ -115,6 +117,25 @@ class _FakeFinanceRepository implements IFinanceRepository {
   @override
   Future<void> dismissLegacyNonEtbNotice() async {
     legacyNonEtbNoticeDismissed = true;
+  }
+
+  @override
+  Future<({CalendarDate? planningPeriodEnd, ReportPeriodMode overviewPeriodMode})>
+      getOverviewPreferences() async => (
+            planningPeriodEnd: planningPeriodEnd,
+            overviewPeriodMode: overviewPeriodMode,
+          );
+
+  @override
+  Future<void> setPlanningPeriodEnd(CalendarDate? date) async {
+    planningPeriodEnd = date;
+  }
+
+  @override
+  Future<void> setOverviewPeriodMode(ReportPeriodMode mode) async {
+    overviewPeriodMode = mode == ReportPeriodMode.custom
+        ? ReportPeriodMode.thisMonth
+        : mode;
   }
 
   @override

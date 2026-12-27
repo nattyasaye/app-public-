@@ -67,6 +67,10 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
   /// opening People & Balances for a specific [partyId] and/or [debtId].
   final void Function({String? partyId, String? debtId})? onOpenPeopleBalances;
 
+  /// Optional callback invoked when Overview requests opening Accounts focused
+  /// on a specific [accountId].
+  final void Function({String? accountId})? onOpenAccount;
+
   /// Currently selected account ID in [FinanceAccountsTab], preserved across
   /// destination switches within [FinanceView].
   final String? selectedAccountId;
@@ -98,6 +102,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
     this.onPeopleBackNavigationStateChanged,
     this.requestedPeopleFocus,
     this.onOpenPeopleBalances,
+    this.onOpenAccount,
     this.selectedAccountId,
     this.onSelectedAccountChanged,
     this.onOpenAccountManagement,
@@ -111,16 +116,30 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
     }
   }
 
+  void _handleOpenAccount({String? accountId}) {
+    final trimmed = accountId?.trim();
+    final normalized = (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+    if (onOpenAccount != null) {
+      onOpenAccount!(accountId: normalized);
+      return;
+    }
+    if (normalized != null) {
+      onSelectedAccountChanged?.call(normalized);
+    }
+    onSelectDestination(FinanceDestination.accounts);
+  }
+
   Widget _buildDestination() {
     final key = ValueKey<FinanceDestination>(destination);
     return switch (destination) {
       FinanceDestination.overview => FinanceOverviewTab(
           key: key,
           controller: controller,
+          listenToController: false,
           onOpenTransactions: () =>
               onSelectDestination(FinanceDestination.allTransactions),
-          onOpenAccounts: () =>
-              onSelectDestination(FinanceDestination.accounts),
+          onOpenAccounts: () => _handleOpenAccount(),
+          onOpenAccount: _handleOpenAccount,
           onOpenReports: () =>
               onSelectDestination(FinanceDestination.reportsStatements),
           onOpenMoreTab: () =>
@@ -132,6 +151,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           onOpenLegacyArchive: () =>
               onSelectDestination(FinanceDestination.legacyArchive),
           onOpenPeopleBalances: () => _handleOpenPeopleBalances(),
+          onOpenPeopleBalancesFocus: _handleOpenPeopleBalances,
         ),
       FinanceDestination.allTransactions => FinanceTransactionsTab(
           key: key,

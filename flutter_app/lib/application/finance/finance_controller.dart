@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../../core/date/shared_date.dart';
 import '../../core/interfaces/platform_service_interfaces.dart';
 import '../../domain/finance/finance_contracts.dart';
+import 'finance_overview_snapshot.dart';
 import 'finance_state.dart';
 
 /// Module-scoped application controller for Daywell Finance.
@@ -23,6 +24,7 @@ class FinanceController extends ChangeNotifier {
   final Future<void> Function(SmsSyncHealthEvaluation health)?
       _onSmsSyncHealthChanged;
   final Uuid _uuid = const Uuid();
+  final FinanceOverviewCache overviewCache = FinanceOverviewCache();
   FinanceModuleState _state;
   Future<SmsInboxScanResult>? _inFlightSmsScanFuture;
   bool _isDisposed = false;
@@ -85,6 +87,7 @@ class FinanceController extends ChangeNotifier {
     final debtControlAudit = await _repository.auditDebtControlBalances();
     final legacyNoticeDismissed =
         await _repository.getLegacyNonEtbNoticeDismissed();
+    final overviewPrefs = await _repository.getOverviewPreferences();
     final smsCheckpoint = await _repository.getSmsScanCheckpointState();
     final smsPermission = _smsInboxService != null
         ? await _smsInboxService.getPermissionStatus()
@@ -113,6 +116,11 @@ class FinanceController extends ChangeNotifier {
       openingBalanceCents: settings.openingBalanceCents,
       isSetupCompleted: settings.isSetupCompleted,
       legacyNonEtbNoticeDismissed: legacyNoticeDismissed,
+      planningPeriodEnd: overviewPrefs.planningPeriodEnd,
+      clearPlanningPeriodEnd: overviewPrefs.planningPeriodEnd == null,
+      overviewPeriodMode: normalizeOverviewPeriodMode(
+        overviewPrefs.overviewPeriodMode,
+      ),
       smsPermissionStatus: smsPermission,
       smsReceivePermissionStatus: smsReceivePermission,
       smsScanCheckpoint: smsCheckpoint,
@@ -219,11 +227,29 @@ class FinanceController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setPlanningPeriodEnd(CalendarDate? date) {
+  Future<void> setPlanningPeriodEnd(CalendarDate? date) async {
+    if (_state.planningPeriodEnd == date) return;
     _state = date == null
         ? _state.copyWith(clearPlanningPeriodEnd: true)
         : _state.copyWith(planningPeriodEnd: date);
     notifyListeners();
+    try {
+      await _repository.setPlanningPeriodEnd(date);
+    } catch (_) {
+      // Non-fatal: selection remains active for current session.
+    }
+  }
+
+  Future<void> setOverviewPeriodMode(ReportPeriodMode mode) async {
+    final normalized = normalizeOverviewPeriodMode(mode);
+    if (_state.overviewPeriodMode == normalized) return;
+    _state = _state.copyWith(overviewPeriodMode: normalized);
+    notifyListeners();
+    try {
+      await _repository.setOverviewPeriodMode(normalized);
+    } catch (_) {
+      // Non-fatal: selection remains active for current session.
+    }
   }
 
   void clearError() {

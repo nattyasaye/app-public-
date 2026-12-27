@@ -468,18 +468,9 @@ class _FinanceOverviewCalendarSheetState
         final hairline = context.daywellHairline;
         final today = CalendarDate.today();
 
-        final allViewModels = UnifiedTransactionPresenter.presentAll(
-          accounts: state.accounts,
-          entries: state.journalEntries,
-          postings: state.postings,
-          categories: state.categories,
-          parties: state.parties,
-          debts: state.debts,
-          allocations: state.settlementAllocations,
-          commitments: state.commitments,
-          commitmentSettlements: state.commitmentSettlements,
-          smsDrafts: state.smsDrafts,
-        );
+        final allViewModels = widget.controller.overviewCache
+            .presentedTransactions(state)
+            .allViewModels;
 
         final monthMarkers = FinanceOverviewCalendarSheet.activityDatesForMonth(
           monthAnchor: _displayedMonth,

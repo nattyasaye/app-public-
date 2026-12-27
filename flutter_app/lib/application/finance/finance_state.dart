@@ -23,6 +23,7 @@ class FinanceModuleState {
   final List<RecurringRuleModel> recurringRules;
   final List<FinanceSmsDraftModel> smsDrafts;
   final CalendarDate? planningPeriodEnd;
+  final ReportPeriodMode overviewPeriodMode;
   final int openingBalanceCents;
   final MigrationDiagnosticReport? migrationReport;
   final DebtControlAuditReport? debtControlAudit;
@@ -63,6 +64,7 @@ class FinanceModuleState {
     this.recurringRules = const [],
     this.smsDrafts = const [],
     this.planningPeriodEnd,
+    this.overviewPeriodMode = ReportPeriodMode.thisMonth,
     this.openingBalanceCents = 0,
     this.migrationReport,
     this.debtControlAudit,
@@ -101,6 +103,7 @@ class FinanceModuleState {
     List<FinanceSmsDraftModel>? smsDrafts,
     CalendarDate? planningPeriodEnd,
     bool clearPlanningPeriodEnd = false,
+    ReportPeriodMode? overviewPeriodMode,
     int? openingBalanceCents,
     MigrationDiagnosticReport? migrationReport,
     bool clearMigrationReport = false,
@@ -147,6 +150,7 @@ class FinanceModuleState {
       planningPeriodEnd: clearPlanningPeriodEnd
           ? null
           : (planningPeriodEnd ?? this.planningPeriodEnd),
+      overviewPeriodMode: overviewPeriodMode ?? this.overviewPeriodMode,
       openingBalanceCents: openingBalanceCents ?? this.openingBalanceCents,
       migrationReport: clearMigrationReport
           ? null

@@ -209,6 +209,25 @@ class _FinanceViewState extends State<FinanceView> {
     });
   }
 
+  void _openAccount({String? accountId}) {
+    final trimmed = accountId?.trim();
+    final normalized = (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+    setState(() {
+      _showingPhoneMore = false;
+      _moreReturnAnchorLength = null;
+      _pendingShowVoidedNonce = null;
+      _pendingPeopleFocus = null;
+      _pendingTransactionInspect = null;
+      _pendingSmsDraftInspect = null;
+      _pendingTransactionsSearchNonce = null;
+      _pendingDailyReviewNonce = null;
+      if (normalized != null) {
+        _selectedAccountId = normalized;
+      }
+      _destinationHistory.record(FinanceDestination.accounts);
+    });
+  }
+
   void _openSmsDraftDetail(String draftId) {
     if (!mounted) return;
     unawaited(
@@ -973,6 +992,7 @@ class _FinanceViewState extends State<FinanceView> {
                                   _onPeopleBackNavigationStateChanged,
                               requestedPeopleFocus: _pendingPeopleFocus,
                               onOpenPeopleBalances: _openPeopleBalances,
+                              onOpenAccount: _openAccount,
                               selectedAccountId: _selectedAccountId,
                               onOpenAccountManagement: () =>
                                   _openAccountManagement(scopedContext),
