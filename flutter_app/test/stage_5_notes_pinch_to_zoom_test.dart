@@ -38,7 +38,8 @@ NoteEntity _makeRichNote({required String id}) {
     paragraphNode(text: 'Primary body line for pinch testing.'),
     bulletedListNode(delta: Delta()..insert('Bullet aligned item')),
     numberedListNode(delta: Delta()..insert('Numbered aligned item')),
-    todoListNode(checked: false, delta: Delta()..insert('Checklist aligned item')),
+    todoListNode(
+        checked: false, delta: Delta()..insert('Checklist aligned item')),
     for (var i = 0; i < 20; i++)
       paragraphNode(text: 'Scrollable filler paragraph line $i'),
   ];
@@ -61,7 +62,11 @@ Node _makeSampleTable() {
   );
   final node = TableNode.fromList<Node>(grid).node;
   final attrs = Map<String, dynamic>.from(node.attributes)
-    ..[NoteDocumentCodec.tableColWidthsKey] = const <double>[120.0, 120.0, 120.0];
+    ..[NoteDocumentCodec.tableColWidthsKey] = const <double>[
+      120.0,
+      120.0,
+      120.0
+    ];
   return Node(type: node.type, attributes: attrs, children: node.children);
 }
 
@@ -226,7 +231,8 @@ void main() {
         addTearDown(ctrl1.dispose);
         await ctrl1.loadNotes();
 
-        await tester.pumpWidget(_wrapEditorScreen(controller: ctrl1, note: note));
+        await tester
+            .pumpWidget(_wrapEditorScreen(controller: ctrl1, note: note));
         await tester.pumpAndSettle();
 
         final editorFinder = find.byType(DaywellAppFlowyNoteEditor);
@@ -278,7 +284,8 @@ void main() {
           closeTo(21.0, 0.01),
         );
         expect(
-          MediaQuery.textScalerOf(tester.element(find.byType(AppBar))).scale(14.0),
+          MediaQuery.textScalerOf(tester.element(find.byType(AppBar)))
+              .scale(14.0),
           closeTo(14.0, 0.01),
         );
         expect(
@@ -356,7 +363,8 @@ void main() {
         );
         addTearDown(ctrl2.dispose);
         await ctrl2.loadNotes();
-        await tester.pumpWidget(_wrapEditorScreen(controller: ctrl2, note: note));
+        await tester
+            .pumpWidget(_wrapEditorScreen(controller: ctrl2, note: note));
         await tester.pumpAndSettle();
         expect(find.text('140%'), findsOneWidget);
 
@@ -369,7 +377,9 @@ void main() {
       '3. Two-finger pinch does not activate editor, reopen dismissed keyboard, or alter selection; sequential lift does not trigger tap; single-finger tap works after',
       (WidgetTester tester) async {
         final doc = Document.blank()
-          ..insert(<int>[0], <Node>[
+          ..insert(<int>[
+            0
+          ], <Node>[
             paragraphNode(text: 'Protected paragraph text'),
             paragraphNode(text: 'Second line for selection check'),
           ]);
@@ -450,7 +460,9 @@ void main() {
       '4. Read mode supports pinch-to-zoom without firing onTapBodyToEdit',
       (WidgetTester tester) async {
         final doc = Document.blank()
-          ..insert(<int>[0], <Node>[
+          ..insert(<int>[
+            0
+          ], <Node>[
             paragraphNode(text: 'Read mode note paragraph'),
           ]);
         final editorState = EditorState(document: doc);
@@ -509,16 +521,19 @@ void main() {
         addTearDown(controller.dispose);
         await controller.loadNotes();
 
-        await tester.pumpWidget(_wrapEditorScreen(controller: controller, note: note));
+        await tester
+            .pumpWidget(_wrapEditorScreen(controller: controller, note: note));
         await tester.pumpAndSettle();
 
         // Single-finger vertical drag scrolls the editor surface.
         final scrollViewFinder = find.byType(SingleChildScrollView).first;
         final scrollState = tester.state<ScrollableState>(
-          find.descendant(
-            of: scrollViewFinder,
-            matching: find.byType(Scrollable),
-          ).first,
+          find
+              .descendant(
+                of: scrollViewFinder,
+                matching: find.byType(Scrollable),
+              )
+              .first,
         );
         expect(scrollState.position.pixels, equals(0.0));
         await tester.drag(scrollViewFinder, const Offset(0.0, -180.0));
@@ -526,7 +541,8 @@ void main() {
         expect(scrollState.position.pixels, greaterThan(0.0));
 
         // Verify Stage 3 table resizing & horizontal scroll still work at 150% zoom.
-        final tableDoc = Document.blank()..insert(<int>[0], <Node>[_makeSampleTable()]);
+        final tableDoc = Document.blank()
+          ..insert(<int>[0], <Node>[_makeSampleTable()]);
         final tableEditorState = EditorState(document: tableDoc);
         addTearDown(tableEditorState.dispose);
         await tester.pumpWidget(
@@ -554,8 +570,7 @@ void main() {
         await tester.drag(handleFinder, const Offset(24.0, 0.0));
         await tester.pumpAndSettle();
         final widths = NoteDocumentCodec.normalizeTableColumnWidths(
-          tableEditorState
-              .document.root.children.first
+          tableEditorState.document.root.children.first
               .attributes[NoteDocumentCodec.tableColWidthsKey],
           colsLen: 3,
         );
@@ -565,7 +580,9 @@ void main() {
         // Verify Stage 2 list alignment remains consistent at 80%, 150%, and 200%.
         for (final int zoomPercent in <int>[80, 150, 200]) {
           final listDoc = Document.blank()
-            ..insert(<int>[0], <Node>[
+            ..insert(<int>[
+              0
+            ], <Node>[
               bulletedListNode(delta: Delta()..insert('Bullet row')),
               numberedListNode(delta: Delta()..insert('Numbered row')),
               todoListNode(checked: false, delta: Delta()..insert('Todo row')),

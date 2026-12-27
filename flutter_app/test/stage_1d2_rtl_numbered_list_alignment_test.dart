@@ -641,7 +641,8 @@ void main() {
               ),
               todoListNode(
                 checked: false,
-                delta: Delta()..insert('عنصر قائمة مهام عربي داخل مستند إنجليزي'),
+                delta: Delta()
+                  ..insert('عنصر قائمة مهام عربي داخل مستند إنجليزي'),
               ),
             ],
           );

@@ -3693,9 +3693,8 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
                 ? 'Note zoom 100 percent'
                 : 'Reset note zoom to 100 percent. Currently $zoomPercent percent.',
             child: Tooltip(
-              message: isDefault
-                  ? 'Note zoom is 100%'
-                  : 'Reset note zoom to 100%',
+              message:
+                  isDefault ? 'Note zoom is 100%' : 'Reset note zoom to 100%',
               child: TextButton(
                 key: NotesEditorSurfaceKeys.noteEditorZoomResetButtonKey,
                 onPressed: widget.controller.resetZoom,

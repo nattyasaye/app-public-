@@ -68,7 +68,8 @@ class DaywellTableBlockComponentBuilder extends BlockComponentBuilder {
   }
 
   @override
-  BlockComponentValidate get validate => (Node node) => node.children.isNotEmpty;
+  BlockComponentValidate get validate =>
+      (Node node) => node.children.isNotEmpty;
 }
 
 class _DaywellTableBlockComponentWidget extends BlockComponentStatefulWidget {
@@ -185,7 +186,9 @@ class _DaywellTableBlockComponentWidgetState
     List<double> baseWidths,
     List<double> nextWidths,
   ) {
-    if (editorState.isDisposed || !widget.isEditable() || !editorState.editable) {
+    if (editorState.isDisposed ||
+        !widget.isEditable() ||
+        !editorState.editable) {
       return;
     }
     if (!_widthsDiffer(baseWidths, nextWidths)) {
@@ -385,10 +388,10 @@ class _DaywellTableBlockComponentWidgetState
     final canEdit = widget.isEditable() && editorState.editable;
 
     final storedWidths = _resolveStoredWidths(tableNode, colsLen);
-    final effectiveWidths = (_previewWidths != null &&
-            _previewWidths!.length == colsLen)
-        ? _previewWidths!
-        : storedWidths;
+    final effectiveWidths =
+        (_previewWidths != null && _previewWidths!.length == colsLen)
+            ? _previewWidths!
+            : storedWidths;
 
     var totalTableWidth = 0.0;
     final columnWidths = <int, TableColumnWidth>{};
@@ -402,7 +405,8 @@ class _DaywellTableBlockComponentWidgetState
     final tableRows = List<TableRow>.generate(rowsLen, (int r) {
       final isHeader = r == 0;
       return TableRow(
-        decoration: isHeader ? BoxDecoration(color: colors.surfaceSubtle) : null,
+        decoration:
+            isHeader ? BoxDecoration(color: colors.surfaceSubtle) : null,
         children: List<Widget>.generate(colsLen, (int c) {
           final cellNode = _findCellNode(tableNode, c, r);
           return Container(

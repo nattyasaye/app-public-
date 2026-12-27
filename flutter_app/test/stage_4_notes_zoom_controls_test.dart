@@ -37,7 +37,8 @@ class _NonLinearTestTextScaler extends TextScaler {
   const _NonLinearTestTextScaler();
 
   @override
-  double scale(double fontSize) => fontSize <= 14.0 ? fontSize * 1.25 : fontSize * 1.1;
+  double scale(double fontSize) =>
+      fontSize <= 14.0 ? fontSize * 1.25 : fontSize * 1.1;
 
   @override
   // ignore: deprecated_member_use
@@ -99,7 +100,9 @@ Node _makeSampleTable({
 
 NoteEntity _makeSampleNote({required String id}) {
   final doc = Document.blank()
-    ..insert(<int>[0], <Node>[
+    ..insert(<int>[
+      0
+    ], <Node>[
       headingNode(level: 1, delta: Delta()..insert('Sample Heading')),
       paragraphNode(text: 'Body paragraph for bounded zoom testing.'),
       bulletedListNode(delta: Delta()..insert('Bullet entry')),
@@ -153,7 +156,8 @@ void main() {
     test(
       '1. Pure zoom normalization enforces 80%-200% bounds, 10% steps, and safe 100% fallback for invalid stored values',
       () {
-        expect(NotesController.zoomPercentCacheKey, equals('local_cache_notes_zoom_percent'));
+        expect(NotesController.zoomPercentCacheKey,
+            equals('local_cache_notes_zoom_percent'));
         expect(NotesController.minZoomPercent, equals(80));
         expect(NotesController.maxZoomPercent, equals(200));
         expect(NotesController.defaultZoomPercent, equals(100));
@@ -170,7 +174,8 @@ void main() {
         expect(NotesController.tryParseStoredZoomPercent(''), isNull);
         expect(NotesController.tryParseStoredZoomPercent('abc'), isNull);
         expect(NotesController.tryParseStoredZoomPercent(double.nan), isNull);
-        expect(NotesController.tryParseStoredZoomPercent(double.infinity), isNull);
+        expect(
+            NotesController.tryParseStoredZoomPercent(double.infinity), isNull);
         expect(NotesController.tryParseStoredZoomPercent(79), isNull);
         expect(NotesController.tryParseStoredZoomPercent(201), isNull);
         expect(NotesController.tryParseStoredZoomPercent('70'), isNull);
@@ -207,7 +212,8 @@ void main() {
     test(
       '3. Controller zoom state steps, bounds, resets, persists across recreation, handles invalid stored values, and never mutates notes',
       () async {
-        final repo = _TrackingNotesRepository()..seed(_makeSampleNote(id: 'n1'));
+        final repo = _TrackingNotesRepository()
+          ..seed(_makeSampleNote(id: 'n1'));
         String? storedValue;
 
         final ctrl1 = NotesController(
@@ -346,8 +352,10 @@ void main() {
 
         // Verify generous touch targets (>= 48dp).
         expect(tester.getSize(zoomOutFinder).width, greaterThanOrEqualTo(48.0));
-        expect(tester.getSize(zoomOutFinder).height, greaterThanOrEqualTo(48.0));
-        expect(tester.getSize(zoomResetFinder).height, greaterThanOrEqualTo(48.0));
+        expect(
+            tester.getSize(zoomOutFinder).height, greaterThanOrEqualTo(48.0));
+        expect(
+            tester.getSize(zoomResetFinder).height, greaterThanOrEqualTo(48.0));
         expect(tester.getSize(zoomInFinder).width, greaterThanOrEqualTo(48.0));
         expect(tester.getSize(zoomInFinder).height, greaterThanOrEqualTo(48.0));
 
@@ -368,17 +376,21 @@ void main() {
         final BuildContext titleCtx =
             tester.element(find.byType(TextField).first);
         final BuildContext appBarCtx = tester.element(find.byType(AppBar));
-        final BuildContext controlsCtx = tester
-            .element(find.byKey(NotesEditorSurfaceKeys.noteEditorZoomControlsKey));
+        final BuildContext controlsCtx = tester.element(
+            find.byKey(NotesEditorSurfaceKeys.noteEditorZoomControlsKey));
 
         expect(
           MediaQuery.textScalerOf(editorCtx).scale(14.0),
           closeTo(14.0 * 1.2 * 1.2, 0.001),
         );
-        expect(MediaQuery.textScalerOf(toolbarCtx).scale(14.0), closeTo(14.0 * 1.2, 0.001));
-        expect(MediaQuery.textScalerOf(titleCtx).scale(14.0), closeTo(14.0 * 1.2, 0.001));
-        expect(MediaQuery.textScalerOf(appBarCtx).scale(14.0), closeTo(14.0 * 1.2, 0.001));
-        expect(MediaQuery.textScalerOf(controlsCtx).scale(14.0), closeTo(14.0 * 1.2, 0.001));
+        expect(MediaQuery.textScalerOf(toolbarCtx).scale(14.0),
+            closeTo(14.0 * 1.2, 0.001));
+        expect(MediaQuery.textScalerOf(titleCtx).scale(14.0),
+            closeTo(14.0 * 1.2, 0.001));
+        expect(MediaQuery.textScalerOf(appBarCtx).scale(14.0),
+            closeTo(14.0 * 1.2, 0.001));
+        expect(MediaQuery.textScalerOf(controlsCtx).scale(14.0),
+            closeTo(14.0 * 1.2, 0.001));
 
         // Zoom all the way to 200% — zoom-in disables.
         for (var i = 0; i < 8; i++) {
@@ -453,7 +465,9 @@ void main() {
       '6. Headings, paragraphs, inline code, and code blocks scale consistently without double scaling in both Read and Edit modes',
       (WidgetTester tester) async {
         final doc = Document.blank()
-          ..insert(<int>[0], <Node>[
+          ..insert(<int>[
+            0
+          ], <Node>[
             headingNode(level: 1, delta: Delta()..insert('Scaled H1')),
             paragraphNode(text: 'Scaled body text'),
             Node(
@@ -573,7 +587,9 @@ void main() {
       (WidgetTester tester) async {
         for (final int zoomPercent in <int>[80, 100, 150, 200]) {
           final doc = Document.blank()
-            ..insert(<int>[0], <Node>[
+            ..insert(<int>[
+              0
+            ], <Node>[
               bulletedListNode(delta: Delta()..insert('Aligned bullet item')),
               numberedListNode(delta: Delta()..insert('Aligned numbered item')),
               todoListNode(

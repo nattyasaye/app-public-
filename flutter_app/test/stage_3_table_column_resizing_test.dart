@@ -70,7 +70,8 @@ void main() {
           delta: 200.0,
         );
         expect(clampedMin[1], closeTo(168.0, 0.001));
-        expect(clampedMin[2], closeTo(NoteDocumentCodec.minTableColWidth, 0.001));
+        expect(
+            clampedMin[2], closeTo(NoteDocumentCodec.minTableColWidth, 0.001));
         expect(_sumWidths(clampedMin), closeTo(360.0, 0.001));
 
         // Last-column trailing edge clamps to max (600.0) and min (72.0).
@@ -229,12 +230,12 @@ void main() {
         expect(tester.takeException(), isNull);
 
         // Handles have generous touch targets (24-48dp).
-        final handle0 =
-            find.byKey(const ValueKey<String>('daywell_table_resize_handle_0_0'));
-        final handle1 =
-            find.byKey(const ValueKey<String>('daywell_table_resize_handle_0_1'));
-        final handle2 =
-            find.byKey(const ValueKey<String>('daywell_table_resize_handle_0_2'));
+        final handle0 = find
+            .byKey(const ValueKey<String>('daywell_table_resize_handle_0_0'));
+        final handle1 = find
+            .byKey(const ValueKey<String>('daywell_table_resize_handle_0_1'));
+        final handle2 = find
+            .byKey(const ValueKey<String>('daywell_table_resize_handle_0_2'));
         expect(handle0, findsOneWidget);
         expect(handle1, findsOneWidget);
         expect(handle2, findsOneWidget);
@@ -351,8 +352,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final handle0Finder =
-            find.byKey(const ValueKey<String>('daywell_table_resize_handle_0_0'));
+        final handle0Finder = find
+            .byKey(const ValueKey<String>('daywell_table_resize_handle_0_0'));
         final handleSemantics = tester.widget<Semantics>(
           find.descendant(of: handle0Finder, matching: find.byType(Semantics)),
         );
@@ -423,8 +424,8 @@ void main() {
         await tester.pumpAndSettle();
 
         // Focus cell (0, 0) and edit text inside the cell.
-        final cell00Para = editorState.document.root.children[0].children[0]
-            .children.first;
+        final cell00Para =
+            editorState.document.root.children[0].children[0].children.first;
         await setEditorSelection(
           tester,
           editorState,
@@ -474,8 +475,8 @@ void main() {
         );
 
         // Insert column to the right of col 0 -> inserts default 120.0 at index 1.
-        final liveCell00 = editorState.document.root.children[0].children[0]
-            .children.first;
+        final liveCell00 =
+            editorState.document.root.children[0].children[0].children.first;
         await setEditorSelection(
           tester,
           editorState,
@@ -580,8 +581,8 @@ void main() {
         );
 
         // Dragging boundary 0 right widens col 0 and shrinks col 1.
-        final handle0 =
-            find.byKey(const ValueKey<String>('daywell_table_resize_handle_0_0'));
+        final handle0 = find
+            .byKey(const ValueKey<String>('daywell_table_resize_handle_0_0'));
         await tester.drag(handle0, const Offset(24.0, 0.0));
         await tester.pumpAndSettle();
         expect(

@@ -581,8 +581,8 @@ void main() {
         // Verify bullet dot centers align with half the unified icon slot.
         final bulletParentA =
             tester.getRect(richTextFinderContaining('Bullet parent A'));
-        final bulletChildRow = listRowFinderContaining('Bullet child of bullet')
-            .first;
+        final bulletChildRow =
+            listRowFinderContaining('Bullet child of bullet').first;
         final bulletChildDot = tester.getRect(
           find.descendant(of: bulletChildRow, matching: bulletMarkerFinder()),
         );

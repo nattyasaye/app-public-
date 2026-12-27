@@ -907,7 +907,9 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
   }
 
   void _tryStartPinchGesture() {
-    if (_isPinching || widget.onPinchUpdate == null || _activePointers.length < 2) {
+    if (_isPinching ||
+        widget.onPinchUpdate == null ||
+        _activePointers.length < 2) {
       return;
     }
     final keys = _activePointers.keys.toList(growable: false);
