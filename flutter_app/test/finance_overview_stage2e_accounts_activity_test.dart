@@ -549,8 +549,10 @@ void main() {
         );
         await _settle(tester);
 
-        final cbeBalanceBefore = fixture.controller.state.getAccountBalanceCents(
-          fixture.controller.state.accounts.firstWhere((a) => a.id == 'acc-cbe'),
+        final cbeBalanceBefore =
+            fixture.controller.state.getAccountBalanceCents(
+          fixture.controller.state.accounts
+              .firstWhere((a) => a.id == 'acc-cbe'),
         );
         final availableBefore = fixture
             .controller.state.availableToSpendBreakdown.availableToSpendCents;
@@ -565,8 +567,8 @@ void main() {
         await _settle(tester);
         expect(find.text('Cash Flow Trend'), findsOneWidget);
         expect(
-          fixture.controller.state.availableToSpendBreakdown
-              .availableToSpendCents,
+          fixture
+              .controller.state.availableToSpendBreakdown.availableToSpendCents,
           availableBefore,
         );
 

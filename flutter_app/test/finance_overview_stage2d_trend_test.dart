@@ -344,7 +344,13 @@ FinanceModuleState _buildReconciliationState() {
   ];
 
   return FinanceModuleState(
-    accounts: <AccountModel>[etbBank, etbVault, usdBank, expenseCtrl, incomeCtrl],
+    accounts: <AccountModel>[
+      etbBank,
+      etbVault,
+      usdBank,
+      expenseCtrl,
+      incomeCtrl
+    ],
     categories: <TransactionCategoryModel>[catFood, catSalary],
     journalEntries: entries,
     postings: postings,
@@ -417,8 +423,10 @@ void main() {
         expect(decSnap.buckets[3].expenseCents, 40000);
         expect(decSnap.buckets[3].netCents, -40000);
         // Week 5: partial Dec 29–31 (empty)
-        expect(decSnap.buckets[4].start, CalendarDate(year: 2026, month: 12, day: 29));
-        expect(decSnap.buckets[4].end, CalendarDate(year: 2026, month: 12, day: 31));
+        expect(decSnap.buckets[4].start,
+            CalendarDate(year: 2026, month: 12, day: 29));
+        expect(decSnap.buckets[4].end,
+            CalendarDate(year: 2026, month: 12, day: 31));
         expect(decSnap.buckets[4].hasActivity, isFalse);
       },
     );
@@ -452,7 +460,8 @@ void main() {
         expect(ethLeapBuckets.last.shortLabel, 'Pag 6');
 
         // Gregorian leap year 2024: Feb ends on 29th (partial bucket is single day Feb 29).
-        final feb2024Period = DoubleEntryEngine.resolveReportPeriodWithComparison(
+        final feb2024Period =
+            DoubleEntryEngine.resolveReportPeriodWithComparison(
           mode: ReportPeriodMode.thisMonth,
           todayIso: '2024-02-15',
         );
@@ -465,7 +474,8 @@ void main() {
         expect(feb2024Buckets.last.end.toIsoString(), '2024-02-29');
 
         // Last 30 Days across year boundary (Dec 12, 2026 -> Jan 10, 2027).
-        final rolloverPeriod = DoubleEntryEngine.resolveReportPeriodWithComparison(
+        final rolloverPeriod =
+            DoubleEntryEngine.resolveReportPeriodWithComparison(
           mode: ReportPeriodMode.last30Days,
           todayIso: '2027-01-10',
         );
@@ -479,7 +489,8 @@ void main() {
         expect(rolloverBuckets.last.shortLabel, contains('Jan'));
 
         // This Year 2024: 12 monthly buckets with Feb ending on 29th.
-        final year2024Period = DoubleEntryEngine.resolveReportPeriodWithComparison(
+        final year2024Period =
+            DoubleEntryEngine.resolveReportPeriodWithComparison(
           mode: ReportPeriodMode.thisYear,
           todayIso: '2024-06-01',
         );
@@ -507,13 +518,15 @@ void main() {
         final periodBefore = cache.periodSnapshotComputeCount;
 
         // Switching mode computes that mode once without touching recon/7-day caches.
-        cache.periodSnapshot(state, mode: ReportPeriodMode.thisYear, today: day1);
+        cache.periodSnapshot(state,
+            mode: ReportPeriodMode.thisYear, today: day1);
         expect(cache.periodSnapshotComputeCount, periodBefore + 1);
         expect(cache.reconciliationComputeCount, reconBefore);
         expect(cache.sevenDayTrendComputeCount, trend7Before);
 
         // Repeat hit is free.
-        cache.periodSnapshot(state, mode: ReportPeriodMode.thisYear, today: day1);
+        cache.periodSnapshot(state,
+            mode: ReportPeriodMode.thisYear, today: day1);
         expect(cache.periodSnapshotComputeCount, periodBefore + 1);
 
         // Date rollover invalidates period cache cleanly.
@@ -598,8 +611,8 @@ void main() {
             .controller.state.availableToSpendBreakdown.availableToSpendCents;
         final netWorthBefore =
             fixture.controller.state.netFinancialPositionCents;
-        final vaultBefore =
-            fixture.controller.state.availableToSpendBreakdown.vaultSavingsCents;
+        final vaultBefore = fixture
+            .controller.state.availableToSpendBreakdown.vaultSavingsCents;
 
         // Pending SMS draft is excluded from trend totals.
         final monthSnap = fixture.controller.overviewCache.periodSnapshot(
@@ -652,8 +665,8 @@ void main() {
 
         // Stage 2A & Stage 2B widgets remain unchanged.
         expect(
-          fixture.controller.state.availableToSpendBreakdown
-              .availableToSpendCents,
+          fixture
+              .controller.state.availableToSpendBreakdown.availableToSpendCents,
           availableBefore,
         );
         expect(

@@ -883,6 +883,7 @@ void main() {
         await tester.tap(find.byKey(FinanceOverviewTab.cashFlowCardKey));
         await _settle(tester);
         expect(find.byKey(FinanceCashFlowSheet.sheetKey), findsOneWidget);
+        expect(find.byType(FinanceOverviewTrendChart), findsOneWidget);
         Navigator.of(tester.element(find.byKey(FinanceCashFlowSheet.sheetKey)))
             .pop();
         await _settle(tester);

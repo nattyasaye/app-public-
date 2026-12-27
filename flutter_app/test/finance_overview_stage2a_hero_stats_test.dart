@@ -261,6 +261,21 @@ void main() {
 
         expect(find.text('Shortfall'), findsOneWidget);
         expect(find.byKey(FinanceOverviewTab.dailyPaceKey), findsNothing);
+        expect(
+          find.byKey(FinanceOverviewTab.horizonExpiredNoticeKey),
+          findsNothing,
+        );
+
+        // Zero balance with a valid future horizon must not look expired.
+        final zeroBalance = await _createFixture(tester, checkingCents: 0);
+        await tester.pumpWidget(
+          _wrapHost(FinanceOverviewTab(controller: zeroBalance.controller)),
+        );
+        await _settle(tester);
+        expect(
+          find.byKey(FinanceOverviewTab.horizonExpiredNoticeKey),
+          findsNothing,
+        );
 
         // Switch to a healthy balance fixture for horizon tests.
         final healthy = await _createFixture(tester);
@@ -281,21 +296,43 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Reset Month'), findsNothing);
+        expect(
+          find.byKey(FinanceOverviewTab.horizonExpiredNoticeKey),
+          findsNothing,
+        );
 
-        // Past horizon hides daily pace and displays Reset Month.
+        // Past horizon stays persisted (not auto-extended), hides daily pace,
+        // shows Horizon passed + Reset Month, and resets cleanly on tap.
         final pastHorizon = today.addDays(-2);
         await tester.runAsync(
           () => healthy.controller.setPlanningPeriodEnd(pastHorizon),
         );
         await _settle(tester);
+        expect(healthy.controller.state.planningPeriodEnd, pastHorizon);
         expect(
           find.text(
             'Through ${SharedDateFormatter.formatGregorianShort(pastHorizon)}',
           ),
           findsOneWidget,
         );
+        expect(
+          find.byKey(FinanceOverviewTab.horizonExpiredNoticeKey),
+          findsOneWidget,
+        );
         expect(find.byKey(FinanceOverviewTab.dailyPaceKey), findsNothing);
         expect(find.text('Reset Month'), findsOneWidget);
+
+        await tester.tap(find.text('Reset Month'));
+        await _settle(tester);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await _settle(tester);
+        expect(healthy.controller.state.planningPeriodEnd, isNull);
+        expect(
+          find.byKey(FinanceOverviewTab.horizonExpiredNoticeKey),
+          findsNothing,
+        );
 
         // Changed future horizon recalculates daily pace immediately.
         final futureHorizon = today.addDays(9);
@@ -348,13 +385,11 @@ void main() {
         });
 
         final fixture = await _createFixture(tester);
+        final today = CalendarDate.today();
         final defaultEnd = fixture.controller.state.effectivePlanningPeriodEnd;
-        final targetDay = defaultEnd.day == 15 ? 14 : 15;
-        final expectedPicked = CalendarDate(
-          year: defaultEnd.year,
-          month: defaultEnd.month,
-          day: targetDay,
-        );
+        final expectedPicked =
+            today.isBefore(defaultEnd) ? today.addDays(1) : defaultEnd;
+        final targetDay = expectedPicked.day;
 
         await tester.pumpWidget(
           _wrapHost(FinanceOverviewTab(controller: fixture.controller)),
@@ -366,9 +401,16 @@ void main() {
         await _settle(tester);
         expect(find.text('Already using month-end horizon.'), findsOneWidget);
 
-        // Tap Through <date> -> select targetDay -> confirm OK.
+        // Tap Through <date> -> verify past dates disabled -> pick targetDay.
         await tester.tap(find.byKey(FinanceOverviewTab.horizonButtonKey));
         await _settle(tester);
+        final datePicker = tester.widget<DatePickerDialog>(
+          find.byType(DatePickerDialog),
+        );
+        expect(
+          datePicker.firstDate,
+          DateTime(today.year, today.month, today.day),
+        );
         await tester.tap(
           find.descendant(
             of: find.byType(DatePickerDialog),

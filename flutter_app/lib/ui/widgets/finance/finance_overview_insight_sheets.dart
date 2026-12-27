@@ -388,7 +388,7 @@ class _FinanceCashFlowSheetState extends State<FinanceCashFlowSheet> {
               SizedBox(height: metrics.spacingXs),
               DaywellCard.finance(
                 padding: EdgeInsets.all(metrics.spacingMd),
-                child: _PairedTrendChart(
+                child: FinanceOverviewTrendChart(
                   buckets: buckets,
                   selectedIndex: null,
                 ),
@@ -1426,9 +1426,8 @@ class FinanceOverviewTrendChart extends StatelessWidget {
         ),
       );
 
-      final refundNote = hasNegativeNetComponent
-          ? ' (includes net refund or reversal)'
-          : '';
+      final refundNote =
+          hasNegativeNetComponent ? ' (includes net refund or reversal)' : '';
       final semanticText = '${bucket.label}$refundNote: '
           'Income ${FinanceUiFormatters.formatEtbCents(bucket.incomeCents)}, '
           'Expenses ${FinanceUiFormatters.formatEtbCents(bucket.expenseCents)}, '

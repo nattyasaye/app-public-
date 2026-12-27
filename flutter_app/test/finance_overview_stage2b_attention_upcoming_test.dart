@@ -2,6 +2,7 @@ import 'dart:async' show unawaited;
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/finance/finance_controller.dart';
 import 'package:personal_management_app/application/finance/finance_overview_snapshot.dart';
@@ -557,6 +558,20 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('2 SMS drafts pending · Review'), findsOneWidget);
+
+        // Opening Attention & Notices sheet uses live builder context cleanly
+        // and routes alert actions after dismissing the sheet.
+        await tester.tap(find.byKey(FinanceOverviewTab.moreAlertsButtonKey));
+        await _settle(tester);
+        expect(find.text('Attention & Notices'), findsOneWidget);
+        expect(find.text('Upcoming Obligations Exceed Cash'), findsWidgets);
+        expect(find.text('2 SMS draft(s) ready to review'), findsOneWidget);
+        final openSmsInSheet = find.text('Open SMS Inbox');
+        await tester.ensureVisible(openSmsInSheet);
+        await _settle(tester);
+        await tester.tap(openSmsInSheet);
+        await _settle(tester);
+        expect(openedSms, 2);
       },
     );
 
@@ -706,10 +721,22 @@ void main() {
         expect(find.text('Fiber Internet'), findsOneWidget);
         expect(find.text('Showing 3 of 4'), findsOneWidget);
 
-        // Rows are non-interactive; See Plan routes to billsCommitments.
+        // Rows are interactive with 48dp target and button semantics, routing
+        // through the same billsCommitments callback as See Plan.
+        final overdueFinder =
+            find.byKey(FinanceOverviewTab.upcomingItemKey('c-overdue'));
+        expect(
+          tester.getSize(overdueFinder).height,
+          greaterThanOrEqualTo(48.0),
+        );
+        final overdueSemantics =
+            tester.getSemantics(overdueFinder).getSemanticsData();
+        expect(overdueSemantics.hasFlag(SemanticsFlag.isButton), isTrue);
+        expect(overdueSemantics.hasAction(SemanticsAction.tap), isTrue);
+
         await tester.tap(find.text('Overdue Water Bill'));
         await _settle(tester);
-        expect(openedBills, 0);
+        expect(openedBills, 1);
         expect(openedPlan, 0);
 
         await tester.ensureVisible(
@@ -718,7 +745,7 @@ void main() {
         await _settle(tester);
         await tester.tap(find.byKey(FinanceOverviewTab.seePlanButtonKey));
         await _settle(tester);
-        expect(openedBills, 1);
+        expect(openedBills, 2);
         expect(openedPlan, 0);
 
         // Fallback to onOpenPlan when onOpenBillsCommitments is omitted.
@@ -731,9 +758,12 @@ void main() {
           ),
         );
         await _settle(tester);
-        await tester.tap(find.byKey(FinanceOverviewTab.seePlanButtonKey));
+        await tester.tap(find.text('Overdue Water Bill'));
         await _settle(tester);
         expect(openedPlan, 1);
+        await tester.tap(find.byKey(FinanceOverviewTab.seePlanButtonKey));
+        await _settle(tester);
+        expect(openedPlan, 2);
 
         // 320dp + 2.0x text scale sanity in Light & Dark modes.
         addTearDown(() => unawaited(tester.binding.setSurfaceSize(null)));

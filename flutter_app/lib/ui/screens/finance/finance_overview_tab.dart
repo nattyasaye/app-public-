@@ -107,6 +107,9 @@ class FinanceOverviewTab extends StatefulWidget {
   static const ValueKey<String> horizonButtonKey =
       ValueKey<String>('finance_overview_horizon_btn');
 
+  static const ValueKey<String> horizonExpiredNoticeKey =
+      ValueKey<String>('finance_overview_horizon_expired');
+
   static const ValueKey<String> calendarExplorerButtonKey =
       ValueKey<String>('finance_overview_calendar_explorer_btn');
 
@@ -512,6 +515,8 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     final horizonLabel = SharedDateFormatter.formatGregorianShort(
       state.effectivePlanningPeriodEnd,
     );
+    final bool isHorizonExpired = state.planningPeriodEnd != null &&
+        state.effectivePlanningPeriodEnd.isBefore(today);
     final dailyPace = FinanceOverviewTab.computeDailyPace(
       availableToSpendCents: breakdown.availableToSpendCents,
       today: today,
@@ -616,11 +621,26 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                                 ),
                               ],
                             ),
-                            if (state.isShortfall)
-                              const DaywellStatusBadge.finance(
-                                label: 'Shortfall',
-                                tone: DaywellStatusTone.error,
-                                compact: true,
+                            if (state.isShortfall || isHorizonExpired)
+                              Wrap(
+                                spacing: metrics.spacingXs,
+                                runSpacing: metrics.spacingXxs,
+                                children: [
+                                  if (state.isShortfall)
+                                    const DaywellStatusBadge.finance(
+                                      label: 'Shortfall',
+                                      tone: DaywellStatusTone.error,
+                                      compact: true,
+                                    ),
+                                  if (isHorizonExpired)
+                                    const DaywellStatusBadge.finance(
+                                      key: FinanceOverviewTab
+                                          .horizonExpiredNoticeKey,
+                                      label: 'Horizon passed',
+                                      tone: DaywellStatusTone.warning,
+                                      compact: true,
+                                    ),
+                                ],
                               ),
                           ],
                         ),
@@ -659,6 +679,16 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                               includePlusSign: true,
                             ),
                             valueTone: FinanceAmountTone.income,
+                          ),
+                        ],
+                        if (isHorizonExpired) ...[
+                          SizedBox(height: metrics.spacingXxs),
+                          Text(
+                            'Obligations after $horizonLabel are excluded '
+                            'until reset.',
+                            style: DaywellTypography.caption1(
+                              color: semantic.labelSecondary,
+                            ),
                           ),
                         ],
                         SizedBox(height: metrics.spacingXxs),
@@ -1527,7 +1557,12 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
           cardPadding: EdgeInsets.zero,
           children: [
             for (final item in summary.items)
-              _buildUpcomingRow(context, item: item, today: today),
+              _buildUpcomingRow(
+                context,
+                item: item,
+                today: today,
+                onTap: openPlan,
+              ),
           ],
         ),
       ],
@@ -1538,6 +1573,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     BuildContext context, {
     required OverviewUpcomingObligation item,
     required CalendarDate today,
+    VoidCallback? onTap,
   }) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
@@ -1564,12 +1600,9 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     final Color amountColor =
         item.isOverdue ? semantic.error : semantic.labelPrimary;
 
-    return Semantics(
-      container: true,
-      label: '${item.title}, $statusText, $formattedAmount',
-      excludeSemantics: true,
+    final Widget rowBody = ConstrainedBox(
+      constraints: BoxConstraints(minHeight: metrics.minTouchTarget),
       child: Padding(
-        key: FinanceOverviewTab.upcomingItemKey(item.id),
         padding: EdgeInsets.symmetric(
           horizontal: metrics.spacingCompact,
           vertical: metrics.spacingSm,
@@ -1615,9 +1648,41 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                 DaywellTypography.subhead(color: amountColor),
               ).copyWith(fontWeight: FontWeight.w600),
             ),
+            if (onTap != null) ...[
+              SizedBox(width: metrics.spacingXs),
+              ExcludeSemantics(
+                child: Icon(
+                  DaywellIcons.chevronRight,
+                  size: DaywellIconSize.xs,
+                  color: semantic.labelTertiary,
+                ),
+              ),
+            ],
           ],
         ),
       ),
+    );
+
+    return Semantics(
+      container: true,
+      button: onTap != null,
+      label: '${item.title}, $statusText, $formattedAmount',
+      hint: onTap != null ? 'Opens Bills and Commitments' : null,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: onTap != null
+          ? Material(
+              color: Colors.transparent,
+              child: InkWell(
+                key: FinanceOverviewTab.upcomingItemKey(item.id),
+                onTap: onTap,
+                child: rowBody,
+              ),
+            )
+          : KeyedSubtree(
+              key: FinanceOverviewTab.upcomingItemKey(item.id),
+              child: rowBody,
+            ),
     );
   }
 
@@ -2169,9 +2234,10 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
   ) {
     final cadence = switch (period.mode) {
       ReportPeriodMode.thisYear => 'Monthly',
-      _ => (buckets.isNotEmpty && buckets.every((b) => b.start.isSameDay(b.end)))
-          ? 'Daily'
-          : 'Weekly',
+      _ =>
+        (buckets.isNotEmpty && buckets.every((b) => b.start.isSameDay(b.end)))
+            ? 'Daily'
+            : 'Weekly',
     };
     return '$cadence · ${period.label}';
   }
@@ -2501,7 +2567,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
               state.effectivePlanningPeriodEnd,
             );
             final alerts = _buildAlerts(
-              context,
+              ctx,
               state: state,
               discrepancies: discrepancies,
               horizonLabel: horizonLabel,
@@ -2546,9 +2612,16 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                           actionLabel: alerts[i].actionLabel,
                           onActionPressed: alerts[i].onActionPressed != null
                               ? () {
-                                  final action = alerts[i].onActionPressed!;
+                                  final alert = alerts[i];
                                   Navigator.of(sheetCtx).pop();
-                                  action();
+                                  if (alert.id == 'sms_drafts' &&
+                                      widget.onOpenSmsDrafts == null) {
+                                    if (mounted) {
+                                      _openSmsDrafts(this.context);
+                                    }
+                                  } else {
+                                    alert.onActionPressed!();
+                                  }
                                 }
                               : null,
                           onDismiss: alerts[i].onDismiss,
@@ -2579,6 +2652,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     final picked = await FinanceUiFormatters.pickCalendarDate(
       context,
       initialDate: state.effectivePlanningPeriodEnd,
+      firstDate: CalendarDate.today(),
     );
     if (picked != null) {
       unawaited(widget.controller.setPlanningPeriodEnd(picked));
