@@ -242,9 +242,11 @@ class FinanceController extends ChangeNotifier {
 
   Future<void> setOverviewPeriodMode(ReportPeriodMode mode) async {
     final normalized = normalizeOverviewPeriodMode(mode);
-    if (_state.overviewPeriodMode == normalized) return;
-    _state = _state.copyWith(overviewPeriodMode: normalized);
-    notifyListeners();
+    final changed = _state.overviewPeriodMode != normalized;
+    if (changed) {
+      _state = _state.copyWith(overviewPeriodMode: normalized);
+      notifyListeners();
+    }
     try {
       await _repository.setOverviewPeriodMode(normalized);
     } catch (_) {

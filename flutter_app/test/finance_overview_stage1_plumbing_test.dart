@@ -515,6 +515,7 @@ void main() {
             title: 'Future Rent',
             amountCents: 200000,
             dueDate: futureDueDate,
+            linkedAccountId: 'acc-cbe',
           ),
         );
 

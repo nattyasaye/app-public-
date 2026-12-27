@@ -56,6 +56,28 @@ Future<AppSetting?> _readSetting(AppDatabase db, String key) async {
   return null;
 }
 
+Future<AppSetting?> _waitForSettingValue(
+  WidgetTester tester,
+  AppDatabase db,
+  String key, {
+  required String expectedValue,
+  Duration timeout = const Duration(seconds: 5),
+}) async {
+  final stopwatch = Stopwatch()..start();
+  AppSetting? last;
+  while (stopwatch.elapsed < timeout) {
+    await tester.pump();
+    last = await tester.runAsync(() => _readSetting(db, key));
+    if (last?.value == expectedValue) {
+      return last;
+    }
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+  }
+  return last;
+}
+
 Future<
     ({
       AppDatabase db,
@@ -806,12 +828,13 @@ void main() {
         );
 
         // Verify persistence and skipped redundant write.
-        final stored = await tester.runAsync(
-          () => _readSetting(
-            fixture.db,
-            DriftFinanceRepository.overviewPeriodModeKey,
-          ),
+        final stored = await _waitForSettingValue(
+          tester,
+          fixture.db,
+          DriftFinanceRepository.overviewPeriodModeKey,
+          expectedValue: ReportPeriodMode.last30Days.name,
         );
+        expect(stored, isNotNull);
         expect(stored!.value, ReportPeriodMode.last30Days.name);
         await tester.runAsync(
           () => fixture.controller
@@ -823,6 +846,7 @@ void main() {
             DriftFinanceRepository.overviewPeriodModeKey,
           ),
         );
+        expect(storedAgain, isNotNull);
         expect(storedAgain!.updatedAt, stored.updatedAt);
 
         // Stage 2A Hero stays completely unchanged.
@@ -838,12 +862,26 @@ void main() {
         );
         await _settle(tester);
         expect(find.text('This Year'), findsOneWidget);
+        final yearStored = await _waitForSettingValue(
+          tester,
+          fixture.db,
+          DriftFinanceRepository.overviewPeriodModeKey,
+          expectedValue: ReportPeriodMode.thisYear.name,
+        );
+        expect(yearStored?.value, ReportPeriodMode.thisYear.name);
 
         await tester.tap(
           find.descendant(of: switcher, matching: find.text('ET Month')),
         );
         await _settle(tester);
         expect(find.text('Ethiopian Month'), findsOneWidget);
+        final ethStored = await _waitForSettingValue(
+          tester,
+          fixture.db,
+          DriftFinanceRepository.overviewPeriodModeKey,
+          expectedValue: ReportPeriodMode.ethiopianMonth.name,
+        );
+        expect(ethStored?.value, ReportPeriodMode.ethiopianMonth.name);
       },
     );
 
@@ -893,7 +931,13 @@ void main() {
         await tester.tap(find.byKey(FinanceOverviewTab.cashFlowCardKey));
         await _settle(tester);
         expect(find.byKey(FinanceCashFlowSheet.sheetKey), findsOneWidget);
-        expect(find.byType(FinanceOverviewTrendChart), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(FinanceCashFlowSheet.sheetKey),
+            matching: find.byType(FinanceOverviewTrendChart),
+          ),
+          findsOneWidget,
+        );
         Navigator.of(tester.element(find.byKey(FinanceCashFlowSheet.sheetKey)))
             .pop();
         await _settle(tester);
@@ -1054,7 +1098,11 @@ void main() {
 
         final overviewScrollable = find.descendant(
           of: find.byType(FinanceOverviewTab),
-          matching: find.byType(Scrollable),
+          matching: find.byWidgetPredicate(
+            (Widget widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          ),
         );
         final scrollableState =
             tester.state<ScrollableState>(overviewScrollable);
@@ -1150,22 +1198,48 @@ void main() {
 
         for (final mode in const <ThemeMode>[ThemeMode.light, ThemeMode.dark]) {
           await tester.pumpWidget(
-            _wrapHost(
-              FinanceOverviewTab(
-                controller: fixture.controller,
-                onOpenReports: () {},
+            KeyedSubtree(
+              key: ValueKey<ThemeMode>(mode),
+              child: _wrapHost(
+                FinanceOverviewTab(
+                  controller: fixture.controller,
+                  onOpenReports: () {},
+                ),
+                themeMode: mode,
+                textScale: 2.0,
               ),
-              themeMode: mode,
-              textScale: 2.0,
             ),
           );
           await _settle(tester);
           expect(tester.takeException(), isNull);
-          expect(
-            find.byKey(FinanceOverviewTab.periodSwitcherKey),
-            findsOneWidget,
+          final verticalScrollable = find.descendant(
+            of: find.byType(FinanceOverviewTab),
+            matching: find.byWidgetPredicate(
+              (Widget widget) =>
+                  widget is Scrollable &&
+                  widget.axisDirection == AxisDirection.down,
+            ),
           );
-          expect(find.text('600.00 ETB'), findsWidgets);
+          final switcherFinder =
+              find.byKey(FinanceOverviewTab.periodSwitcherKey);
+          await tester.scrollUntilVisible(
+            switcherFinder,
+            200,
+            scrollable: verticalScrollable,
+          );
+          await _settle(tester);
+          expect(tester.takeException(), isNull);
+          expect(switcherFinder, findsOneWidget);
+
+          final amountFinder = find.text('600.00 ETB');
+          await tester.scrollUntilVisible(
+            amountFinder,
+            200,
+            scrollable: verticalScrollable,
+          );
+          await _settle(tester);
+          expect(tester.takeException(), isNull);
+          expect(amountFinder, findsWidgets);
         }
       },
     );
@@ -1261,9 +1335,22 @@ void main() {
         final vaultBefore =
             restored.state.availableToSpendBreakdown.vaultSavingsCents;
 
+        final verticalScrollable = find.descendant(
+          of: find.byType(FinanceOverviewTab),
+          matching: find.byWidgetPredicate(
+            (Widget widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          ),
+        );
+
         // Tapping Income & Expenses while on last30Days preserves period context.
         final incomeTile = find.byKey(FinanceOverviewTab.cashFlowIncomeRowKey);
-        await tester.ensureVisible(incomeTile);
+        await tester.scrollUntilVisible(
+          incomeTile,
+          200,
+          scrollable: verticalScrollable,
+        );
         await _settle(tester);
         await tester.tap(incomeTile);
         await _settle(tester);
@@ -1280,6 +1367,12 @@ void main() {
         await _settle(tester);
 
         final expTile = find.byKey(FinanceOverviewTab.cashFlowExpensesRowKey);
+        await tester.scrollUntilVisible(
+          expTile,
+          200,
+          scrollable: verticalScrollable,
+        );
+        await _settle(tester);
         await tester.tap(expTile);
         await _settle(tester);
         final spSegment =
@@ -1298,17 +1391,32 @@ void main() {
         // Switching to Month with a zero-limit budget shows spending without a
         // misleading budget percentage bar, and leaves Stage 2A/2B unchanged.
         final switcher = find.byKey(FinanceOverviewTab.periodSwitcherKey);
-        await tester.ensureVisible(switcher);
+        await tester.scrollUntilVisible(
+          switcher,
+          -200,
+          scrollable: verticalScrollable,
+        );
         await _settle(tester);
         await tester.tap(
           find.descendant(of: switcher, matching: find.text('Month')),
         );
         await _settle(tester);
+        final monthStored = await _waitForSettingValue(
+          tester,
+          fixture.db,
+          DriftFinanceRepository.overviewPeriodModeKey,
+          expectedValue: ReportPeriodMode.thisMonth.name,
+        );
+        expect(monthStored?.value, ReportPeriodMode.thisMonth.name);
 
         expect(find.text('This Month'), findsOneWidget);
         final spendingSection =
             find.byKey(FinanceOverviewTab.spendingBreakdownSectionKey);
-        await tester.ensureVisible(spendingSection);
+        await tester.scrollUntilVisible(
+          spendingSection,
+          200,
+          scrollable: verticalScrollable,
+        );
         await _settle(tester);
         expect(spendingSection, findsOneWidget);
         expect(find.text('Total Spending'), findsOneWidget);
