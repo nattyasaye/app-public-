@@ -871,7 +871,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                   FinanceTrendSheet.show(
                     context,
                     controller: widget.controller,
-                    initialPeriodMode: state.overviewPeriodMode,
+                    initialPeriodMode: selectedPeriodMode,
                     onOpenReports: widget.onOpenReports,
                     onOpenSmsDrafts: widget.onOpenSmsDrafts,
                     onOpenPeopleBalances: openPeople,
@@ -888,7 +888,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                 FinanceTrendSheet.show(
                   context,
                   controller: widget.controller,
-                  initialPeriodMode: state.overviewPeriodMode,
+                  initialPeriodMode: selectedPeriodMode,
                   onOpenReports: widget.onOpenReports,
                   onOpenSmsDrafts: widget.onOpenSmsDrafts,
                   onOpenPeopleBalances: openPeople,

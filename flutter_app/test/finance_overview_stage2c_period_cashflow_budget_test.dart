@@ -15,6 +15,7 @@ import 'package:personal_management_app/ui/screens/finance/finance_formatters.da
 import 'package:personal_management_app/ui/screens/finance/finance_overview_tab.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_overview_insight_sheets.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_shared_widgets.dart';
+import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -175,13 +176,13 @@ void main() {
         );
         final entry = JournalEntryModel(
           id: 'je-groc',
-          entryType: EntryType.expense,
+          entryType: EntryType.standard,
           description: 'Groceries run',
           occurrenceDate: '2026-12-10',
         );
         final zeroEntry = JournalEntryModel(
           id: 'je-zero',
-          entryType: EntryType.expense,
+          entryType: EntryType.standard,
           description: 'Misc item',
           occurrenceDate: '2026-12-11',
         );
@@ -339,7 +340,7 @@ void main() {
       );
       final entry = JournalEntryModel(
         id: 'je-rent',
-        entryType: EntryType.expense,
+        entryType: EntryType.standard,
         description: 'Rent payment',
         occurrenceDate: '2026-12-05',
       );
@@ -392,6 +393,340 @@ void main() {
       expect(summary.utilizationPercent, 120);
       expect(summary.remainingCents, -20000);
     });
+
+    test(
+      'enforces ETB isolation, transfer/void exclusion, refund netting, '
+      'category ordering, budget-only cache invalidation, and date rollover',
+      () {
+        final decToday = CalendarDate(year: 2026, month: 12, day: 15);
+        final janToday = CalendarDate(year: 2027, month: 1, day: 5);
+
+        final foodCat = TransactionCategoryModel(
+          id: 'cat-food-t',
+          name: 'Food',
+          type: 'expense',
+        );
+        final rentCat = TransactionCategoryModel(
+          id: 'cat-rent-t',
+          name: 'Rent',
+          type: 'expense',
+        );
+        final etbBank = AccountModel(
+          id: 'acc-etb-bank',
+          name: 'ETB Bank',
+          type: AccountType.asset,
+          subType: AccountSubType.bank,
+          currencyCode: 'ETB',
+          openingBalanceCents: 2000000,
+          openingBalanceDate: '2026-11-01',
+        );
+        final etbVault = AccountModel(
+          id: 'acc-etb-vault',
+          name: 'ETB Vault',
+          type: AccountType.asset,
+          subType: AccountSubType.savingsVault,
+          currencyCode: 'ETB',
+          openingBalanceCents: 500000,
+          openingBalanceDate: '2026-11-01',
+        );
+        final usdBank = AccountModel(
+          id: 'acc-usd-bank',
+          name: 'USD Bank',
+          type: AccountType.asset,
+          subType: AccountSubType.bank,
+          currencyCode: 'USD',
+          openingBalanceCents: 100000,
+          openingBalanceDate: '2026-11-01',
+        );
+        final expenseCtrl = AccountModel(
+          id: SystemControlAccounts.expense,
+          name: 'Expense Control',
+          type: AccountType.expense,
+          subType: AccountSubType.nominalExpense,
+          isSystem: true,
+        );
+        final incomeCtrl = AccountModel(
+          id: SystemControlAccounts.income,
+          name: 'Income Control',
+          type: AccountType.income,
+          subType: AccountSubType.nominalIncome,
+          isSystem: true,
+        );
+
+        final entries = <JournalEntryModel>[
+          JournalEntryModel(
+            id: 'je-rent-etb',
+            entryType: EntryType.standard,
+            description: 'Rent',
+            occurrenceDate: '2026-12-03',
+          ),
+          JournalEntryModel(
+            id: 'je-food-etb',
+            entryType: EntryType.standard,
+            description: 'Lunch',
+            occurrenceDate: '2026-12-04',
+          ),
+          JournalEntryModel(
+            id: 'je-food-refund',
+            entryType: EntryType.standard,
+            description: 'Lunch refund',
+            occurrenceDate: '2026-12-05',
+          ),
+          JournalEntryModel(
+            id: 'je-voided',
+            entryType: EntryType.standard,
+            description: 'Voided expense',
+            occurrenceDate: '2026-12-06',
+            isVoided: true,
+          ),
+          JournalEntryModel(
+            id: 'je-transfer',
+            entryType: EntryType.transfer,
+            description: 'Move to vault',
+            occurrenceDate: '2026-12-07',
+          ),
+          JournalEntryModel(
+            id: 'je-usd-exp',
+            entryType: EntryType.standard,
+            description: 'USD expense',
+            occurrenceDate: '2026-12-08',
+          ),
+          JournalEntryModel(
+            id: 'je-salary',
+            entryType: EntryType.standard,
+            description: 'Salary',
+            occurrenceDate: '2026-12-01',
+          ),
+        ];
+
+        final postings = <PostingModel>[
+          // Rent: 3000.00 ETB
+          PostingModel(
+            id: 'p-rent-dr',
+            entryId: 'je-rent-etb',
+            accountId: SystemControlAccounts.expense,
+            amountCents: 300000,
+            direction: PostingDirection.debit,
+            accountMovementDate: '2026-12-03',
+            categoryId: 'cat-rent-t',
+          ),
+          PostingModel(
+            id: 'p-rent-cr',
+            entryId: 'je-rent-etb',
+            accountId: 'acc-etb-bank',
+            amountCents: 300000,
+            direction: PostingDirection.credit,
+            accountMovementDate: '2026-12-03',
+          ),
+          // Food: 1000.00 ETB minus 250.00 ETB refund = 750.00 ETB
+          PostingModel(
+            id: 'p-food-dr',
+            entryId: 'je-food-etb',
+            accountId: SystemControlAccounts.expense,
+            amountCents: 100000,
+            direction: PostingDirection.debit,
+            accountMovementDate: '2026-12-04',
+            categoryId: 'cat-food-t',
+          ),
+          PostingModel(
+            id: 'p-food-cr',
+            entryId: 'je-food-etb',
+            accountId: 'acc-etb-bank',
+            amountCents: 100000,
+            direction: PostingDirection.credit,
+            accountMovementDate: '2026-12-04',
+          ),
+          PostingModel(
+            id: 'p-ref-dr',
+            entryId: 'je-food-refund',
+            accountId: 'acc-etb-bank',
+            amountCents: 25000,
+            direction: PostingDirection.debit,
+            accountMovementDate: '2026-12-05',
+          ),
+          PostingModel(
+            id: 'p-ref-cr',
+            entryId: 'je-food-refund',
+            accountId: SystemControlAccounts.expense,
+            amountCents: 25000,
+            direction: PostingDirection.credit,
+            accountMovementDate: '2026-12-05',
+            categoryId: 'cat-food-t',
+          ),
+          // Voided: excluded
+          PostingModel(
+            id: 'p-void-dr',
+            entryId: 'je-voided',
+            accountId: SystemControlAccounts.expense,
+            amountCents: 99900,
+            direction: PostingDirection.debit,
+            accountMovementDate: '2026-12-06',
+            categoryId: 'cat-food-t',
+          ),
+          PostingModel(
+            id: 'p-void-cr',
+            entryId: 'je-voided',
+            accountId: 'acc-etb-bank',
+            amountCents: 99900,
+            direction: PostingDirection.credit,
+            accountMovementDate: '2026-12-06',
+          ),
+          // Transfer: excluded
+          PostingModel(
+            id: 'p-tr-dr',
+            entryId: 'je-transfer',
+            accountId: 'acc-etb-vault',
+            amountCents: 500000,
+            direction: PostingDirection.debit,
+            accountMovementDate: '2026-12-07',
+          ),
+          PostingModel(
+            id: 'p-tr-cr',
+            entryId: 'je-transfer',
+            accountId: 'acc-etb-bank',
+            amountCents: 500000,
+            direction: PostingDirection.credit,
+            accountMovementDate: '2026-12-07',
+          ),
+          // USD expense: excluded by ETB isolation
+          PostingModel(
+            id: 'p-usd-dr',
+            entryId: 'je-usd-exp',
+            accountId: SystemControlAccounts.expense,
+            amountCents: 50000,
+            direction: PostingDirection.debit,
+            accountMovementDate: '2026-12-08',
+            categoryId: 'cat-food-t',
+          ),
+          PostingModel(
+            id: 'p-usd-cr',
+            entryId: 'je-usd-exp',
+            accountId: 'acc-usd-bank',
+            amountCents: 50000,
+            direction: PostingDirection.credit,
+            accountMovementDate: '2026-12-08',
+          ),
+          // Salary: 5000.00 ETB
+          PostingModel(
+            id: 'p-sal-dr',
+            entryId: 'je-salary',
+            accountId: 'acc-etb-bank',
+            amountCents: 500000,
+            direction: PostingDirection.debit,
+            accountMovementDate: '2026-12-01',
+          ),
+          PostingModel(
+            id: 'p-sal-cr',
+            entryId: 'je-salary',
+            accountId: SystemControlAccounts.income,
+            amountCents: 500000,
+            direction: PostingDirection.credit,
+            accountMovementDate: '2026-12-01',
+          ),
+        ];
+
+        final stateNoBudget = FinanceModuleState(
+          accounts: <AccountModel>[
+            etbBank,
+            etbVault,
+            usdBank,
+            expenseCtrl,
+            incomeCtrl,
+          ],
+          categories: <TransactionCategoryModel>[foodCat, rentCat],
+          journalEntries: entries,
+          postings: postings,
+        );
+
+        final cache = FinanceOverviewCache();
+        final decSnap = cache.periodSnapshot(
+          stateNoBudget,
+          mode: ReportPeriodMode.thisMonth,
+          today: decToday,
+        );
+        expect(decSnap.period.currentStart, '2026-12-01');
+        expect(decSnap.period.currentEnd, '2026-12-31');
+        expect(decSnap.comparison.currentOccurrence.incomeCents, 500000);
+        expect(decSnap.comparison.currentOccurrence.expenseCents, 375000);
+        expect(decSnap.comparison.currentOccurrence.netCashflowCents, 125000);
+        expect(decSnap.categorySpend.totalExpenseCents, 375000);
+        expect(decSnap.categorySpend.rows.length, 2);
+        expect(decSnap.categorySpend.rows[0].categoryId, 'cat-rent-t');
+        expect(decSnap.categorySpend.rows[0].rollupCents, 300000);
+        expect(decSnap.categorySpend.rows[1].categoryId, 'cat-food-t');
+        expect(decSnap.categorySpend.rows[1].rollupCents, 75000);
+
+        // No budget configured for 2026-12.
+        final noBudget = cache.monthlyBudgetSummary(
+          stateNoBudget,
+          periodSnapshot: decSnap,
+          today: decToday,
+        );
+        expect(noBudget.isApplicablePeriod, isTrue);
+        expect(noBudget.hasApplicableBudget, isFalse);
+        expect(noBudget.hasPositiveBudget, isFalse);
+        expect(noBudget.utilizationPercent, isNull);
+        expect(noBudget.utilizationRatio, isNull);
+
+        // Replacing only budgets invalidates budgetSummary without touching
+        // periodSnapshot, presentation, reconciliation, or 7-day trend caches.
+        cache.overviewSnapshot(stateNoBudget, today: decToday);
+        final periodCountBefore = cache.periodSnapshotComputeCount;
+        final presentCountBefore = cache.presentAllComputeCount;
+        final reconCountBefore = cache.reconciliationComputeCount;
+        final trendCountBefore = cache.sevenDayTrendComputeCount;
+        final budgetCountBefore = cache.budgetSummaryComputeCount;
+
+        final stateWithBudget = stateNoBudget.copyWith(
+          budgets: <BudgetModel>[
+            BudgetModel(
+              id: 'b-dec-rent',
+              categoryId: 'cat-rent-t',
+              monthIso: '2026-12',
+              limitCents: 400000,
+            ),
+          ],
+        );
+        final decSnapAfter = cache.periodSnapshot(
+          stateWithBudget,
+          mode: ReportPeriodMode.thisMonth,
+          today: decToday,
+        );
+        final withBudget = cache.monthlyBudgetSummary(
+          stateWithBudget,
+          periodSnapshot: decSnapAfter,
+          today: decToday,
+        );
+        expect(cache.budgetSummaryComputeCount, budgetCountBefore + 1);
+        expect(cache.periodSnapshotComputeCount, periodCountBefore);
+        expect(cache.presentAllComputeCount, presentCountBefore);
+        expect(cache.reconciliationComputeCount, reconCountBefore);
+        expect(cache.sevenDayTrendComputeCount, trendCountBefore);
+        expect(withBudget.hasPositiveBudget, isTrue);
+        expect(withBudget.utilizationPercent, 75);
+
+        // Date rollover to January invalidates periodSnapshot and budgetSummary
+        // so December's budget never leaks into January.
+        final janSnap = cache.periodSnapshot(
+          stateWithBudget,
+          mode: ReportPeriodMode.thisMonth,
+          today: janToday,
+        );
+        final janBudget = cache.monthlyBudgetSummary(
+          stateWithBudget,
+          periodSnapshot: janSnap,
+          today: janToday,
+        );
+        expect(janSnap.period.currentStart, '2027-01-01');
+        expect(janSnap.period.currentEnd, '2027-01-31');
+        expect(janSnap.categorySpend.totalExpenseCents, 0);
+        expect(janSnap.categorySpend.rows, isEmpty);
+        expect(janBudget.monthIso, '2027-01');
+        expect(janBudget.hasApplicableBudget, isFalse);
+        expect(janBudget.hasPositiveBudget, isFalse);
+        expect(janBudget.utilizationPercent, isNull);
+      },
+    );
   });
 
   group('Stage 2C — Overview Widget Behavior & Regressions', () {
@@ -682,6 +1017,172 @@ void main() {
           );
           expect(find.text('600.00 ETB'), findsWidgets);
         }
+      },
+    );
+
+    testWidgets(
+      'restores persisted period on reopen, propagates selected period to '
+      'drilldowns, collapses empty spending, hides budget bar for zero/no '
+      'budget, and keeps Stage 2A/2B widgets unchanged',
+      (WidgetTester tester) async {
+        final fixture = await _createFixture(tester);
+
+        // Initially no expenses and no budgets -> Spending section collapses.
+        await tester.pumpWidget(
+          _wrapHost(FinanceOverviewTab(controller: fixture.controller)),
+        );
+        await _settle(tester);
+        expect(
+          find.byKey(FinanceOverviewTab.spendingBreakdownSectionKey),
+          findsNothing,
+        );
+
+        // Seed expense, zero-limit budget, upcoming commitment, and pending SMS.
+        await tester.runAsync(() async {
+          await fixture.controller.recordDirectExpense(
+            accountId: 'acc-cbe',
+            categoryId: fixture.expenseCategoryId,
+            amountCents: 120000,
+            date: fixture.today,
+            description: 'Groceries',
+          );
+          await fixture.controller.upsertBudget(
+            BudgetModel(
+              id: 'b-zero-ui',
+              categoryId: fixture.expenseCategoryId,
+              monthIso: _monthIso(fixture.today),
+              limitCents: 0,
+            ),
+          );
+          await fixture.controller.addCommitment(
+            CommitmentModel(
+              id: 'comm-due-soon',
+              title: 'Rent Bill',
+              amountCents: 200000,
+              dueDate: fixture.today,
+              direction: CommitmentDirection.outflow,
+              recurringRule: 'none',
+              linkedAccountId: 'acc-cbe',
+            ),
+          );
+          await fixture.repo.importSmsDrafts(
+            rawMessages: const <String>[
+              'Dear Customer, your Account 1000****5678 has been debited with '
+                  'ETB 50.00. Ref FT261215KEEP.',
+            ],
+            providerHint: SmsProvider.cbe,
+            receivedAtUtc: DateTime.utc(2026, 12, 15, 9, 0),
+          );
+          await fixture.controller.setOverviewPeriodMode(
+            ReportPeriodMode.last30Days,
+          );
+          await fixture.controller.loadAll();
+        });
+
+        // Fresh controller restores persisted last30Days mode on reopen.
+        final restored = FinanceController(repository: fixture.repo);
+        addTearDown(() async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+          restored.dispose();
+        });
+        await tester.runAsync(() => restored.loadAll());
+        expect(
+          restored.state.overviewPeriodMode,
+          ReportPeriodMode.last30Days,
+        );
+
+        await tester.pumpWidget(
+          _wrapHost(FinanceOverviewTab(controller: restored)),
+        );
+        await _settle(tester);
+
+        expect(find.text('Last 30 Days'), findsOneWidget);
+        expect(find.text('1 SMS draft(s) ready to review'), findsOneWidget);
+        expect(
+          find.byKey(FinanceOverviewTab.upcomingSectionKey),
+          findsOneWidget,
+        );
+        expect(find.text('Rent Bill'), findsOneWidget);
+
+        final availableBefore =
+            restored.state.availableToSpendBreakdown.availableToSpendCents;
+        final netWorthBefore = restored.state.netFinancialPositionCents;
+        final vaultBefore =
+            restored.state.availableToSpendBreakdown.vaultSavingsCents;
+
+        // Tapping Income & Expenses while on last30Days preserves period context.
+        final incomeTile = find.byKey(FinanceOverviewTab.cashFlowIncomeRowKey);
+        await tester.ensureVisible(incomeTile);
+        await _settle(tester);
+        await tester.tap(incomeTile);
+        await _settle(tester);
+        final cfSegment =
+            tester.widget<DaywellSegmentedControl<ReportPeriodMode>>(
+          find.descendant(
+            of: find.byKey(FinanceCashFlowSheet.sheetKey),
+            matching: find.byType(DaywellSegmentedControl<ReportPeriodMode>),
+          ),
+        );
+        expect(cfSegment.selectedValue, ReportPeriodMode.last30Days);
+        Navigator.of(tester.element(find.byKey(FinanceCashFlowSheet.sheetKey)))
+            .pop();
+        await _settle(tester);
+
+        final expTile = find.byKey(FinanceOverviewTab.cashFlowExpensesRowKey);
+        await tester.tap(expTile);
+        await _settle(tester);
+        final spSegment =
+            tester.widget<DaywellSegmentedControl<ReportPeriodMode>>(
+          find.descendant(
+            of: find.byKey(FinanceSpendingBreakdownSheet.sheetKey),
+            matching: find.byType(DaywellSegmentedControl<ReportPeriodMode>),
+          ),
+        );
+        expect(spSegment.selectedValue, ReportPeriodMode.last30Days);
+        Navigator.of(
+          tester.element(find.byKey(FinanceSpendingBreakdownSheet.sheetKey)),
+        ).pop();
+        await _settle(tester);
+
+        // Switching to Month with a zero-limit budget shows spending without a
+        // misleading budget percentage bar, and leaves Stage 2A/2B unchanged.
+        final switcher = find.byKey(FinanceOverviewTab.periodSwitcherKey);
+        await tester.ensureVisible(switcher);
+        await _settle(tester);
+        await tester.tap(
+          find.descendant(of: switcher, matching: find.text('Month')),
+        );
+        await _settle(tester);
+
+        expect(find.text('This Month'), findsOneWidget);
+        final spendingSection =
+            find.byKey(FinanceOverviewTab.spendingBreakdownSectionKey);
+        await tester.ensureVisible(spendingSection);
+        await _settle(tester);
+        expect(spendingSection, findsOneWidget);
+        expect(find.text('Total Spending'), findsOneWidget);
+        expect(
+          find.byKey(FinanceOverviewTab.spendingBudgetBarKey),
+          findsNothing,
+        );
+        expect(
+          restored.state.availableToSpendBreakdown.availableToSpendCents,
+          availableBefore,
+        );
+        expect(restored.state.netFinancialPositionCents, netWorthBefore);
+        expect(
+          restored.state.availableToSpendBreakdown.vaultSavingsCents,
+          vaultBefore,
+        );
+        await tester.drag(find.byType(ListView).first, const Offset(0, 800));
+        await _settle(tester);
+        expect(find.text('1 SMS draft(s) ready to review'), findsOneWidget);
+        expect(
+          find.byKey(FinanceOverviewTab.upcomingSectionKey),
+          findsOneWidget,
+        );
+        expect(find.text('Rent Bill'), findsOneWidget);
       },
     );
   });
