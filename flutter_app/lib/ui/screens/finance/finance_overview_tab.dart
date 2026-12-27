@@ -110,14 +110,29 @@ class FinanceOverviewTab extends StatefulWidget {
   static const ValueKey<String> calendarExplorerButtonKey =
       ValueKey<String>('finance_overview_calendar_explorer_btn');
 
+  static const ValueKey<String> periodSwitcherKey =
+      ValueKey<String>('finance_overview_period_switcher');
+
   static const ValueKey<String> cashFlowCardKey =
       ValueKey<String>('finance_overview_cashflow_card');
+
+  static const ValueKey<String> cashFlowIncomeRowKey =
+      ValueKey<String>('finance_overview_cashflow_income_row');
+
+  static const ValueKey<String> cashFlowExpensesRowKey =
+      ValueKey<String>('finance_overview_cashflow_expenses_row');
 
   static const ValueKey<String> spendingBreakdownSectionKey =
       ValueKey<String>('finance_overview_spending_breakdown');
 
   static const ValueKey<String> spendingBreakdownCardKey =
       ValueKey<String>('finance_overview_spending_card');
+
+  static const ValueKey<String> spendingBudgetBarKey =
+      ValueKey<String>('finance_overview_spending_budget_bar');
+
+  static ValueKey<String> spendingCategoryRowKey(String id) =>
+      ValueKey<String>('finance_overview_spending_cat_$id');
 
   static const ValueKey<String> trendChartCardKey =
       ValueKey<String>('finance_overview_trend_chart');
@@ -446,18 +461,29 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     final legacyNonEtbAccounts = state.legacyNonEtbAccounts;
     final legacyEntriesCount = state.legacyNonEtbEntryCount;
 
-    final snapshot = widget.controller.overviewCache.overviewSnapshot(state);
+    final selectedPeriodMode =
+        normalizeOverviewPeriodMode(state.overviewPeriodMode);
+    final snapshot = widget.controller.overviewCache.overviewSnapshot(
+      state,
+      periodMode: selectedPeriodMode,
+    );
     final discrepancies = snapshot.reconciliation.discrepancies;
     final today = snapshot.today;
-    final monthPeriod = snapshot.monthSnapshot.period;
-    final monthReport = snapshot.monthSnapshot.comparison;
-    final monthCategories = snapshot.monthSnapshot.categorySpend;
+    final periodSnapshot = snapshot.monthSnapshot;
+    final activePeriod = periodSnapshot.period;
+    final periodReport = periodSnapshot.comparison;
+    final periodCategories = periodSnapshot.categorySpend;
+    final budgetSummary = widget.controller.overviewCache.monthlyBudgetSummary(
+      state,
+      periodSnapshot: periodSnapshot,
+      today: today,
+    );
     final trendPoints = snapshot.sevenDayTrend;
     final hasTrendActivity = snapshot.hasTrendActivity;
     final visibleRecentActivity = snapshot.recentActivity;
     final todayEntryCount = snapshot.todayEntryCount;
     final spendingDisplayRows = buildOverviewSpendingDisplayRows(
-      report: monthCategories,
+      report: periodCategories,
       maxTopCategories: 4,
     );
     final openPeople = _openPeopleCallback;
@@ -721,10 +747,22 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
           ),
           SizedBox(height: metrics.spacingLg),
 
-          // 3. This Month — Income vs. Expenses visual comparison (interactive)
+          // 3. Unified Period Switcher controlling Cash Flow & Spending
+          DaywellSegmentedControl<ReportPeriodMode>.finance(
+            key: FinanceOverviewTab.periodSwitcherKey,
+            options: overviewPeriodSegmentOptions,
+            selectedValue: selectedPeriodMode,
+            semanticLabel: 'Overview summary period',
+            onChanged: (mode) => unawaited(
+              widget.controller.setOverviewPeriodMode(mode),
+            ),
+          ),
+          SizedBox(height: metrics.spacingMd),
+
+          // 4. Period-synced Income vs. Expenses summary (interactive)
           FinanceSectionBar(
-            title: 'This Month',
-            subtitle: monthPeriod.label,
+            title: _periodSectionTitle(selectedPeriodMode),
+            subtitle: activePeriod.label,
             trailing: widget.onOpenReports != null
                 ? DaywellButton.finance(
                     label: 'Full Report',
@@ -738,13 +776,13 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
           _buildInteractiveInsightCard(
             context,
             key: FinanceOverviewTab.cashFlowCardKey,
-            semanticLabel:
-                'This month cash flow summary. Tap to explore details.',
+            semanticLabel: '${_periodSectionTitle(selectedPeriodMode)} cash '
+                'flow summary. Tap to explore details.',
             onTap: () => unawaited(
               FinanceCashFlowSheet.show(
                 context,
                 controller: widget.controller,
-                initialPeriodMode: state.overviewPeriodMode,
+                initialPeriodMode: selectedPeriodMode,
                 onOpenReports: widget.onOpenReports,
                 onOpenSmsDrafts: widget.onOpenSmsDrafts,
                 onOpenPeopleBalances: openPeople,
@@ -752,21 +790,42 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
             ),
             child: _buildIncomeExpenseSnapshotCard(
               context,
-              incomeCents: monthReport.currentOccurrence.incomeCents,
-              expenseCents: monthReport.currentOccurrence.expenseCents,
-              netCents: monthReport.currentOccurrence.netCashflowCents,
+              incomeCents: periodReport.currentOccurrence.incomeCents,
+              expenseCents: periodReport.currentOccurrence.expenseCents,
+              netCents: periodReport.currentOccurrence.netCashflowCents,
               hairline: hairline,
               softSeparator: softSeparator,
+              onTapIncome: () => unawaited(
+                FinanceCashFlowSheet.show(
+                  context,
+                  controller: widget.controller,
+                  initialPeriodMode: selectedPeriodMode,
+                  onOpenReports: widget.onOpenReports,
+                  onOpenSmsDrafts: widget.onOpenSmsDrafts,
+                  onOpenPeopleBalances: openPeople,
+                ),
+              ),
+              onTapExpenses: () => unawaited(
+                FinanceSpendingBreakdownSheet.show(
+                  context,
+                  controller: widget.controller,
+                  initialPeriodMode: selectedPeriodMode,
+                  onOpenReports: widget.onOpenReports,
+                  onOpenSmsDrafts: widget.onOpenSmsDrafts,
+                  onOpenPeopleBalances: openPeople,
+                ),
+              ),
             ),
           ),
 
-          // 4. Visual Spending Breakdown (top categories + Other remainder)
-          if (spendingDisplayRows.isNotEmpty) ...[
+          // 5. Spending & Budget overview (same selected period boundaries)
+          if (spendingDisplayRows.isNotEmpty ||
+              budgetSummary.hasPositiveBudget) ...[
             SizedBox(height: metrics.spacingLg),
             FinanceSectionBar(
               key: FinanceOverviewTab.spendingBreakdownSectionKey,
               title: 'Spending Breakdown',
-              subtitle: 'This month by category',
+              subtitle: _periodSpendingSubtitle(selectedPeriodMode),
               trailing: DaywellButton.finance(
                 label: 'Explore',
                 trailingIcon: DaywellIcons.chevronRight,
@@ -776,7 +835,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                   FinanceSpendingBreakdownSheet.show(
                     context,
                     controller: widget.controller,
-                    initialPeriodMode: state.overviewPeriodMode,
+                    initialPeriodMode: selectedPeriodMode,
                     onOpenReports: widget.onOpenReports,
                     onOpenSmsDrafts: widget.onOpenSmsDrafts,
                     onOpenPeopleBalances: openPeople,
@@ -785,41 +844,15 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
               ),
             ),
             SizedBox(height: metrics.spacingSm),
-            _buildInteractiveInsightCard(
+            _buildSpendingBudgetCard(
               context,
-              key: FinanceOverviewTab.spendingBreakdownCardKey,
-              semanticLabel: 'Spending breakdown. Tap to filter categories.',
-              onTap: () => unawaited(
-                FinanceSpendingBreakdownSheet.show(
-                  context,
-                  controller: widget.controller,
-                  initialPeriodMode: state.overviewPeriodMode,
-                  onOpenReports: widget.onOpenReports,
-                  onOpenSmsDrafts: widget.onOpenSmsDrafts,
-                  onOpenPeopleBalances: openPeople,
-                ),
-              ),
-              child: DaywellCard.finance(
-                padding: EdgeInsets.all(metrics.spacingMd),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var i = 0; i < spendingDisplayRows.length; i++) ...[
-                      if (i > 0) SizedBox(height: metrics.spacingSm),
-                      DaywellProgressBar.finance(
-                        value: spendingDisplayRows[i].exactShareRatio,
-                        label: spendingDisplayRows[i].label,
-                        valueText: '${FinanceUiFormatters.formatEtbCents(
-                          spendingDisplayRows[i].amountCents,
-                        )} (${spendingDisplayRows[i].sharePercent}%)',
-                        tone: spendingDisplayRows[i].isOther
-                            ? DaywellStatusTone.info
-                            : null,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+              totalSpendingCents: periodCategories.totalExpenseCents,
+              budgetSummary: budgetSummary,
+              displayRows: spendingDisplayRows,
+              selectedPeriodMode: selectedPeriodMode,
+              openPeople: openPeople,
+              hairline: hairline,
+              softSeparator: softSeparator,
             ),
           ],
 
@@ -1619,6 +1652,28 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     );
   }
 
+  String _periodSectionTitle(ReportPeriodMode mode) {
+    return switch (mode) {
+      ReportPeriodMode.thisMonth ||
+      ReportPeriodMode.custom =>
+        'This Month',
+      ReportPeriodMode.ethiopianMonth => 'Ethiopian Month',
+      ReportPeriodMode.last30Days => 'Last 30 Days',
+      ReportPeriodMode.thisYear => 'This Year',
+    };
+  }
+
+  String _periodSpendingSubtitle(ReportPeriodMode mode) {
+    return switch (mode) {
+      ReportPeriodMode.thisMonth ||
+      ReportPeriodMode.custom =>
+        'This month by category',
+      ReportPeriodMode.ethiopianMonth => 'Ethiopian month by category',
+      ReportPeriodMode.last30Days => 'Last 30 days by category',
+      ReportPeriodMode.thisYear => 'This year by category',
+    };
+  }
+
   Widget _buildIncomeExpenseSnapshotCard(
     BuildContext context, {
     required int incomeCents,
@@ -1626,144 +1681,426 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     required int netCents,
     required double hairline,
     required Color softSeparator,
+    required VoidCallback onTapIncome,
+    required VoidCallback onTapExpenses,
   }) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
     final safeIncome = math.max(0, incomeCents);
     final safeExpense = math.max(0, expenseCents);
     final peak = math.max(safeIncome, safeExpense);
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+
+    final incomeText = FinanceUiFormatters.formatEtbCents(
+      incomeCents,
+      includePlusSign: incomeCents > 0,
+    );
+    final expenseText = FinanceUiFormatters.formatEtbCents(
+      -expenseCents,
+      includePlusSign: expenseCents < 0,
+    );
+    final netText = FinanceUiFormatters.formatEtbCents(
+      netCents,
+      includePlusSign: netCents > 0,
+    );
+    final Color netColor = netCents > 0
+        ? semantic.income
+        : (netCents < 0 ? semantic.error : semantic.labelPrimary);
+    final Color expenseColor =
+        expenseCents < 0 ? semantic.income : semantic.expense;
+    final Color incomeColor =
+        incomeCents == 0 ? semantic.labelPrimary : semantic.income;
+
+    final incomeTile = _buildCashFlowTile(
+      context,
+      key: FinanceOverviewTab.cashFlowIncomeRowKey,
+      label: 'Income',
+      valueText: incomeText,
+      ratio: peak > 0 ? safeIncome / peak : 0.0,
+      barColor: semantic.income,
+      valueColor: incomeColor,
+      semanticHint: 'Open cash flow details',
+      onTap: onTapIncome,
+    );
+    final expensesTile = _buildCashFlowTile(
+      context,
+      key: FinanceOverviewTab.cashFlowExpensesRowKey,
+      label: 'Expenses',
+      valueText: expenseText,
+      ratio: peak > 0 ? safeExpense / peak : 0.0,
+      barColor: expenseColor,
+      valueColor: expenseCents == 0 ? semantic.labelPrimary : expenseColor,
+      semanticHint: 'Open spending breakdown',
+      onTap: onTapExpenses,
+    );
+    final netRow = FinanceMetricRow(
+      label: 'Net',
+      value: netText,
+      valueColor: netColor,
+      emphasize: true,
+    );
+    final divider = Padding(
+      padding: EdgeInsets.symmetric(vertical: metrics.spacingSm),
+      child: Divider(
+        height: hairline,
+        thickness: hairline,
+        color: softSeparator,
+      ),
+    );
+
+    return DaywellCard.finance(
+      padding: EdgeInsets.all(metrics.spacingMd),
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final useStacked = constraints.maxWidth < 240.0 || textScale >= 1.5;
+          if (useStacked) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                incomeTile,
+                divider,
+                netRow,
+                divider,
+                expensesTile,
+              ],
+            );
+          }
+          // Keep an empty center gap so tapping the card center passes
+          // through to cashFlowCardKey and opens FinanceCashFlowSheet.
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: incomeTile),
+                  SizedBox(width: metrics.spacingMd),
+                  Expanded(child: expensesTile),
+                ],
+              ),
+              divider,
+              netRow,
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildCashFlowTile(
+    BuildContext context, {
+    required Key key,
+    required String label,
+    required String valueText,
+    required double ratio,
+    required Color barColor,
+    required Color valueColor,
+    required String semanticHint,
+    required VoidCallback onTap,
+  }) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final clamped = ratio.clamp(0.0, 1.0);
+
+    return Semantics(
+      button: true,
+      label: '$label: $valueText',
+      hint: semanticHint,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: key,
+          borderRadius: BorderRadius.circular(metrics.smallRadius),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: metrics.minTouchTarget),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: metrics.spacingXxs,
+                vertical: metrics.spacingXxs,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: DaywellTypography.footnote(
+                            color: semantic.labelSecondary,
+                          ).copyWith(fontWeight: FontWeight.w500),
+                        ),
+                      ),
+                      Icon(
+                        DaywellIcons.chevronRight,
+                        size: DaywellIconSize.xs,
+                        color: semantic.labelTertiary,
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: metrics.spacingXxs),
+                  Text(
+                    valueText,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: DaywellTypography.withTabularFigures(
+                      DaywellTypography.subhead(color: valueColor),
+                    ).copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  SizedBox(height: metrics.spacingXs),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(metrics.smallRadius),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final trackWidth = constraints.hasBoundedWidth
+                            ? constraints.maxWidth
+                            : 80.0;
+                        return Stack(
+                          children: [
+                            Container(
+                              height: 6.0,
+                              width: trackWidth,
+                              color: semantic.fillSecondary,
+                            ),
+                            Container(
+                              height: 6.0,
+                              width: clamped > 0
+                                  ? math.max(4.0, trackWidth * clamped)
+                                  : 0.0,
+                              color: barColor,
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSpendingBudgetCard(
+    BuildContext context, {
+    required int totalSpendingCents,
+    required OverviewBudgetSummary budgetSummary,
+    required List<FinanceSpendingDisplayRow> displayRows,
+    required ReportPeriodMode selectedPeriodMode,
+    required void Function({String? partyId, String? debtId})? openPeople,
+    required double hairline,
+    required Color softSeparator,
+  }) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final hasBudget = budgetSummary.hasPositiveBudget;
+    final budgetPercent = budgetSummary.utilizationPercent ?? 0;
+    final DaywellStatusTone? budgetTone = budgetSummary.isOverBudget
+        ? DaywellStatusTone.error
+        : (budgetPercent >= 85 ? DaywellStatusTone.warning : null);
+    final budgetHelperText = budgetSummary.isOverBudget
+        ? 'Over by ${FinanceUiFormatters.formatEtbCents(
+            budgetSummary.totalSpentCents - budgetSummary.totalLimitCents,
+          )}'
+        : '${FinanceUiFormatters.formatEtbCents(
+            budgetSummary.remainingCents,
+          )} remaining of ${FinanceUiFormatters.formatEtbCents(
+            budgetSummary.totalLimitCents,
+          )}';
+
+    void openSheet({String? selectedRowId}) {
+      unawaited(
+        FinanceSpendingBreakdownSheet.show(
+          context,
+          controller: widget.controller,
+          initialPeriodMode: selectedPeriodMode,
+          initialSelectedRowId: selectedRowId,
+          onOpenReports: widget.onOpenReports,
+          onOpenSmsDrafts: widget.onOpenSmsDrafts,
+          onOpenPeopleBalances: openPeople,
+        ),
+      );
+    }
 
     return DaywellCard.finance(
       padding: EdgeInsets.all(metrics.spacingMd),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (peak > 0) ...[
-            _buildComparisonBar(
-              context,
-              label: 'Income',
-              valueText: FinanceUiFormatters.formatEtbCents(safeIncome),
-              ratio: safeIncome / peak,
-              barColor: semantic.income,
-              valueColor: semantic.income,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  label: 'Total spending '
+                      '${FinanceUiFormatters.formatEtbCents(
+                        totalSpendingCents,
+                      )}. Tap to explore categories.',
+                  excludeSemantics: true,
+                  onTap: () => openSheet(),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      key: FinanceOverviewTab.spendingBreakdownCardKey,
+                      borderRadius: BorderRadius.circular(metrics.smallRadius),
+                      onTap: () => openSheet(),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: metrics.minTouchTarget,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              'Total Spending',
+                              style: DaywellTypography.footnote(
+                                color: semantic.labelSecondary,
+                              ).copyWith(fontWeight: FontWeight.w500),
+                            ),
+                            SizedBox(height: metrics.spacingXxs),
+                            Text(
+                              FinanceUiFormatters.formatEtbCents(
+                                totalSpendingCents,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: DaywellTypography.withTabularFigures(
+                                DaywellTypography.title3(
+                                  color: semantic.labelPrimary,
+                                ),
+                              ).copyWith(fontWeight: FontWeight.w700),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (widget.onOpenReports != null) ...[
+                SizedBox(width: metrics.spacingSm),
+                DaywellButton.finance(
+                  label: 'Reports',
+                  variant: DaywellFinanceButtonVariant.plain,
+                  size: DaywellFinanceButtonSize.small,
+                  onPressed: widget.onOpenReports,
+                ),
+              ],
+            ],
+          ),
+          if (hasBudget) ...[
             SizedBox(height: metrics.spacingSm),
-            _buildComparisonBar(
-              context,
-              label: 'Expenses',
-              valueText: FinanceUiFormatters.formatEtbCents(safeExpense),
-              ratio: safeExpense / peak,
-              barColor: semantic.expense,
-              valueColor: semantic.expense,
+            DaywellProgressBar.finance(
+              key: FinanceOverviewTab.spendingBudgetBarKey,
+              value: (budgetSummary.utilizationRatio ?? 0.0).clamp(0.0, 1.0),
+              label: 'Monthly Budget',
+              valueText: '$budgetPercent%',
+              tone: budgetTone,
             ),
-            Padding(
-              padding: EdgeInsets.symmetric(vertical: metrics.spacingCompact),
-              child: Divider(
-                height: hairline,
-                thickness: hairline,
-                color: softSeparator,
-              ),
-            ),
-          ] else ...[
-            FinanceMetricRow(
-              label: 'Income',
-              value: FinanceUiFormatters.formatEtbCents(
-                incomeCents,
-                includePlusSign: true,
-              ),
-              valueTone: FinanceAmountTone.income,
-            ),
-            FinanceMetricRow(
-              label: 'Expenses',
-              value: FinanceUiFormatters.formatEtbCents(-expenseCents),
-              valueTone: FinanceAmountTone.expense,
-            ),
-            Padding(
-              padding: EdgeInsets.symmetric(vertical: metrics.spacingXs),
-              child: Divider(
-                height: hairline,
-                thickness: hairline,
-                color: softSeparator,
+            SizedBox(height: metrics.spacingXxs),
+            Text(
+              budgetHelperText,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: DaywellTypography.withTabularFigures(
+                DaywellTypography.caption1(
+                  color: budgetSummary.isOverBudget
+                      ? semantic.error
+                      : semantic.labelSecondary,
+                ),
               ),
             ),
           ],
-          FinanceMetricRow(
-            label: 'Net',
-            value: FinanceUiFormatters.formatEtbCents(
-              netCents,
-              includePlusSign: true,
+          if (displayRows.isNotEmpty) ...[
+            Padding(
+              padding: EdgeInsets.symmetric(vertical: metrics.spacingSm),
+              child: Divider(
+                height: hairline,
+                thickness: hairline,
+                color: softSeparator,
+              ),
             ),
-            valueColor: netCents >= 0 ? semantic.income : semantic.error,
-            emphasize: true,
-          ),
+            for (var i = 0; i < displayRows.length; i++) ...[
+              if (i > 0) SizedBox(height: metrics.spacingXs),
+              _buildSpendingCategoryRow(
+                context,
+                row: displayRows[i],
+                budgetItem: displayRows[i].isOther ||
+                        !budgetSummary.isApplicablePeriod
+                    ? null
+                    : budgetSummary.byCategoryId[displayRows[i].id],
+                onTap: () => openSheet(selectedRowId: displayRows[i].id),
+              ),
+            ],
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildComparisonBar(
+  Widget _buildSpendingCategoryRow(
     BuildContext context, {
-    required String label,
-    required String valueText,
-    required double ratio,
-    required Color barColor,
-    required Color valueColor,
+    required FinanceSpendingDisplayRow row,
+    required OverviewBudgetCategoryItem? budgetItem,
+    required VoidCallback onTap,
   }) {
-    final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
-    final clamped = ratio.clamp(0.0, 1.0);
+    final hasCategoryBudget = budgetItem != null && budgetItem.hasPositiveLimit;
+    final String valueText = hasCategoryBudget
+        ? '${FinanceUiFormatters.formatEtbCents(budgetItem.spentCents)} / '
+            '${FinanceUiFormatters.formatEtbCents(budgetItem.limitCents)}'
+        : '${FinanceUiFormatters.formatEtbCents(row.amountCents)} '
+            '(${row.sharePercent}%)';
+    final double barValue = hasCategoryBudget
+        ? (budgetItem.utilizationRatio ?? 0.0).clamp(0.0, 1.0)
+        : row.exactShareRatio;
+    final DaywellStatusTone? barTone = hasCategoryBudget
+        ? (budgetItem.isOverBudget
+            ? DaywellStatusTone.error
+            : ((budgetItem.utilizationPercent ?? 0) >= 85
+                ? DaywellStatusTone.warning
+                : null))
+        : (row.isOther ? DaywellStatusTone.info : null);
+
     return Semantics(
-      label: '$label: $valueText',
+      button: true,
+      label: '${row.label}: $valueText',
+      hint: 'Filter spending breakdown to ${row.label}',
       excludeSemantics: true,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            spacing: metrics.spacingSm,
-            runSpacing: metrics.spacingXxs,
-            children: [
-              Text(
-                label,
-                style: DaywellTypography.footnote(
-                  color: semantic.labelSecondary,
-                ).copyWith(fontWeight: FontWeight.w500),
+      onTap: onTap,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: FinanceOverviewTab.spendingCategoryRowKey(row.id),
+          borderRadius: BorderRadius.circular(metrics.smallRadius),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: metrics.minTouchTarget),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: metrics.spacingXxs,
+                vertical: metrics.spacingXxs,
               ),
-              Text(
-                valueText,
-                style: DaywellTypography.withTabularFigures(
-                  DaywellTypography.footnote(color: valueColor),
-                ).copyWith(fontWeight: FontWeight.w600),
+              child: Center(
+                child: DaywellProgressBar.finance(
+                  value: barValue,
+                  label: row.label,
+                  valueText: valueText,
+                  tone: barTone,
+                ),
               ),
-            ],
-          ),
-          SizedBox(height: metrics.spacingXxs),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(metrics.smallRadius),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final trackWidth =
-                    constraints.hasBoundedWidth ? constraints.maxWidth : 120.0;
-                return Stack(
-                  children: [
-                    Container(
-                      height: 8.0,
-                      width: trackWidth,
-                      color: semantic.fillSecondary,
-                    ),
-                    Container(
-                      height: 8.0,
-                      width: clamped > 0
-                          ? math.max(4.0, trackWidth * clamped)
-                          : 0.0,
-                      color: barColor,
-                    ),
-                  ],
-                );
-              },
             ),
           ),
-        ],
+        ),
       ),
     );
   }

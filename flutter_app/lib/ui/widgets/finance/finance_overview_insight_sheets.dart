@@ -17,9 +17,9 @@ import 'finance_transaction_detail_sheet.dart';
 export '../../../application/finance/finance_overview_snapshot.dart'
     show FinanceOverviewTrendBucket, buildOverviewTrendBuckets;
 
-/// Shared period options surfaced inside interactive Overview insight sheets.
-const List<DaywellSegmentOption<ReportPeriodMode>> _overviewPeriodOptions =
-    <DaywellSegmentOption<ReportPeriodMode>>[
+/// Shared period options surfaced inside Overview and insight sheets.
+const List<DaywellSegmentOption<ReportPeriodMode>>
+    overviewPeriodSegmentOptions = <DaywellSegmentOption<ReportPeriodMode>>[
   DaywellSegmentOption<ReportPeriodMode>(
     value: ReportPeriodMode.thisMonth,
     label: 'Month',
@@ -307,7 +307,7 @@ class _FinanceCashFlowSheetState extends State<FinanceCashFlowSheet> {
             ),
             SizedBox(height: metrics.spacingCompact),
             DaywellSegmentedControl<ReportPeriodMode>.finance(
-              options: _overviewPeriodOptions,
+              options: overviewPeriodSegmentOptions,
               selectedValue: _periodMode,
               semanticLabel: 'Cash flow period',
               onChanged: (mode) {
@@ -458,6 +458,7 @@ class FinanceSpendingBreakdownSheet extends StatefulWidget {
   final FinanceController controller;
   final ScrollController scrollController;
   final ReportPeriodMode? initialPeriodMode;
+  final String? initialSelectedRowId;
   final VoidCallback? onOpenReports;
   final VoidCallback? onOpenSmsDrafts;
   final void Function({String? partyId, String? debtId})? onOpenPeopleBalances;
@@ -467,6 +468,7 @@ class FinanceSpendingBreakdownSheet extends StatefulWidget {
     required this.controller,
     required this.scrollController,
     this.initialPeriodMode,
+    this.initialSelectedRowId,
     this.onOpenReports,
     this.onOpenSmsDrafts,
     this.onOpenPeopleBalances,
@@ -484,6 +486,7 @@ class FinanceSpendingBreakdownSheet extends StatefulWidget {
     BuildContext context, {
     required FinanceController controller,
     ReportPeriodMode? initialPeriodMode,
+    String? initialSelectedRowId,
     VoidCallback? onOpenReports,
     VoidCallback? onOpenSmsDrafts,
     void Function({String? partyId, String? debtId})? onOpenPeopleBalances,
@@ -500,6 +503,7 @@ class FinanceSpendingBreakdownSheet extends StatefulWidget {
           controller: controller,
           scrollController: scroll,
           initialPeriodMode: initialPeriodMode,
+          initialSelectedRowId: initialSelectedRowId,
           onOpenReports: onOpenReports,
           onOpenSmsDrafts: onOpenSmsDrafts,
           onOpenPeopleBalances: onOpenPeopleBalances,
@@ -524,6 +528,7 @@ class _FinanceSpendingBreakdownSheetState
     _periodMode = normalizeOverviewPeriodMode(
       widget.initialPeriodMode ?? widget.controller.state.overviewPeriodMode,
     );
+    _selectedRowId = widget.initialSelectedRowId;
   }
 
   @override
@@ -588,7 +593,7 @@ class _FinanceSpendingBreakdownSheetState
             ),
             SizedBox(height: metrics.spacingCompact),
             DaywellSegmentedControl<ReportPeriodMode>.finance(
-              options: _overviewPeriodOptions,
+              options: overviewPeriodSegmentOptions,
               selectedValue: _periodMode,
               semanticLabel: 'Spending period',
               onChanged: (mode) {
@@ -914,7 +919,7 @@ class _FinanceTrendSheetState extends State<FinanceTrendSheet> {
             ),
             SizedBox(height: metrics.spacingCompact),
             DaywellSegmentedControl<ReportPeriodMode>.finance(
-              options: _overviewPeriodOptions,
+              options: overviewPeriodSegmentOptions,
               selectedValue: _periodMode,
               semanticLabel: 'Trend period',
               onChanged: (mode) {

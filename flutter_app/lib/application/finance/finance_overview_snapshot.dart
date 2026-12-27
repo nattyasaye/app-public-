@@ -537,6 +537,292 @@ OverviewUpcomingSummary buildOverviewUpcomingObligations({
   );
 }
 
+/// Per-category monthly budget status derived from canonical category spend.
+@immutable
+class OverviewBudgetCategoryItem {
+  final String budgetId;
+  final String categoryId;
+  final String rawCategoryId;
+  final String monthIso;
+  final int limitCents;
+  final int spentCents;
+  final int remainingCents;
+  final bool hasPositiveLimit;
+  final bool isOverBudget;
+  final double? utilizationRatio;
+  final int? utilizationPercent;
+
+  const OverviewBudgetCategoryItem({
+    required this.budgetId,
+    required this.categoryId,
+    required this.rawCategoryId,
+    required this.monthIso,
+    required this.limitCents,
+    required this.spentCents,
+    required this.remainingCents,
+    required this.hasPositiveLimit,
+    required this.isOverBudget,
+    this.utilizationRatio,
+    this.utilizationPercent,
+  });
+}
+
+/// Aggregated monthly budget summary for the Overview Spending & Budget card.
+///
+/// Monthly budgets strictly apply to [ReportPeriodMode.thisMonth]. Zero or
+/// negative budget limits never fabricate utilization percentages, and
+/// descendant categories whose ancestor also has a positive budget in the same
+/// month are excluded from aggregate totals to prevent double counting.
+@immutable
+class OverviewBudgetSummary {
+  final String? monthIso;
+  final bool isApplicablePeriod;
+  final int totalLimitCents;
+  final int totalSpentCents;
+  final int remainingCents;
+  final bool hasApplicableBudget;
+  final bool hasPositiveBudget;
+  final bool isOverBudget;
+  final double? utilizationRatio;
+  final int? utilizationPercent;
+  final Map<String, OverviewBudgetCategoryItem> byCategoryId;
+  final Set<String> zeroLimitCategoryIds;
+
+  const OverviewBudgetSummary({
+    required this.monthIso,
+    required this.isApplicablePeriod,
+    required this.totalLimitCents,
+    required this.totalSpentCents,
+    required this.remainingCents,
+    required this.hasApplicableBudget,
+    required this.hasPositiveBudget,
+    required this.isOverBudget,
+    this.utilizationRatio,
+    this.utilizationPercent,
+    required this.byCategoryId,
+    required this.zeroLimitCategoryIds,
+  });
+
+  static const OverviewBudgetSummary none = OverviewBudgetSummary(
+    monthIso: null,
+    isApplicablePeriod: false,
+    totalLimitCents: 0,
+    totalSpentCents: 0,
+    remainingCents: 0,
+    hasApplicableBudget: false,
+    hasPositiveBudget: false,
+    isOverBudget: false,
+    byCategoryId: <String, OverviewBudgetCategoryItem>{},
+    zeroLimitCategoryIds: <String>{},
+  );
+}
+
+String _resolveCanonicalCategoryIdForBudget(
+  List<TransactionCategoryModel> categories,
+  String rawCategoryId,
+) {
+  final matched = DoubleEntryEngine.findCategoryByIdOrAlias(
+    categories,
+    rawCategoryId,
+  );
+  return matched?.id ??
+      DoubleEntryEngine.resolveCanonicalCategoryId(rawCategoryId);
+}
+
+/// Builds the Overview monthly budget summary aligned strictly to
+/// [periodSnapshot]. Reuses `periodSnapshot.categorySpend` directly so spend
+/// is never recomputed and always matches the Spending Breakdown section.
+OverviewBudgetSummary buildOverviewBudgetSummary({
+  required FinanceModuleState state,
+  required FinanceOverviewPeriodSnapshot periodSnapshot,
+  required CalendarDate today,
+}) {
+  if (periodSnapshot.period.mode != ReportPeriodMode.thisMonth) {
+    return OverviewBudgetSummary.none;
+  }
+
+  final currentStart = periodSnapshot.period.currentStart;
+  final monthIso = currentStart.length >= 7
+      ? currentStart.substring(0, 7)
+      : '${today.year.toString().padLeft(4, '0')}-'
+          '${today.month.toString().padLeft(2, '0')}';
+
+  final matching = state.budgets
+      .where((b) => b.monthIso == monthIso)
+      .toList(growable: false);
+  if (matching.isEmpty) {
+    return OverviewBudgetSummary(
+      monthIso: monthIso,
+      isApplicablePeriod: true,
+      totalLimitCents: 0,
+      totalSpentCents: 0,
+      remainingCents: 0,
+      hasApplicableBudget: false,
+      hasPositiveBudget: false,
+      isOverBudget: false,
+      byCategoryId: const <String, OverviewBudgetCategoryItem>{},
+      zeroLimitCategoryIds: const <String>{},
+    );
+  }
+
+  final spendReport = periodSnapshot.categorySpend;
+  final byCategoryId = <String, OverviewBudgetCategoryItem>{};
+  final latestUpdatedByCatId = <String, DateTime>{};
+  final zeroLimitIds = <String>{};
+
+  for (final budget in matching) {
+    final canonicalId = _resolveCanonicalCategoryIdForBudget(
+      state.categories,
+      budget.categoryId,
+    );
+    final prevUpdated = latestUpdatedByCatId[canonicalId];
+    if (prevUpdated != null && budget.updatedAt.isBefore(prevUpdated)) {
+      continue;
+    }
+
+    final spentCents = DoubleEntryEngine.getCanonicalBudgetSpentCents(
+      spendReport,
+      budget.categoryId,
+      state.categories,
+    );
+    final hasPositive = budget.limitCents > 0;
+    final ratio = hasPositive ? spentCents / budget.limitCents : null;
+    final percent =
+        hasPositive ? ((spentCents / budget.limitCents) * 100).round() : null;
+
+    byCategoryId[canonicalId] = OverviewBudgetCategoryItem(
+      budgetId: budget.id,
+      categoryId: canonicalId,
+      rawCategoryId: budget.categoryId,
+      monthIso: budget.monthIso,
+      limitCents: budget.limitCents,
+      spentCents: spentCents,
+      remainingCents: budget.limitCents - spentCents,
+      hasPositiveLimit: hasPositive,
+      isOverBudget: hasPositive && spentCents > budget.limitCents,
+      utilizationRatio: ratio,
+      utilizationPercent: percent,
+    );
+    latestUpdatedByCatId[canonicalId] = budget.updatedAt;
+    if (hasPositive) {
+      zeroLimitIds.remove(canonicalId);
+    } else {
+      zeroLimitIds.add(canonicalId);
+    }
+  }
+
+  final positiveIds = <String>{
+    for (final entry in byCategoryId.entries)
+      if (entry.value.hasPositiveLimit) entry.key,
+  };
+
+  bool hasBudgetedAncestor(String categoryId) {
+    final visited = <String>{categoryId};
+    String? currentId = categoryId;
+    while (currentId != null && currentId.isNotEmpty) {
+      final cat = DoubleEntryEngine.findCategoryByIdOrAlias(
+        state.categories,
+        currentId,
+      );
+      final rawParent = cat?.parentId?.trim();
+      if (rawParent == null || rawParent.isEmpty) {
+        return false;
+      }
+      final parentCanonicalId = _resolveCanonicalCategoryIdForBudget(
+        state.categories,
+        rawParent,
+      );
+      if (!visited.add(parentCanonicalId)) {
+        return false;
+      }
+      if (positiveIds.contains(parentCanonicalId)) {
+        return true;
+      }
+      currentId = parentCanonicalId;
+    }
+    return false;
+  }
+
+  var totalLimitCents = 0;
+  var totalSpentCents = 0;
+  for (final id in positiveIds) {
+    if (hasBudgetedAncestor(id)) continue;
+    final item = byCategoryId[id]!;
+    totalLimitCents += item.limitCents;
+    totalSpentCents += item.spentCents;
+  }
+
+  final hasPositiveBudget = totalLimitCents > 0;
+  final totalRatio =
+      hasPositiveBudget ? totalSpentCents / totalLimitCents : null;
+  final totalPercent = hasPositiveBudget
+      ? ((totalSpentCents / totalLimitCents) * 100).round()
+      : null;
+
+  return OverviewBudgetSummary(
+    monthIso: monthIso,
+    isApplicablePeriod: true,
+    totalLimitCents: totalLimitCents,
+    totalSpentCents: totalSpentCents,
+    remainingCents: totalLimitCents - totalSpentCents,
+    hasApplicableBudget: byCategoryId.isNotEmpty,
+    hasPositiveBudget: hasPositiveBudget,
+    isOverBudget: hasPositiveBudget && totalSpentCents > totalLimitCents,
+    utilizationRatio: totalRatio,
+    utilizationPercent: totalPercent,
+    byCategoryId: Map<String, OverviewBudgetCategoryItem>.unmodifiable(
+      byCategoryId,
+    ),
+    zeroLimitCategoryIds: Set<String>.unmodifiable(zeroLimitIds),
+  );
+}
+
+/// Identity-based memoization key covering all dependencies of
+/// [buildOverviewBudgetSummary].
+class _BudgetDataKey {
+  final List<BudgetModel> budgets;
+  final List<TransactionCategoryModel> categories;
+  final CanonicalCategorySpendReport categorySpend;
+  final ReportPeriodMode mode;
+  final String periodStart;
+  final String periodEnd;
+
+  const _BudgetDataKey({
+    required this.budgets,
+    required this.categories,
+    required this.categorySpend,
+    required this.mode,
+    required this.periodStart,
+    required this.periodEnd,
+  });
+
+  factory _BudgetDataKey.fromInputs({
+    required FinanceModuleState state,
+    required FinanceOverviewPeriodSnapshot periodSnapshot,
+  }) {
+    return _BudgetDataKey(
+      budgets: state.budgets,
+      categories: state.categories,
+      categorySpend: periodSnapshot.categorySpend,
+      mode: periodSnapshot.period.mode,
+      periodStart: periodSnapshot.period.currentStart,
+      periodEnd: periodSnapshot.period.currentEnd,
+    );
+  }
+
+  bool matches({
+    required FinanceModuleState state,
+    required FinanceOverviewPeriodSnapshot periodSnapshot,
+  }) {
+    return mode == periodSnapshot.period.mode &&
+        periodStart == periodSnapshot.period.currentStart &&
+        periodEnd == periodSnapshot.period.currentEnd &&
+        identical(budgets, state.budgets) &&
+        identical(categories, state.categories) &&
+        identical(categorySpend, periodSnapshot.categorySpend);
+  }
+}
+
 /// Identity-based memoization key covering all ledger collections read by
 /// [UnifiedTransactionPresenter.presentAll].
 class _PresentedDataKey {
@@ -788,11 +1074,14 @@ class FinanceOverviewCache {
       <ReportPeriodMode, FinanceOverviewPeriodSnapshot>{};
   _UpcomingDataKey? _upcomingKey;
   OverviewUpcomingSummary? _upcomingSummary;
+  _BudgetDataKey? _budgetKey;
+  OverviewBudgetSummary? _budgetSummary;
 
   int _presentAllComputeCount = 0;
   int _reconciliationComputeCount = 0;
   int _periodSnapshotComputeCount = 0;
   int _sevenDayTrendComputeCount = 0;
+  int _budgetSummaryComputeCount = 0;
 
   @visibleForTesting
   int get presentAllComputeCount => _presentAllComputeCount;
@@ -805,6 +1094,9 @@ class FinanceOverviewCache {
 
   @visibleForTesting
   int get sevenDayTrendComputeCount => _sevenDayTrendComputeCount;
+
+  @visibleForTesting
+  int get budgetSummaryComputeCount => _budgetSummaryComputeCount;
 
   /// Clears all cached derived snapshots explicitly.
   void invalidate() {
@@ -820,6 +1112,8 @@ class FinanceOverviewCache {
     _periodSnapshots.clear();
     _upcomingKey = null;
     _upcomingSummary = null;
+    _budgetKey = null;
+    _budgetSummary = null;
   }
 
   /// Returns memoized [UnifiedTransactionPresenter.presentAll] output plus the
@@ -988,6 +1282,7 @@ class FinanceOverviewCache {
   FinanceOverviewSnapshot overviewSnapshot(
     FinanceModuleState state, {
     CalendarDate? today,
+    ReportPeriodMode periodMode = ReportPeriodMode.thisMonth,
   }) {
     final effectiveToday = today ?? CalendarDate.today();
     final todayIso = effectiveToday.toIsoString();
@@ -995,7 +1290,7 @@ class FinanceOverviewCache {
     final presented = presentedTransactions(state);
     final monthSnap = periodSnapshot(
       state,
-      mode: ReportPeriodMode.thisMonth,
+      mode: periodMode,
       today: effectiveToday,
     );
     final trendPoints = sevenDayTrend(state, today: effectiveToday);
@@ -1054,6 +1349,37 @@ class FinanceOverviewCache {
       horizonIso: horizonIso,
     );
     _upcomingSummary = summary;
+    return summary;
+  }
+
+  /// Returns memoized monthly budget status aligned to [periodSnapshot].
+  OverviewBudgetSummary monthlyBudgetSummary(
+    FinanceModuleState state, {
+    required FinanceOverviewPeriodSnapshot periodSnapshot,
+    CalendarDate? today,
+  }) {
+    final effectiveToday = today ?? CalendarDate.today();
+    final cached = _budgetSummary;
+    if (cached != null &&
+        _budgetKey != null &&
+        _budgetKey!.matches(
+          state: state,
+          periodSnapshot: periodSnapshot,
+        )) {
+      return cached;
+    }
+
+    _budgetSummaryComputeCount += 1;
+    final summary = buildOverviewBudgetSummary(
+      state: state,
+      periodSnapshot: periodSnapshot,
+      today: effectiveToday,
+    );
+    _budgetKey = _BudgetDataKey.fromInputs(
+      state: state,
+      periodSnapshot: periodSnapshot,
+    );
+    _budgetSummary = summary;
     return summary;
   }
 }
