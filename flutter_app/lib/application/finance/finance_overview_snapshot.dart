@@ -71,7 +71,7 @@ class FinanceOverviewTrendBucket {
     required this.netCents,
   });
 
-  bool get hasActivity => incomeCents > 0 || expenseCents > 0;
+  bool get hasActivity => incomeCents != 0 || expenseCents != 0;
 }
 
 /// Daily income/expense point for the Overview 7-day trend summary.
@@ -117,8 +117,8 @@ List<FinanceOverviewTrendBucket> buildOverviewTrendBuckets({
           shortLabel: cursor.gregorianShortMonthName,
           start: bucketStart,
           end: bucketEnd,
-          incomeCents: math.max(0, pnl.incomeCents),
-          expenseCents: math.max(0, pnl.expenseCents),
+          incomeCents: pnl.incomeCents,
+          expenseCents: pnl.expenseCents,
           netCents: pnl.netCashflowCents,
         ),
       );
@@ -156,8 +156,8 @@ List<FinanceOverviewTrendBucket> buildOverviewTrendBuckets({
           shortLabel: shortLabel,
           start: cursor,
           end: cursor,
-          incomeCents: math.max(0, pnl.incomeCents),
-          expenseCents: math.max(0, pnl.expenseCents),
+          incomeCents: pnl.incomeCents,
+          expenseCents: pnl.expenseCents,
           netCents: pnl.netCashflowCents,
         ),
       );
@@ -237,14 +237,106 @@ List<FinanceOverviewTrendBucket> buildOverviewTrendBuckets({
         shortLabel: shortLabel,
         start: cursor,
         end: bucketEnd,
-        incomeCents: math.max(0, pnl.incomeCents),
-        expenseCents: math.max(0, pnl.expenseCents),
+        incomeCents: pnl.incomeCents,
+        expenseCents: pnl.expenseCents,
         netCents: pnl.netCashflowCents,
       ),
     );
     cursor = bucketEnd.addDays(1);
   }
   return buckets;
+}
+
+/// A single eligible account entry paired with its authoritative ledger balance.
+@immutable
+class OverviewAccountSnapshotItem {
+  final AccountModel account;
+  final int balanceCents;
+  final bool isEtb;
+  final String currencyCode;
+
+  const OverviewAccountSnapshotItem({
+    required this.account,
+    required this.balanceCents,
+    required this.isEtb,
+    required this.currencyCode,
+  });
+}
+
+/// Authoritative, currency-isolated account snapshot for Finance Overview.
+///
+/// Active verified ETB accounts are separated from active non-ETB accounts so
+/// foreign-currency balances keep their currency identity and are never summed
+/// into ETB totals. Archived and system control accounts are excluded.
+@immutable
+class FinanceOverviewAccountsSnapshot {
+  final List<OverviewAccountSnapshotItem> etbAccounts;
+  final List<OverviewAccountSnapshotItem> foreignCurrencyAccounts;
+
+  const FinanceOverviewAccountsSnapshot({
+    required this.etbAccounts,
+    required this.foreignCurrencyAccounts,
+  });
+
+  static const FinanceOverviewAccountsSnapshot empty =
+      FinanceOverviewAccountsSnapshot(
+    etbAccounts: <OverviewAccountSnapshotItem>[],
+    foreignCurrencyAccounts: <OverviewAccountSnapshotItem>[],
+  );
+}
+
+/// Builds a deduplicated, authoritative account-balance snapshot using
+/// [DoubleEntryEngine.calculateAccountBalance] and precomputed voided entry IDs.
+FinanceOverviewAccountsSnapshot buildOverviewAccountsSnapshot(
+  FinanceModuleState state,
+) {
+  final voidedIds = <String>{
+    for (final e in state.journalEntries)
+      if (e.isVoided) e.id,
+  };
+  final seenEtbIds = <String>{};
+  final seenForeignIds = <String>{};
+  final etbItems = <OverviewAccountSnapshotItem>[];
+  final foreignItems = <OverviewAccountSnapshotItem>[];
+
+  for (final account in state.accounts) {
+    if (account.isArchived || account.isSystem) continue;
+    final balanceCents = DoubleEntryEngine.calculateAccountBalance(
+      account: account,
+      postings: state.postings,
+      voidedEntryIds: voidedIds,
+    );
+    if (DoubleEntryEngine.isActiveVerifiedEtbAccount(account)) {
+      if (!seenEtbIds.add(account.id)) continue;
+      etbItems.add(
+        OverviewAccountSnapshotItem(
+          account: account,
+          balanceCents: balanceCents,
+          isEtb: true,
+          currencyCode: 'ETB',
+        ),
+      );
+    } else if (!DoubleEntryEngine.isEtb(account.currencyCode)) {
+      if (!seenForeignIds.add(account.id)) continue;
+      final normalizedCurrency =
+          DoubleEntryEngine.normalizeCurrencyCode(account.currencyCode);
+      foreignItems.add(
+        OverviewAccountSnapshotItem(
+          account: account,
+          balanceCents: balanceCents,
+          isEtb: false,
+          currencyCode:
+              normalizedCurrency.isEmpty ? 'UNVERIFIED' : normalizedCurrency,
+        ),
+      );
+    }
+  }
+
+  return FinanceOverviewAccountsSnapshot(
+    etbAccounts: List<OverviewAccountSnapshotItem>.unmodifiable(etbItems),
+    foreignCurrencyAccounts:
+        List<OverviewAccountSnapshotItem>.unmodifiable(foreignItems),
+  );
 }
 
 /// Cached presentation list derived from [UnifiedTransactionPresenter.presentAll].
@@ -1051,6 +1143,34 @@ class _UpcomingDataKey {
   }
 }
 
+/// Identity-based memoization key covering the exact collections read by
+/// [buildOverviewAccountsSnapshot].
+class _AccountsSnapshotDataKey {
+  final List<AccountModel> accounts;
+  final List<JournalEntryModel> journalEntries;
+  final List<PostingModel> postings;
+
+  const _AccountsSnapshotDataKey({
+    required this.accounts,
+    required this.journalEntries,
+    required this.postings,
+  });
+
+  factory _AccountsSnapshotDataKey.fromState(FinanceModuleState state) {
+    return _AccountsSnapshotDataKey(
+      accounts: state.accounts,
+      journalEntries: state.journalEntries,
+      postings: state.postings,
+    );
+  }
+
+  bool matches(FinanceModuleState state) {
+    return identical(accounts, state.accounts) &&
+        identical(journalEntries, state.journalEntries) &&
+        identical(postings, state.postings);
+  }
+}
+
 /// Controller-scoped memoized cache eliminating redundant synchronous Overview
 /// and insight-sheet recomputations on unrelated rebuilds.
 ///
@@ -1076,12 +1196,15 @@ class FinanceOverviewCache {
   OverviewUpcomingSummary? _upcomingSummary;
   _BudgetDataKey? _budgetKey;
   OverviewBudgetSummary? _budgetSummary;
+  _AccountsSnapshotDataKey? _accountsSnapshotKey;
+  FinanceOverviewAccountsSnapshot? _accountsSnapshot;
 
   int _presentAllComputeCount = 0;
   int _reconciliationComputeCount = 0;
   int _periodSnapshotComputeCount = 0;
   int _sevenDayTrendComputeCount = 0;
   int _budgetSummaryComputeCount = 0;
+  int _accountsSnapshotComputeCount = 0;
 
   @visibleForTesting
   int get presentAllComputeCount => _presentAllComputeCount;
@@ -1097,6 +1220,9 @@ class FinanceOverviewCache {
 
   @visibleForTesting
   int get budgetSummaryComputeCount => _budgetSummaryComputeCount;
+
+  @visibleForTesting
+  int get accountsSnapshotComputeCount => _accountsSnapshotComputeCount;
 
   /// Clears all cached derived snapshots explicitly.
   void invalidate() {
@@ -1114,6 +1240,8 @@ class FinanceOverviewCache {
     _upcomingSummary = null;
     _budgetKey = null;
     _budgetSummary = null;
+    _accountsSnapshotKey = null;
+    _accountsSnapshot = null;
   }
 
   /// Returns memoized [UnifiedTransactionPresenter.presentAll] output plus the
@@ -1141,13 +1269,22 @@ class FinanceOverviewCache {
       commitmentSettlements: state.commitmentSettlements,
       smsDrafts: state.smsDrafts,
     );
+    final seenEntryIds = <String>{};
     final activeEtb = allVms
-        .where((vm) => vm.isEtb && !vm.isVoided && !vm.isSuperseded)
+        .where(
+          (vm) =>
+              vm.isEtb &&
+              !vm.isVoided &&
+              !vm.isSuperseded &&
+              seenEntryIds.add(vm.entryId),
+        )
         .toList(growable: false)
       ..sort((a, b) {
         final dateCmp = b.occurrenceDate.compareTo(a.occurrenceDate);
         if (dateCmp != 0) return dateCmp;
-        return b.createdAt.compareTo(a.createdAt);
+        final createdCmp = b.createdAt.compareTo(a.createdAt);
+        if (createdCmp != 0) return createdCmp;
+        return b.entryId.compareTo(a.entryId);
       });
 
     final result = FinanceOverviewPresentedCache(
@@ -1298,7 +1435,7 @@ class FinanceOverviewCache {
       (p) => p.incomeCents > 0 || p.expenseCents > 0,
     );
     final recentActivity =
-        presented.activeEtbSorted.take(4).toList(growable: false);
+        presented.activeEtbSorted.take(5).toList(growable: false);
     final todayEntryCount = presented.activeEtbSorted
         .where((vm) => vm.occurrenceDate == todayIso)
         .length;
@@ -1381,5 +1518,21 @@ class FinanceOverviewCache {
     );
     _budgetSummary = summary;
     return summary;
+  }
+
+  /// Returns memoized current-balance accounts snapshot isolated by currency.
+  FinanceOverviewAccountsSnapshot accountsSnapshot(FinanceModuleState state) {
+    final cached = _accountsSnapshot;
+    if (cached != null &&
+        _accountsSnapshotKey != null &&
+        _accountsSnapshotKey!.matches(state)) {
+      return cached;
+    }
+
+    _accountsSnapshotComputeCount += 1;
+    final snapshot = buildOverviewAccountsSnapshot(state);
+    _accountsSnapshotKey = _AccountsSnapshotDataKey.fromState(state);
+    _accountsSnapshot = snapshot;
+    return snapshot;
   }
 }

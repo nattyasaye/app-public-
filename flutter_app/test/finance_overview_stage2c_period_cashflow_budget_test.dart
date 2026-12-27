@@ -49,8 +49,7 @@ Widget _wrapHost(
   );
 }
 
-String _monthIso(CalendarDate d) =>
-    '${d.year.toString().padLeft(4, '0')}-'
+String _monthIso(CalendarDate d) => '${d.year.toString().padLeft(4, '0')}-'
     '${d.month.toString().padLeft(2, '0')}';
 
 Future<AppSetting?> _readSetting(AppDatabase db, String key) async {
@@ -766,8 +765,8 @@ void main() {
         await _settle(tester);
 
         // Capture Hero & Net Worth baseline text on thisMonth.
-        final heroBefore = fixture.controller.state.availableToSpendBreakdown
-            .availableToSpendCents;
+        final heroBefore = fixture
+            .controller.state.availableToSpendBreakdown.availableToSpendCents;
         final heroFormatted = FinanceUiFormatters.formatEtbCents(heroBefore);
         expect(find.textContaining(heroFormatted), findsWidgets);
 
@@ -818,8 +817,8 @@ void main() {
 
         // Stage 2A Hero stays completely unchanged.
         expect(
-          fixture.controller.state.availableToSpendBreakdown
-              .availableToSpendCents,
+          fixture
+              .controller.state.availableToSpendBreakdown.availableToSpendCents,
           heroBefore,
         );
 

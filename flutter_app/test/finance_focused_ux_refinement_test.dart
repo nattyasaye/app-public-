@@ -392,7 +392,10 @@ void main() {
         await _settle(tester);
         expect(find.text('Expense'), findsNothing);
         expect(find.text('Transfer'), findsNothing);
-        expect(find.text('CBE Checking'), findsNothing);
+        expect(
+          find.byKey(FinanceOverviewTab.accountsSnapshotSectionKey),
+          findsOneWidget,
+        );
         expect(find.byKey(FinanceOverviewTab.trendChartCardKey), findsNothing);
 
         final activeFixture = await _createRefinementFixture(
@@ -425,7 +428,10 @@ void main() {
           find.byKey(FinanceOverviewTab.recentActivitySectionKey),
           findsOneWidget,
         );
-        expect(find.text('CBE Checking'), findsNothing);
+        expect(
+          find.byKey(FinanceOverviewTab.accountsSnapshotSectionKey),
+          findsOneWidget,
+        );
       },
     );
 

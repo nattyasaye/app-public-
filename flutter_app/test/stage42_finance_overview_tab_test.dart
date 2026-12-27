@@ -338,15 +338,19 @@ void main() {
         await _settle(tester);
         expect(openedReports, 1);
 
-        // 7-Day Trend renders when real activity exists.
-        await tester.ensureVisible(find.text('7-Day Trend'));
+        // Cash Flow Trend renders when real activity exists.
+        await tester.ensureVisible(find.text('Cash Flow Trend'));
         await _settle(tester);
         expect(
             find.byKey(FinanceOverviewTab.trendChartCardKey), findsOneWidget);
 
-        // Recent Activity replaces embedded Accounts snapshot on Overview.
+        // Compact Accounts Snapshot rail appears without full card chrome.
+        await tester.ensureVisible(
+          find.byKey(FinanceOverviewTab.accountsSnapshotSectionKey),
+        );
+        await _settle(tester);
         expect(find.text('Manage'), findsNothing);
-        expect(find.text('CBE Checking 5678'), findsNothing);
+        expect(find.text('CBE Checking 5678'), findsOneWidget);
         expect(find.text('SMS differs'), findsNothing);
         expect(find.text('Prepaid 500.00 ETB'), findsNothing);
 
@@ -358,7 +362,9 @@ void main() {
         );
         expect(find.byType(DaywellGroupedSection), findsAtLeastNWidgets(1));
         expect(find.byType(DaywellListRow), findsAtLeastNWidgets(1));
-        await tester.tap(find.text('View All'));
+        await tester.tap(
+          find.byKey(FinanceOverviewTab.recentActivitySeeAllButtonKey),
+        );
         await _settle(tester);
         expect(openedTransactions, 1);
 
@@ -464,7 +470,10 @@ void main() {
         expect(find.text('Borrow'), findsNothing);
         expect(find.text('SMS Import'), findsNothing);
         expect(find.text('View All 7 Accounts'), findsNothing);
-        expect(find.text('ETB Account 1'), findsNothing);
+        expect(
+          find.byKey(FinanceOverviewTab.accountsSnapshotSectionKey),
+          findsOneWidget,
+        );
 
         // No real daily activity -> 7-Day Trend card is hidden (no fake chart).
         expect(find.byKey(FinanceOverviewTab.trendChartCardKey), findsNothing);

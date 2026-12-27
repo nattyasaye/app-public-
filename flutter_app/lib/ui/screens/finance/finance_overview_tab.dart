@@ -137,8 +137,26 @@ class FinanceOverviewTab extends StatefulWidget {
   static const ValueKey<String> trendChartCardKey =
       ValueKey<String>('finance_overview_trend_chart');
 
+  static ValueKey<String> trendBucketKey(int index) =>
+      ValueKey<String>('finance_overview_trend_bucket_$index');
+
+  static const ValueKey<String> accountsSnapshotSectionKey =
+      ValueKey<String>('finance_overview_accounts_snapshot');
+
+  static const ValueKey<String> accountsSeeAllButtonKey =
+      ValueKey<String>('finance_overview_accounts_see_all_btn');
+
+  static ValueKey<String> accountSnapshotTileKey(String accountId) =>
+      ValueKey<String>('finance_overview_account_tile_$accountId');
+
   static const ValueKey<String> recentActivitySectionKey =
       ValueKey<String>('finance_overview_recent_activity');
+
+  static const ValueKey<String> recentActivitySeeAllButtonKey =
+      ValueKey<String>('finance_overview_recent_activity_see_all_btn');
+
+  static ValueKey<String> recentActivityRowKey(String entryId) =>
+      ValueKey<String>('finance_overview_recent_tx_$entryId');
 
   /// Computes integer-safe daily spending pace in ETB cents across
   /// `[today, horizonEnd]` inclusive. Returns `null` when in shortfall/zero,
@@ -478,8 +496,11 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
       periodSnapshot: periodSnapshot,
       today: today,
     );
-    final trendPoints = snapshot.sevenDayTrend;
-    final hasTrendActivity = snapshot.hasTrendActivity;
+    final trendBuckets = periodSnapshot.buckets;
+    final hasTrendActivity = trendBuckets.any((b) => b.hasActivity);
+    final accountsSnapshot =
+        widget.controller.overviewCache.accountsSnapshot(state);
+    final visibleAccounts = accountsSnapshot.etbAccounts;
     final visibleRecentActivity = snapshot.recentActivity;
     final todayEntryCount = snapshot.todayEntryCount;
     final spendingDisplayRows = buildOverviewSpendingDisplayRows(
@@ -856,12 +877,12 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
             ),
           ],
 
-          // 5. Short-term 7-Day Cashflow Trend (real daily data only)
+          // 5. Cash Flow Trend (synchronized with selected period)
           if (hasTrendActivity) ...[
             SizedBox(height: metrics.spacingLg),
             FinanceSectionBar(
-              title: '7-Day Trend',
-              subtitle: 'Daily income vs. expenses',
+              title: 'Cash Flow Trend',
+              subtitle: _trendSubtitle(activePeriod, trendBuckets),
               trailing: DaywellButton.finance(
                 label: 'Explore',
                 trailingIcon: DaywellIcons.chevronRight,
@@ -883,7 +904,9 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
             _buildInteractiveInsightCard(
               context,
               key: FinanceOverviewTab.trendChartCardKey,
-              semanticLabel: '7-day cash flow trend. Tap to explore intervals.',
+              semanticLabel:
+                  'Cash flow trend for ${activePeriod.label}. Tap a bar or '
+                  'card to inspect intervals.',
               onTap: () => unawaited(
                 FinanceTrendSheet.show(
                   context,
@@ -894,21 +917,58 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                   onOpenPeopleBalances: openPeople,
                 ),
               ),
-              child: _buildSevenDayTrendCard(
+              child: _buildPeriodTrendCard(
                 context,
-                points: trendPoints,
+                buckets: trendBuckets,
+                netCents: periodReport.currentOccurrence.netCashflowCents,
+                onSelectBucket: (idx) => unawaited(
+                  FinanceTrendSheet.show(
+                    context,
+                    controller: widget.controller,
+                    initialPeriodMode: selectedPeriodMode,
+                    initialSelectedBucketIndex: idx,
+                    onOpenReports: widget.onOpenReports,
+                    onOpenSmsDrafts: widget.onOpenSmsDrafts,
+                    onOpenPeopleBalances: openPeople,
+                  ),
+                ),
               ),
             ),
           ],
 
-          // 6. Recent Financial Activity
+          // 6. Accounts Snapshot (current ETB balances, period-independent)
+          if (visibleAccounts.isNotEmpty) ...[
+            SizedBox(height: metrics.spacingLg),
+            FinanceSectionBar(
+              key: FinanceOverviewTab.accountsSnapshotSectionKey,
+              title: 'Accounts',
+              trailing: (widget.onOpenAccounts != null ||
+                      widget.onOpenAccount != null)
+                  ? DaywellButton.finance(
+                      key: FinanceOverviewTab.accountsSeeAllButtonKey,
+                      label: 'See All',
+                      variant: DaywellFinanceButtonVariant.plain,
+                      size: DaywellFinanceButtonSize.small,
+                      onPressed: () => _openAccount(),
+                    )
+                  : null,
+            ),
+            SizedBox(height: metrics.spacingSm),
+            _buildAccountsSnapshotRail(
+              context,
+              items: visibleAccounts,
+            ),
+          ],
+
+          // 7. Recent Financial Activity (up to 5 confirmed ETB entries)
           SizedBox(height: metrics.spacingLg),
           FinanceSectionBar(
             key: FinanceOverviewTab.recentActivitySectionKey,
             title: 'Recent Activity',
             trailing: widget.onOpenTransactions != null
                 ? DaywellButton.finance(
-                    label: 'View All',
+                    key: FinanceOverviewTab.recentActivitySeeAllButtonKey,
+                    label: 'See All',
                     variant: DaywellFinanceButtonVariant.plain,
                     size: DaywellFinanceButtonSize.small,
                     onPressed: widget.onOpenTransactions,
@@ -1654,9 +1714,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
 
   String _periodSectionTitle(ReportPeriodMode mode) {
     return switch (mode) {
-      ReportPeriodMode.thisMonth ||
-      ReportPeriodMode.custom =>
-        'This Month',
+      ReportPeriodMode.thisMonth || ReportPeriodMode.custom => 'This Month',
       ReportPeriodMode.ethiopianMonth => 'Ethiopian Month',
       ReportPeriodMode.last30Days => 'Last 30 Days',
       ReportPeriodMode.thisYear => 'This Year',
@@ -1942,8 +2000,8 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                   button: true,
                   label: 'Total spending '
                       '${FinanceUiFormatters.formatEtbCents(
-                        totalSpendingCents,
-                      )}. Tap to explore categories.',
+                    totalSpendingCents,
+                  )}. Tap to explore categories.',
                   excludeSemantics: true,
                   onTap: () => openSheet(),
                   child: Material(
@@ -2034,10 +2092,10 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
               _buildSpendingCategoryRow(
                 context,
                 row: displayRows[i],
-                budgetItem: displayRows[i].isOther ||
-                        !budgetSummary.isApplicablePeriod
-                    ? null
-                    : budgetSummary.byCategoryId[displayRows[i].id],
+                budgetItem:
+                    displayRows[i].isOther || !budgetSummary.isApplicablePeriod
+                        ? null
+                        : budgetSummary.byCategoryId[displayRows[i].id],
                 onTap: () => openSheet(selectedRowId: displayRows[i].id),
               ),
             ],
@@ -2105,25 +2163,32 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     );
   }
 
-  Widget _buildSevenDayTrendCard(
+  String _trendSubtitle(
+    ResolvedReportPeriod period,
+    List<FinanceOverviewTrendBucket> buckets,
+  ) {
+    final cadence = switch (period.mode) {
+      ReportPeriodMode.thisYear => 'Monthly',
+      _ => (buckets.isNotEmpty && buckets.every((b) => b.start.isSameDay(b.end)))
+          ? 'Daily'
+          : 'Weekly',
+    };
+    return '$cadence · ${period.label}';
+  }
+
+  Widget _buildPeriodTrendCard(
     BuildContext context, {
-    required List<
-            ({
-              CalendarDate date,
-              int incomeCents,
-              int expenseCents,
-            })>
-        points,
+    required List<FinanceOverviewTrendBucket> buckets,
+    required int netCents,
+    required ValueChanged<int> onSelectBucket,
   }) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
-    final hairline = context.daywellHairline;
-    var maxVal = 0;
-    for (final p in points) {
-      if (p.incomeCents > maxVal) maxVal = p.incomeCents;
-      if (p.expenseCents > maxVal) maxVal = p.expenseCents;
-    }
-    const double maxBarHeight = 76.0;
+    final netColor = switch (netCents) {
+      > 0 => semantic.income,
+      < 0 => semantic.error,
+      _ => semantic.labelSecondary,
+    };
 
     return DaywellCard.finance(
       padding: EdgeInsets.all(metrics.spacingMd),
@@ -2131,145 +2196,45 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Wrap(
-            spacing: metrics.spacingMd,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: metrics.spacingSm,
             runSpacing: metrics.spacingXxs,
             children: [
-              _buildLegendDot(
-                context,
-                color: semantic.income,
-                label: 'Income',
+              Text(
+                'Net Movement',
+                style: DaywellTypography.caption1(
+                  color: semantic.labelSecondary,
+                ).copyWith(fontWeight: FontWeight.w500),
               ),
-              _buildLegendDot(
-                context,
-                color: semantic.expense,
-                label: 'Expense',
+              Text(
+                FinanceUiFormatters.formatEtbCents(
+                  netCents,
+                  includePlusSign: true,
+                ),
+                style: DaywellTypography.withTabularFigures(
+                  DaywellTypography.footnote(color: netColor),
+                ).copyWith(fontWeight: FontWeight.w600),
               ),
             ],
           ),
-          SizedBox(height: metrics.spacingCompact),
-          SizedBox(
-            height: maxBarHeight,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                for (final point in points)
-                  Expanded(
-                    child: Semantics(
-                      label:
-                          '${SharedDateFormatter.formatGregorianShort(point.date)}: '
-                          'Income ${FinanceUiFormatters.formatEtbCents(point.incomeCents)}, '
-                          'Expense ${FinanceUiFormatters.formatEtbCents(point.expenseCents)}',
-                      excludeSemantics: true,
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: metrics.spacingXxs,
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Flexible(
-                              child: Container(
-                                width: 8.0,
-                                height: maxVal > 0 && point.incomeCents > 0
-                                    ? math.max(
-                                        4.0,
-                                        (point.incomeCents / maxVal) *
-                                            maxBarHeight,
-                                      )
-                                    : 2.0,
-                                decoration: BoxDecoration(
-                                  color: point.incomeCents > 0
-                                      ? semantic.income
-                                      : semantic.fillSecondary,
-                                  borderRadius: BorderRadius.vertical(
-                                    top: Radius.circular(metrics.smallRadius),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 3.0),
-                            Flexible(
-                              child: Container(
-                                width: 8.0,
-                                height: maxVal > 0 && point.expenseCents > 0
-                                    ? math.max(
-                                        4.0,
-                                        (point.expenseCents / maxVal) *
-                                            maxBarHeight,
-                                      )
-                                    : 2.0,
-                                decoration: BoxDecoration(
-                                  color: point.expenseCents > 0
-                                      ? semantic.expense
-                                      : semantic.fillSecondary,
-                                  borderRadius: BorderRadius.vertical(
-                                    top: Radius.circular(metrics.smallRadius),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          Divider(
-            height: hairline,
-            thickness: hairline,
-            color: semantic.separator.withValues(alpha: 0.65),
+          SizedBox(height: metrics.spacingSm),
+          FinanceOverviewTrendChart(
+            buckets: buckets,
+            selectedIndex: null,
+            maxBarHeight: 76.0,
+            barKeyBuilder: FinanceOverviewTab.trendBucketKey,
+            onSelectBucket: onSelectBucket,
           ),
           SizedBox(height: metrics.spacingXs),
-          Row(
-            children: [
-              for (final point in points)
-                Expanded(
-                  child: ExcludeSemantics(
-                    child: Text(
-                      point.date.shortEnglishWeekdayName,
-                      textAlign: TextAlign.center,
-                      style: DaywellTypography.caption1(
-                        color: semantic.labelTertiary,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
+          Text(
+            'Tap a bar to inspect that interval.',
+            style: DaywellTypography.caption2(
+              color: semantic.labelTertiary,
+            ),
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildLegendDot(
-    BuildContext context, {
-    required Color color,
-    required String label,
-  }) {
-    final semantic = context.daywellColors;
-    final metrics = context.daywellMetrics;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ExcludeSemantics(
-          child: Container(
-            width: 8.0,
-            height: 8.0,
-            decoration: BoxDecoration(
-              color: color,
-              shape: BoxShape.circle,
-            ),
-          ),
-        ),
-        SizedBox(width: metrics.spacingXs),
-        Text(
-          label,
-          style: DaywellTypography.caption1(color: semantic.labelSecondary),
-        ),
-      ],
     );
   }
 
@@ -2297,6 +2262,130 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     );
   }
 
+  Widget _buildAccountsSnapshotRail(
+    BuildContext context, {
+    required List<OverviewAccountSnapshotItem> items,
+  }) {
+    final metrics = context.daywellMetrics;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) SizedBox(width: metrics.spacingSm),
+            _buildAccountSnapshotTile(context, item: items[i]),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAccountSnapshotTile(
+    BuildContext context, {
+    required OverviewAccountSnapshotItem item,
+  }) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final account = item.account;
+    final typeLabel = FinanceUiFormatters.accountSubTypeLabel(account.subType);
+    final balanceText = FinanceUiFormatters.formatCurrencyCents(
+      item.balanceCents,
+      currencyCode: item.currencyCode,
+    );
+    final bool isNegative = item.balanceCents < 0;
+    final Color balanceColor =
+        isNegative ? semantic.error : semantic.labelPrimary;
+    final Color iconColor = isNegative ? semantic.error : semantic.tint;
+    final bool canOpen =
+        widget.onOpenAccount != null || widget.onOpenAccounts != null;
+
+    return SizedBox(
+      width: 168.0,
+      child: DaywellCard.finance(
+        padding: EdgeInsets.zero,
+        child: Semantics(
+          button: canOpen,
+          label: '${account.name}, $typeLabel, $balanceText',
+          excludeSemantics: true,
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(metrics.cardRadius),
+            child: InkWell(
+              key: FinanceOverviewTab.accountSnapshotTileKey(account.id),
+              borderRadius: BorderRadius.circular(metrics.cardRadius),
+              onTap: canOpen ? () => _openAccount(accountId: account.id) : null,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: metrics.minTouchTarget),
+                child: Padding(
+                  padding: EdgeInsets.all(metrics.spacingCompact),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 28.0,
+                            height: 28.0,
+                            decoration: BoxDecoration(
+                              color: iconColor.withValues(
+                                alpha: isDark ? 0.20 : 0.10,
+                              ),
+                              shape: BoxShape.circle,
+                            ),
+                            alignment: Alignment.center,
+                            child: Icon(
+                              FinanceUiFormatters.accountSubTypeIcon(
+                                account.subType,
+                              ),
+                              size: DaywellIconSize.xs,
+                              color: iconColor,
+                            ),
+                          ),
+                          SizedBox(width: metrics.spacingXs),
+                          Expanded(
+                            child: Text(
+                              typeLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: DaywellTypography.caption2(
+                                color: semantic.labelTertiary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: metrics.spacingSm),
+                      Text(
+                        account.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: DaywellTypography.footnote(
+                          color: semantic.labelSecondary,
+                        ).copyWith(fontWeight: FontWeight.w500),
+                      ),
+                      SizedBox(height: metrics.spacingXxs),
+                      Text(
+                        balanceText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: DaywellTypography.withTabularFigures(
+                          DaywellTypography.subhead(color: balanceColor),
+                        ).copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildRecentActivityRow(
     BuildContext context, {
     required UnifiedTransactionViewModel vm,
@@ -2304,31 +2393,43 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     final semantic = context.daywellColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final amountText = FinanceTransactionDetailSheet.formatVmSignedAmount(vm);
+    final isRefund =
+        vm.transactionType == UnifiedTransactionType.expenseRefund ||
+            vm.isRefundEntry;
     final Color accentColor = switch (vm.direction) {
       UnifiedFinancialDirection.inflow => semantic.income,
       UnifiedFinancialDirection.outflow => semantic.expense,
       UnifiedFinancialDirection.internalTransfer => semantic.transfer,
       UnifiedFinancialDirection.nonCash => semantic.labelSecondary,
     };
-    final IconData leadingIcon = switch (vm.direction) {
-      UnifiedFinancialDirection.inflow => DaywellIcons.arrowDown,
-      UnifiedFinancialDirection.outflow => DaywellIcons.arrowUp,
-      UnifiedFinancialDirection.internalTransfer => DaywellIcons.transfer,
-      UnifiedFinancialDirection.nonCash => DaywellIcons.receipt,
-    };
+    final IconData leadingIcon = isRefund
+        ? DaywellIcons.undo
+        : switch (vm.direction) {
+            UnifiedFinancialDirection.inflow => DaywellIcons.arrowDown,
+            UnifiedFinancialDirection.outflow => DaywellIcons.arrowUp,
+            UnifiedFinancialDirection.internalTransfer => DaywellIcons.transfer,
+            UnifiedFinancialDirection.nonCash => DaywellIcons.receipt,
+          };
 
     final parsedDate =
         SharedDateFormatter.tryParseFlexibleToCalendarDate(vm.occurrenceDate);
     final dateLabel = parsedDate != null
         ? SharedDateFormatter.formatGregorianShort(parsedDate)
         : vm.occurrenceDate;
+    final categoryOrTypeLabel =
+        (vm.categoryName != null && vm.categoryName!.isNotEmpty)
+            ? vm.categoryName!
+            : (isRefund ? 'Refund' : vm.typeLabel);
     final subtitleParts = <String>[
-      if (vm.categoryName != null) vm.categoryName!,
-      if (vm.accountsDisplayLabel != null) vm.accountsDisplayLabel!,
+      categoryOrTypeLabel,
+      if (vm.accountsDisplayLabel != null &&
+          vm.accountsDisplayLabel!.isNotEmpty)
+        vm.accountsDisplayLabel!,
       dateLabel,
     ];
 
     return DaywellListRow(
+      key: FinanceOverviewTab.recentActivityRowKey(vm.entryId),
       leading: Container(
         width: 32.0,
         height: 32.0,

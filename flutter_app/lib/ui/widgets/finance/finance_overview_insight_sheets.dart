@@ -796,6 +796,7 @@ class FinanceTrendSheet extends StatefulWidget {
   final FinanceController controller;
   final ScrollController scrollController;
   final ReportPeriodMode? initialPeriodMode;
+  final int? initialSelectedBucketIndex;
   final VoidCallback? onOpenReports;
   final VoidCallback? onOpenSmsDrafts;
   final void Function({String? partyId, String? debtId})? onOpenPeopleBalances;
@@ -805,6 +806,7 @@ class FinanceTrendSheet extends StatefulWidget {
     required this.controller,
     required this.scrollController,
     this.initialPeriodMode,
+    this.initialSelectedBucketIndex,
     this.onOpenReports,
     this.onOpenSmsDrafts,
     this.onOpenPeopleBalances,
@@ -822,6 +824,7 @@ class FinanceTrendSheet extends StatefulWidget {
     BuildContext context, {
     required FinanceController controller,
     ReportPeriodMode? initialPeriodMode,
+    int? initialSelectedBucketIndex,
     VoidCallback? onOpenReports,
     VoidCallback? onOpenSmsDrafts,
     void Function({String? partyId, String? debtId})? onOpenPeopleBalances,
@@ -838,6 +841,7 @@ class FinanceTrendSheet extends StatefulWidget {
           controller: controller,
           scrollController: scroll,
           initialPeriodMode: initialPeriodMode,
+          initialSelectedBucketIndex: initialSelectedBucketIndex,
           onOpenReports: onOpenReports,
           onOpenSmsDrafts: onOpenSmsDrafts,
           onOpenPeopleBalances: onOpenPeopleBalances,
@@ -860,6 +864,7 @@ class _FinanceTrendSheetState extends State<FinanceTrendSheet> {
     _periodMode = normalizeOverviewPeriodMode(
       widget.initialPeriodMode ?? widget.controller.state.overviewPeriodMode,
     );
+    _selectedBucketIndex = widget.initialSelectedBucketIndex;
   }
 
   @override
@@ -946,7 +951,7 @@ class _FinanceTrendSheetState extends State<FinanceTrendSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _PairedTrendChart(
+                    FinanceOverviewTrendChart(
                       buckets: buckets,
                       selectedIndex: selectedBucket?.index,
                       onSelectBucket: (idx) => setState(() {
@@ -999,12 +1004,12 @@ class _FinanceTrendSheetState extends State<FinanceTrendSheet> {
                             comparison.currentOccurrence.netCashflowCents,
                         includePlusSign: true,
                       ),
-                      valueColor: (selectedBucket?.netCents ??
-                                  comparison
-                                      .currentOccurrence.netCashflowCents) >=
-                              0
-                          ? semantic.income
-                          : semantic.error,
+                      valueColor: switch (selectedBucket?.netCents ??
+                          comparison.currentOccurrence.netCashflowCents) {
+                        > 0 => semantic.income,
+                        < 0 => semantic.error,
+                        _ => semantic.labelSecondary,
+                      },
                       emphasize: true,
                     ),
                     if (selectedBucket == null && hasPreviousData) ...[
@@ -1273,15 +1278,25 @@ class _InsightComparisonBar extends StatelessWidget {
   }
 }
 
-class _PairedTrendChart extends StatelessWidget {
+/// Reusable Quiet Ledger paired bar chart for cash-flow trend buckets.
+///
+/// Distinguishes Income from Expenses using both shape/fill and color:
+/// - Income: solid rounded-top bar with filled circular legend marker.
+/// - Expenses: bordered flat-top bar with outlined square legend marker.
+class FinanceOverviewTrendChart extends StatelessWidget {
   final List<FinanceOverviewTrendBucket> buckets;
   final int? selectedIndex;
   final ValueChanged<int>? onSelectBucket;
+  final Key Function(int index)? barKeyBuilder;
+  final double maxBarHeight;
 
-  const _PairedTrendChart({
+  const FinanceOverviewTrendChart({
+    super.key,
     required this.buckets,
     required this.selectedIndex,
     this.onSelectBucket,
+    this.barKeyBuilder,
+    this.maxBarHeight = 96.0,
   });
 
   @override
@@ -1291,22 +1306,42 @@ class _PairedTrendChart extends StatelessWidget {
     final hairline = context.daywellHairline;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     var maxVal = 0;
+    var hasNegativeBucketComponent = false;
     for (final b in buckets) {
       if (b.incomeCents > maxVal) maxVal = b.incomeCents;
       if (b.expenseCents > maxVal) maxVal = b.expenseCents;
+      if (b.incomeCents < 0 || b.expenseCents < 0) {
+        hasNegativeBucketComponent = true;
+      }
     }
-    const double maxBarHeight = 96.0;
     final bool useScrollable = buckets.length > 7;
+    final resolveBarKey = barKeyBuilder ?? FinanceTrendSheet.barKey;
 
     Widget buildColumn(FinanceOverviewTrendBucket bucket) {
       final isSelected = selectedIndex == bucket.index;
       final isDimmed = selectedIndex != null && !isSelected;
-      final incomeColor = bucket.incomeCents > 0
-          ? semantic.income.withValues(alpha: isDimmed ? 0.35 : 1.0)
-          : semantic.fillSecondary;
-      final expenseColor = bucket.expenseCents > 0
-          ? semantic.expense.withValues(alpha: isDimmed ? 0.35 : 1.0)
-          : semantic.fillSecondary;
+      final double opacity = isDimmed ? 0.35 : 1.0;
+      final bool hasPositiveIncome = bucket.incomeCents > 0;
+      final bool hasPositiveExpense = bucket.expenseCents > 0;
+      final bool hasNegativeNetComponent =
+          bucket.incomeCents < 0 || bucket.expenseCents < 0;
+
+      final incomeColor = hasPositiveIncome
+          ? semantic.income.withValues(alpha: opacity)
+          : (bucket.incomeCents < 0
+              ? semantic.warning.withValues(alpha: opacity)
+              : semantic.fillSecondary);
+      final expenseBorderColor = hasPositiveExpense
+          ? semantic.expense.withValues(alpha: opacity)
+          : (bucket.expenseCents < 0
+              ? semantic.income.withValues(alpha: opacity)
+              : semantic.fillSecondary);
+      final expenseFillColor = hasPositiveExpense
+          ? semantic.expense.withValues(alpha: (isDark ? 0.45 : 0.28) * opacity)
+          : (bucket.expenseCents < 0
+              ? semantic.income
+                  .withValues(alpha: (isDark ? 0.25 : 0.16) * opacity)
+              : semantic.fillSecondary);
 
       final barStack = Container(
         padding: EdgeInsets.symmetric(
@@ -1331,12 +1366,12 @@ class _PairedTrendChart extends StatelessWidget {
                   Flexible(
                     child: Container(
                       width: 8.0,
-                      height: maxVal > 0 && bucket.incomeCents > 0
+                      height: maxVal > 0 && hasPositiveIncome
                           ? math.max(
                               4.0,
                               (bucket.incomeCents / maxVal) * maxBarHeight,
                             )
-                          : 2.0,
+                          : (bucket.incomeCents < 0 ? 4.0 : 2.0),
                       decoration: BoxDecoration(
                         color: incomeColor,
                         borderRadius: BorderRadius.vertical(
@@ -1349,17 +1384,20 @@ class _PairedTrendChart extends StatelessWidget {
                   Flexible(
                     child: Container(
                       width: 8.0,
-                      height: maxVal > 0 && bucket.expenseCents > 0
+                      height: maxVal > 0 && hasPositiveExpense
                           ? math.max(
                               4.0,
                               (bucket.expenseCents / maxVal) * maxBarHeight,
                             )
-                          : 2.0,
+                          : (bucket.expenseCents < 0 ? 4.0 : 2.0),
                       decoration: BoxDecoration(
-                        color: expenseColor,
-                        borderRadius: BorderRadius.vertical(
-                          top: Radius.circular(metrics.smallRadius),
-                        ),
+                        color: expenseFillColor,
+                        border: hasPositiveExpense || bucket.expenseCents < 0
+                            ? Border.all(
+                                color: expenseBorderColor,
+                                width: 1.5,
+                              )
+                            : null,
                       ),
                     ),
                   ),
@@ -1373,7 +1411,9 @@ class _PairedTrendChart extends StatelessWidget {
             ),
             SizedBox(height: metrics.spacingXxs),
             Text(
-              bucket.shortLabel,
+              hasNegativeNetComponent
+                  ? '${bucket.shortLabel}*'
+                  : bucket.shortLabel,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: DaywellTypography.caption2(
@@ -1386,9 +1426,13 @@ class _PairedTrendChart extends StatelessWidget {
         ),
       );
 
-      final semanticText = '${bucket.label}: '
+      final refundNote = hasNegativeNetComponent
+          ? ' (includes net refund or reversal)'
+          : '';
+      final semanticText = '${bucket.label}$refundNote: '
           'Income ${FinanceUiFormatters.formatEtbCents(bucket.incomeCents)}, '
-          'Expenses ${FinanceUiFormatters.formatEtbCents(bucket.expenseCents)}';
+          'Expenses ${FinanceUiFormatters.formatEtbCents(bucket.expenseCents)}, '
+          'Net ${FinanceUiFormatters.formatEtbCents(bucket.netCents, includePlusSign: true)}';
 
       if (onSelectBucket == null) {
         return Semantics(
@@ -1406,7 +1450,7 @@ class _PairedTrendChart extends StatelessWidget {
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            key: FinanceTrendSheet.barKey(bucket.index),
+            key: resolveBarKey(bucket.index),
             borderRadius: BorderRadius.circular(metrics.smallRadius),
             onTap: () => onSelectBucket!(bucket.index),
             child: ConstrainedBox(
@@ -1425,8 +1469,16 @@ class _PairedTrendChart extends StatelessWidget {
           spacing: metrics.spacingMd,
           runSpacing: metrics.spacingXxs,
           children: [
-            _ChartLegendDot(color: semantic.income, label: 'Income'),
-            _ChartLegendDot(color: semantic.expense, label: 'Expenses'),
+            _ChartLegendMarker(
+              color: semantic.income,
+              label: 'Income',
+              outlinedSquare: false,
+            ),
+            _ChartLegendMarker(
+              color: semantic.expense,
+              label: 'Expenses',
+              outlinedSquare: true,
+            ),
           ],
         ),
         SizedBox(height: metrics.spacingSm),
@@ -1450,24 +1502,34 @@ class _PairedTrendChart extends StatelessWidget {
                 Expanded(child: buildColumn(bucket)),
             ],
           ),
+        if (hasNegativeBucketComponent) ...[
+          SizedBox(height: metrics.spacingXxs),
+          Text(
+            '* Net refund or reversal in interval',
+            style: DaywellTypography.caption2(color: semantic.labelTertiary),
+          ),
+        ],
       ],
     );
   }
 }
 
-class _ChartLegendDot extends StatelessWidget {
+class _ChartLegendMarker extends StatelessWidget {
   final Color color;
   final String label;
+  final bool outlinedSquare;
 
-  const _ChartLegendDot({
+  const _ChartLegendMarker({
     required this.color,
     required this.label,
+    required this.outlinedSquare,
   });
 
   @override
   Widget build(BuildContext context) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1475,10 +1537,16 @@ class _ChartLegendDot extends StatelessWidget {
           child: Container(
             width: 8.0,
             height: 8.0,
-            decoration: BoxDecoration(
-              color: color,
-              shape: BoxShape.circle,
-            ),
+            decoration: outlinedSquare
+                ? BoxDecoration(
+                    color: color.withValues(alpha: isDark ? 0.45 : 0.28),
+                    border: Border.all(color: color, width: 1.5),
+                    shape: BoxShape.rectangle,
+                  )
+                : BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                  ),
           ),
         ),
         SizedBox(width: metrics.spacingXs),
