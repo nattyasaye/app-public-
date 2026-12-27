@@ -67,7 +67,7 @@ Future<AppSetting?> _waitForSettingValue(
   AppSetting? last;
   while (stopwatch.elapsed < timeout) {
     await tester.pump();
-    last = await tester.runAsync(() => _readSetting(db, key));
+    last = await tester.runAsync<AppSetting?>(() => _readSetting(db, key));
     if (last?.value == expectedValue) {
       return last;
     }
