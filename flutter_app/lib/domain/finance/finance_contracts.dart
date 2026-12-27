@@ -509,8 +509,11 @@ abstract class IFinanceRepository
   /// Reads persisted Overview scope preferences (`planningPeriodEnd` and
   /// `overviewPeriodMode`) from SQLite `app_settings`, falling back safely on
   /// missing or invalid stored values.
-  Future<({CalendarDate? planningPeriodEnd, ReportPeriodMode overviewPeriodMode})>
-      getOverviewPreferences();
+  Future<
+      ({
+        CalendarDate? planningPeriodEnd,
+        ReportPeriodMode overviewPeriodMode
+      })> getOverviewPreferences();
 
   /// Persists (or clears when `null`) the user's Finance planning horizon date
   /// in SQLite `app_settings`.

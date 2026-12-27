@@ -133,9 +133,8 @@ class _FakeFinanceRepository implements IFinanceRepository {
 
   @override
   Future<void> setOverviewPeriodMode(ReportPeriodMode mode) async {
-    overviewPeriodMode = mode == ReportPeriodMode.custom
-        ? ReportPeriodMode.thisMonth
-        : mode;
+    overviewPeriodMode =
+        mode == ReportPeriodMode.custom ? ReportPeriodMode.thisMonth : mode;
   }
 
   @override

@@ -175,8 +175,11 @@ class DriftFinanceRepository implements IFinanceRepository {
   }
 
   @override
-  Future<({CalendarDate? planningPeriodEnd, ReportPeriodMode overviewPeriodMode})>
-      getOverviewPreferences() async {
+  Future<
+      ({
+        CalendarDate? planningPeriodEnd,
+        ReportPeriodMode overviewPeriodMode
+      })> getOverviewPreferences() async {
     final horizonRow = await (_db.select(_db.appSettings)
           ..where((tbl) => tbl.key.equals(planningHorizonKey)))
         .getSingleOrNull();

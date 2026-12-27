@@ -132,7 +132,8 @@ void main() {
 
   group('Stage 1 — Overview preferences persistence (AppSettings, schema v18)',
       () {
-    test('1. persists, restores, skips unchanged writes, and clears '
+    test(
+        '1. persists, restores, skips unchanged writes, and clears '
         'planningPeriodEnd', () async {
       final fixture = await _createFixture();
       expect(fixture.db.schemaVersion, 18);
@@ -179,7 +180,8 @@ void main() {
       expect(reloaded.state.planningPeriodEnd, isNull);
     });
 
-    test('2. persists and restores every supported overviewPeriodMode and '
+    test(
+        '2. persists and restores every supported overviewPeriodMode and '
         'normalizes custom to thisMonth', () async {
       final fixture = await _createFixture();
       expect(
@@ -270,7 +272,8 @@ void main() {
       final invalid = await fixture.repo.getOverviewPreferences();
       expect(invalid.planningPeriodEnd, isNull);
       expect(invalid.overviewPeriodMode, ReportPeriodMode.thisMonth);
-      expect(parseOverviewPeriodMode('unknownMode'), ReportPeriodMode.thisMonth);
+      expect(
+          parseOverviewPeriodMode('unknownMode'), ReportPeriodMode.thisMonth);
       expect(parseOverviewPeriodMode(null), ReportPeriodMode.thisMonth);
     });
   });
@@ -339,7 +342,8 @@ void main() {
         step(
           'journalEntries replaced',
           current.copyWith(
-            journalEntries: List<JournalEntryModel>.from(current.journalEntries),
+            journalEntries:
+                List<JournalEntryModel>.from(current.journalEntries),
           ),
           invalidatesPresent: true,
           invalidatesRecon: true,
@@ -505,7 +509,8 @@ void main() {
           ),
         );
 
-        final baselineAvailable = fixture.controller.state.availableToSpendCents;
+        final baselineAvailable =
+            fixture.controller.state.availableToSpendCents;
         final baselinePresentCount =
             fixture.controller.overviewCache.presentAllComputeCount;
 
@@ -582,7 +587,8 @@ void main() {
         );
         expect(overview.listenToController, isFalse);
 
-        final initialCount = fixture.controller.overviewCache.presentAllComputeCount;
+        final initialCount =
+            fixture.controller.overviewCache.presentAllComputeCount;
         expect(initialCount, 1);
 
         // Unrelated filter state updates trigger rebuilds without touching
@@ -696,7 +702,8 @@ void main() {
       },
     );
 
-    test('7. includes expenseRefund in expensesOnly drill-downs without '
+    test(
+        '7. includes expenseRefund in expensesOnly drill-downs without '
         'double counting or pulling unrelated inflows', () async {
       final fixture = await _createFixture();
 
@@ -812,11 +819,13 @@ void main() {
         await _settle(tester);
 
         // Cash Flow sheet opens on persisted ethiopianMonth.
-        await tester.ensureVisible(find.byKey(FinanceOverviewTab.cashFlowCardKey));
+        await tester
+            .ensureVisible(find.byKey(FinanceOverviewTab.cashFlowCardKey));
         await _settle(tester);
         await tester.tap(find.byKey(FinanceOverviewTab.cashFlowCardKey));
         await _settle(tester);
-        final cfSegment = tester.widget<DaywellSegmentedControl<ReportPeriodMode>>(
+        final cfSegment =
+            tester.widget<DaywellSegmentedControl<ReportPeriodMode>>(
           find.descendant(
             of: find.byKey(FinanceCashFlowSheet.sheetKey),
             matching: find.byType(DaywellSegmentedControl<ReportPeriodMode>),
@@ -848,7 +857,8 @@ void main() {
         await tester
             .tap(find.byKey(FinanceOverviewTab.spendingBreakdownCardKey));
         await _settle(tester);
-        final spSegment = tester.widget<DaywellSegmentedControl<ReportPeriodMode>>(
+        final spSegment =
+            tester.widget<DaywellSegmentedControl<ReportPeriodMode>>(
           find.descendant(
             of: find.byKey(FinanceSpendingBreakdownSheet.sheetKey),
             matching: find.byType(DaywellSegmentedControl<ReportPeriodMode>),
@@ -867,7 +877,8 @@ void main() {
         await _settle(tester);
         await tester.tap(find.byKey(FinanceOverviewTab.trendChartCardKey));
         await _settle(tester);
-        final trSegment = tester.widget<DaywellSegmentedControl<ReportPeriodMode>>(
+        final trSegment =
+            tester.widget<DaywellSegmentedControl<ReportPeriodMode>>(
           find.descendant(
             of: find.byKey(FinanceTrendSheet.sheetKey),
             matching: find.byType(DaywellSegmentedControl<ReportPeriodMode>),
@@ -877,15 +888,16 @@ void main() {
       },
     );
 
-    test('9. produces Ethiopian-aware and unambiguous trend labels across '
+    test(
+        '9. produces Ethiopian-aware and unambiguous trend labels across '
         'Pagume daily, Ethiopian monthly, year, daily, and 30-day ranges', () {
       const emptyState = FinanceModuleState();
 
       // a) Ethiopian Pagume (5 days -> daily Ethiopian labels, no Gregorian).
-      final pagumeStart = EthiopianDate(year: 2017, month: 13, day: 1)
-          .toCalendarDate();
-      final pagumeEnd = EthiopianDate(year: 2017, month: 13, day: 5)
-          .toCalendarDate();
+      final pagumeStart =
+          EthiopianDate(year: 2017, month: 13, day: 1).toCalendarDate();
+      final pagumeEnd =
+          EthiopianDate(year: 2017, month: 13, day: 5).toCalendarDate();
       final pagumeBuckets = buildOverviewTrendBuckets(
         state: emptyState,
         period: ResolvedReportPeriod(
@@ -907,10 +919,10 @@ void main() {
       expect(pagumeBuckets.first.label, isNot(contains('Sep')));
 
       // b) Ethiopian 30-day month -> weekly Ethiopian buckets with E.C. labels.
-      final ethMonthStart = EthiopianDate(year: 2018, month: 2, day: 1)
-          .toCalendarDate();
-      final ethMonthEnd = EthiopianDate(year: 2018, month: 2, day: 30)
-          .toCalendarDate();
+      final ethMonthStart =
+          EthiopianDate(year: 2018, month: 2, day: 1).toCalendarDate();
+      final ethMonthEnd =
+          EthiopianDate(year: 2018, month: 2, day: 30).toCalendarDate();
       final ethMonthBuckets = buildOverviewTrendBuckets(
         state: emptyState,
         period: ResolvedReportPeriod(

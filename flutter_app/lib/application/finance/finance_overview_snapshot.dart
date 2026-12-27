@@ -11,8 +11,7 @@ import '../../domain/finance/unified_transaction_presenter.dart';
 import 'finance_state.dart';
 
 /// Supported persistent period modes for Finance Overview insight sheets.
-const List<ReportPeriodMode> kSupportedOverviewPeriodModes =
-    <ReportPeriodMode>[
+const List<ReportPeriodMode> kSupportedOverviewPeriodModes = <ReportPeriodMode>[
   ReportPeriodMode.thisMonth,
   ReportPeriodMode.ethiopianMonth,
   ReportPeriodMode.last30Days,
