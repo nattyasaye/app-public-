@@ -1046,13 +1046,30 @@ void main() {
         await _settle(tester);
 
         // Duplicate inline Reports CTA is removed; Full Report is sole inline
-        // Reports action while Explore remains present.
-        expect(find.text('Reports'), findsNothing);
-        expect(find.text('Full Report'), findsOneWidget);
-        expect(find.text('Explore'), findsWidgets);
-        await tester.ensureVisible(find.text('Full Report'));
+        // Reports action while Explore remains present. Scrolling down to
+        // catRow can push Full Report past ListView's cacheExtent, so scroll
+        // back up before asserting and tapping it.
+        final overviewScrollable = find.descendant(
+          of: find.byType(FinanceOverviewTab),
+          matching: find.byWidgetPredicate(
+            (Widget widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          ),
+        );
+        final fullReportFinder = find.text('Full Report');
+        await tester.scrollUntilVisible(
+          fullReportFinder,
+          -200,
+          scrollable: overviewScrollable,
+        );
         await _settle(tester);
-        await tester.tap(find.text('Full Report'));
+        await tester.ensureVisible(fullReportFinder);
+        await _settle(tester);
+        expect(find.text('Reports'), findsNothing);
+        expect(fullReportFinder, findsOneWidget);
+        expect(find.text('Explore'), findsWidgets);
+        await tester.tap(fullReportFinder);
         await _settle(tester);
         expect(openedReports, 1);
       },

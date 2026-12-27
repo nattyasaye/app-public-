@@ -585,12 +585,20 @@ void main() {
         );
         await _settle(tester);
 
-        // Overview -> Owed to You -> People & Balances -> Back -> Overview
+        // Overview -> Owed to You -> single receivable focuses Selam & opens
+        // its debt detail sheet -> close sheet -> Back (People list) -> Back
+        // (Overview).
         final owedBtn = find.byKey(
           const ValueKey<String>('finance_overview_owed_to_you_btn'),
         );
         expect(owedBtn, findsOneWidget);
         await tester.tap(owedBtn);
+        await _settle(tester);
+        expect(find.byType(PeopleBalancesWorkspace), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Close details'));
+        await _settle(tester);
+        await tester.tap(find.byKey(FinanceView.phoneBackButtonKey));
         await _settle(tester);
         expect(find.byType(PeopleBalancesWorkspace), findsOneWidget);
 
