@@ -133,6 +133,13 @@ class _FinanceViewState extends State<FinanceView> {
     });
   }
 
+  void _handleTransactionsSearchHandled(int nonce) {
+    if (!mounted || _pendingTransactionsSearchNonce != nonce) return;
+    setState(() {
+      _pendingTransactionsSearchNonce = null;
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -205,6 +212,8 @@ class _FinanceViewState extends State<FinanceView> {
       _pendingShowVoidedNonce = null;
       _pendingTransactionInspect = null;
       _pendingSmsDraftInspect = null;
+      _pendingTransactionsSearchNonce = null;
+      _pendingDailyReviewNonce = null;
       _destinationHistory.record(FinanceDestination.debtsParties);
     });
   }
@@ -973,6 +982,8 @@ class _FinanceViewState extends State<FinanceView> {
                                   _isTransactionsDestination(activeDestination)
                                       ? _pendingTransactionsSearchNonce
                                       : null,
+                              onTransactionsSearchHandled:
+                                  _handleTransactionsSearchHandled,
                               requestedDailyReviewNonce: activeDestination ==
                                       FinanceDestination.allTransactions
                                   ? _pendingDailyReviewNonce

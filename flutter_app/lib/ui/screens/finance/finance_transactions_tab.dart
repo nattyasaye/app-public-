@@ -41,6 +41,7 @@ class FinanceTransactionsTab extends StatefulWidget {
   final int? requestedShowVoidedNonce;
   final ({String entryId, int nonce})? requestedInspectEntry;
   final int? requestedSearchOpenNonce;
+  final ValueChanged<int>? onSearchOpenHandled;
   final int? requestedDailyReviewNonce;
   final FinanceTransactionsViewMode viewMode;
   final bool isolateFilterState;
@@ -57,6 +58,7 @@ class FinanceTransactionsTab extends StatefulWidget {
     this.requestedShowVoidedNonce,
     this.requestedInspectEntry,
     this.requestedSearchOpenNonce,
+    this.onSearchOpenHandled,
     this.requestedDailyReviewNonce,
     this.viewMode = FinanceTransactionsViewMode.all,
     this.isolateFilterState = false,
@@ -305,6 +307,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     _lastHandledSearchOpenNonce = nonce;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      widget.onSearchOpenHandled?.call(nonce);
       _openSearch();
     });
   }
@@ -1056,24 +1059,6 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
         fit: StackFit.expand,
         children: [
           content,
-          if (isAllMode)
-            PositionedDirectional(
-              end: 0,
-              bottom: 0,
-              child: SafeArea(
-                top: false,
-                left: false,
-                right: true,
-                bottom: true,
-                child: Padding(
-                  padding: EdgeInsetsDirectional.only(
-                    end: metrics.screenMarginHorizontal,
-                    bottom: metrics.spacingCompact,
-                  ),
-                  child: _buildRecordFab(context),
-                ),
-              ),
-            ),
           if (drCtrl != null &&
               reminderEval != null &&
               reminderEval.isVisible) ...[
@@ -1154,6 +1139,28 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                   ),
                 ),
               ),
+          ],
+          if (isAllMode)
+            PositionedDirectional(
+              end: 0,
+              bottom: 0,
+              child: SafeArea(
+                top: false,
+                left: false,
+                right: true,
+                bottom: true,
+                child: Padding(
+                  padding: EdgeInsetsDirectional.only(
+                    end: metrics.screenMarginHorizontal,
+                    bottom: metrics.spacingCompact,
+                  ),
+                  child: _buildRecordFab(context),
+                ),
+              ),
+            ),
+          if (drCtrl != null &&
+              reminderEval != null &&
+              reminderEval.isVisible)
             PositionedDirectional(
               start: 0,
               bottom: 0,
@@ -1180,7 +1187,6 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
                 ),
               ),
             ),
-          ],
         ],
       ),
     );
@@ -1642,6 +1648,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
 
   Future<void> _openRecordTypePicker(BuildContext context) async {
     if (_isRecordPickerOpen || !mounted) return;
+    _closeDailyReviewPopover();
     _isRecordPickerOpen = true;
     final FinanceComposerMode? selectedMode;
     try {

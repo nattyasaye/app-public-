@@ -111,6 +111,14 @@ class DaywellAppFlowyTheme {
         ),
         code: monoStyle,
         autoComplete: bodyStyle.copyWith(color: colors.textMuted),
+        // Match Daywell's body line height and Flutter's default line-box
+        // behavior so single-line AppFlowyRichText blocks match
+        // DaywellNoteBlockMetrics.firstLineHeight and list markers align
+        // optically across bullet, numbered, and checklist rows.
+        lineHeight: bodyStyle.height ?? 1.55,
+        applyHeightToFirstAscent: true,
+        applyHeightToLastDescent: true,
+        leadingDistribution: TextLeadingDistribution.even,
       ),
     );
   }
@@ -346,6 +354,7 @@ class DaywellNoteBlockMetrics {
     BuildContext context,
     TextStyle baseTextStyle, {
     TextDirection? textDirection,
+    TextHeightBehavior? textHeightBehavior,
   }) {
     final baseFontSize =
         baseTextStyle.fontSize ?? SharedDesignTokens.typeBody.fontSize;
@@ -364,11 +373,13 @@ class DaywellNoteBlockMetrics {
           fontWeight: baseTextStyle.fontWeight,
           letterSpacing: baseTextStyle.letterSpacing,
           height: baseTextStyle.height,
-          leadingDistribution: baseTextStyle.leadingDistribution,
+          leadingDistribution: baseTextStyle.leadingDistribution ??
+              textHeightBehavior?.leadingDistribution,
         ),
       ),
       textDirection:
           textDirection ?? Directionality.maybeOf(context) ?? TextDirection.ltr,
+      textHeightBehavior: textHeightBehavior,
       textScaler: TextScaler.noScaling,
       maxLines: 1,
     )..layout();
@@ -790,11 +801,20 @@ class _DaywellBulletedListBlockComponentWidgetState
     bool withBackgroundColor = true,
   }) {
     final textDirection = _resolveBlockTextDirection(context, node);
-    final baseTextStyle = editorState.editorStyle.textStyleConfiguration.text;
+    final textStyleConfig = editorState.editorStyle.textStyleConfiguration;
+    final baseTextStyle = textStyleConfig.text;
+    final textHeightBehavior = TextHeightBehavior(
+      applyHeightToFirstAscent: textStyleConfig.applyHeightToFirstAscent,
+      applyHeightToLastDescent: textStyleConfig.applyHeightToLastDescent,
+      leadingDistribution: textStyleConfig.leadingDistribution,
+    );
     final firstLineHeight = DaywellNoteBlockMetrics.firstLineHeight(
       context,
-      baseTextStyle,
+      baseTextStyle.copyWith(
+        height: baseTextStyle.height ?? textStyleConfig.lineHeight,
+      ),
       textDirection: textDirection,
+      textHeightBehavior: textHeightBehavior,
     );
     final iconSize =
         DaywellNoteBlockMetrics.checkboxIconSize(context, baseTextStyle);
@@ -1021,11 +1041,20 @@ class _DaywellTodoListBlockComponentWidgetState
     final checkedIconColor = Theme.of(context).colorScheme.primary;
     final colors = context.daywellColors;
     final mutedColor = colors.textMuted;
-    final baseTextStyle = editorState.editorStyle.textStyleConfiguration.text;
+    final textStyleConfig = editorState.editorStyle.textStyleConfiguration;
+    final baseTextStyle = textStyleConfig.text;
+    final textHeightBehavior = TextHeightBehavior(
+      applyHeightToFirstAscent: textStyleConfig.applyHeightToFirstAscent,
+      applyHeightToLastDescent: textStyleConfig.applyHeightToLastDescent,
+      leadingDistribution: textStyleConfig.leadingDistribution,
+    );
     final firstLineHeight = DaywellNoteBlockMetrics.firstLineHeight(
       context,
-      baseTextStyle,
+      baseTextStyle.copyWith(
+        height: baseTextStyle.height ?? textStyleConfig.lineHeight,
+      ),
       textDirection: textDirection,
+      textHeightBehavior: textHeightBehavior,
     );
     final iconSize =
         DaywellNoteBlockMetrics.checkboxIconSize(context, baseTextStyle);
@@ -1303,7 +1332,8 @@ class _DaywellNumberedListBlockComponentWidgetState
   }) {
     final textDirection = _resolveBlockTextDirection(context, node);
     final colors = context.daywellColors;
-    final baseTextStyle = editorState.editorStyle.textStyleConfiguration.text;
+    final textStyleConfig = editorState.editorStyle.textStyleConfiguration;
+    final baseTextStyle = textStyleConfig.text;
     final numberStyle = DaywellNoteBlockMetrics.numberedMarkerTextStyle(
       context,
       baseTextStyle,
@@ -1341,7 +1371,13 @@ class _DaywellNumberedListBlockComponentWidgetState
                   numberStyle,
                   forceStrutHeight: true,
                 ),
-                textHeightBehavior: const TextHeightBehavior(),
+                textHeightBehavior: TextHeightBehavior(
+                  applyHeightToFirstAscent:
+                      textStyleConfig.applyHeightToFirstAscent,
+                  applyHeightToLastDescent:
+                      textStyleConfig.applyHeightToLastDescent,
+                  leadingDistribution: textStyleConfig.leadingDistribution,
+                ),
               ),
             ),
           ),
@@ -1664,7 +1700,7 @@ class _DaywellCodeBlockComponentWidgetState
         textAlign: alignment?.toTextAlign ?? textAlign,
         placeholderText: ' ',
         textSpanDecorator: (TextSpan textSpan) =>
-            textSpan.updateTextStyle(widget.textStyle),
+            _applyTextStylePreservingWidgets(textSpan, widget.textStyle),
         placeholderTextSpanDecorator: (TextSpan textSpan) {
           final style = placeholderTextStyleWithTextSpan(textSpan: textSpan);
           return textSpan.updateTextStyle(style);

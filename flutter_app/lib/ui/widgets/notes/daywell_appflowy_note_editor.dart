@@ -1276,6 +1276,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     if (existing != null) {
       return _buildLocalizedSurface(context);
     }
+    final hostDirection = Directionality.maybeOf(context);
     return Localizations.override(
       context: context,
       delegates: const <LocalizationsDelegate<dynamic>>[
@@ -1290,7 +1291,14 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
           if (resolved == null) {
             return const SizedBox(height: 240);
           }
-          return _buildLocalizedSurface(innerContext);
+          final Widget surface = _buildLocalizedSurface(innerContext);
+          if (hostDirection == null) {
+            return surface;
+          }
+          return Directionality(
+            textDirection: hostDirection,
+            child: surface,
+          );
         },
       ),
     );

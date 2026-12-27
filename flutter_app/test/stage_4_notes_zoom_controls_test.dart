@@ -613,6 +613,15 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
 
+          final bulletRowLeft = tester
+              .getRect(listRowFinderContaining('Aligned bullet item').first)
+              .left;
+          final numberedRowLeft = tester
+              .getRect(listRowFinderContaining('Aligned numbered item').first)
+              .left;
+          final todoRowLeft = tester
+              .getRect(listRowFinderContaining('Aligned checklist item').first)
+              .left;
           final bulletTextLeft = tester
               .getRect(richTextFinderContaining('Aligned bullet item'))
               .left;
@@ -622,16 +631,55 @@ void main() {
           final todoTextLeft = tester
               .getRect(richTextFinderContaining('Aligned checklist item'))
               .left;
-
-          expect(
-            numberedTextLeft,
-            closeTo(bulletTextLeft, 0.5),
-            reason: 'bullet vs numbered alignment at $zoomPercent%',
+          final markerFinder = find.text('1.');
+          final markerWidget = tester.widget<Text>(markerFinder);
+          final markerRect = tester.getRect(markerFinder);
+          final markerContext = tester.element(markerFinder);
+          final baseStyle = editorState.editorStyle.textStyleConfiguration.text;
+          final expectedListLeadingWidth =
+              DaywellNoteBlockMetrics.listLeadingWidth(
+            markerContext,
+            baseStyle,
           );
+          final expectedNumberedLeadingWidth =
+              DaywellNoteBlockMetrics.numberedListLeadingWidth(
+            markerContext,
+            baseStyle,
+            maxNumber: 1,
+            numberTextStyle: markerWidget.style!,
+          );
+
           expect(
             todoTextLeft,
             closeTo(bulletTextLeft, 0.5),
             reason: 'bullet vs todo alignment at $zoomPercent%',
+          );
+          expect(
+            bulletTextLeft - bulletRowLeft,
+            closeTo(expectedListLeadingWidth, 0.5),
+            reason: 'bullet leading width at $zoomPercent%',
+          );
+          expect(
+            todoTextLeft - todoRowLeft,
+            closeTo(expectedListLeadingWidth, 0.5),
+            reason: 'todo leading width at $zoomPercent%',
+          );
+          expect(
+            numberedTextLeft - numberedRowLeft,
+            closeTo(expectedNumberedLeadingWidth, 0.5),
+            reason: 'numbered leading width at $zoomPercent%',
+          );
+          expect(
+            numberedTextLeft,
+            greaterThanOrEqualTo(bulletTextLeft - 0.5),
+            reason: 'numbered column never narrower than bullet at '
+                '$zoomPercent%',
+          );
+          expect(
+            (numberedTextLeft - markerRect.right - SharedDesignTokens.spacingSm)
+                .abs(),
+            lessThanOrEqualTo(1.5),
+            reason: 'marker gap at $zoomPercent%',
           );
         }
       },

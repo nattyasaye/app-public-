@@ -342,51 +342,58 @@ void main() {
         addTearDown(editorState.dispose);
 
         final semanticsHandle = tester.ensureSemantics();
-        addTearDown(semanticsHandle.dispose);
+        try {
+          await tester.pumpWidget(
+            buildNotesBlockLayoutEditorHarness(
+              editorState: editorState,
+              editable: true,
+            ),
+          );
+          await tester.pumpAndSettle();
 
-        await tester.pumpWidget(
-          buildNotesBlockLayoutEditorHarness(
-            editorState: editorState,
-            editable: true,
-          ),
-        );
-        await tester.pumpAndSettle();
+          final handle0Finder = find.byKey(
+            const ValueKey<String>('daywell_table_resize_handle_0_0'),
+          );
+          final handleSemantics = tester.widget<Semantics>(
+            find.descendant(
+              of: handle0Finder,
+              matching: find.byType(Semantics),
+            ),
+          );
+          expect(
+            handleSemantics.properties.label,
+            equals('Resize column 1 and column 2 boundary'),
+          );
+          final customActions =
+              handleSemantics.properties.customSemanticsActions;
+          expect(customActions, isNotNull);
 
-        final handle0Finder = find
-            .byKey(const ValueKey<String>('daywell_table_resize_handle_0_0'));
-        final handleSemantics = tester.widget<Semantics>(
-          find.descendant(of: handle0Finder, matching: find.byType(Semantics)),
-        );
-        expect(
-          handleSemantics.properties.label,
-          equals('Resize column 1 and column 2 boundary'),
-        );
-        final customActions = handleSemantics.properties.customSemanticsActions;
-        expect(customActions, isNotNull);
+          CustomSemanticsAction? widenAction;
+          CustomSemanticsAction? narrowAction;
+          for (final action in customActions!.keys) {
+            if (action.label == 'Widen column 1') widenAction = action;
+            if (action.label == 'Narrow column 1') narrowAction = action;
+          }
+          expect(widenAction, isNotNull);
+          expect(narrowAction, isNotNull);
 
-        CustomSemanticsAction? widenAction;
-        CustomSemanticsAction? narrowAction;
-        for (final action in customActions!.keys) {
-          if (action.label == 'Widen column 1') widenAction = action;
-          if (action.label == 'Narrow column 1') narrowAction = action;
+          customActions[widenAction!]!.call();
+          await tester.pumpAndSettle();
+          expect(
+            _storedWidths(editorState.document.root.children[0]),
+            equals(<double>[
+              120.0 + DaywellTableMetrics.accessibleResizeStep,
+              120.0 - DaywellTableMetrics.accessibleResizeStep,
+            ]),
+          );
+          // Second table remains completely untouched.
+          expect(
+            _storedWidths(editorState.document.root.children[2]),
+            equals(<double>[200.0, 100.0]),
+          );
+        } finally {
+          semanticsHandle.dispose();
         }
-        expect(widenAction, isNotNull);
-        expect(narrowAction, isNotNull);
-
-        customActions[widenAction!]!.call();
-        await tester.pumpAndSettle();
-        expect(
-          _storedWidths(editorState.document.root.children[0]),
-          equals(<double>[
-            120.0 + DaywellTableMetrics.accessibleResizeStep,
-            120.0 - DaywellTableMetrics.accessibleResizeStep,
-          ]),
-        );
-        // Second table remains completely untouched.
-        expect(
-          _storedWidths(editorState.document.root.children[2]),
-          equals(<double>[200.0, 100.0]),
-        );
       },
     );
 

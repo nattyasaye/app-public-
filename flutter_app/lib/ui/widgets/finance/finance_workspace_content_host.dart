@@ -33,6 +33,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
   final ({String entryId, int nonce})? requestedTransactionInspect;
   final ({String draftId, int nonce})? requestedSmsDraftInspect;
   final int? requestedTransactionsSearchNonce;
+  final ValueChanged<int>? onTransactionsSearchHandled;
   final int? requestedDailyReviewNonce;
   final void Function(String draftId)? onInspectSmsDraft;
   final VoidCallback? onOpenSmsImport;
@@ -91,6 +92,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
     this.requestedTransactionInspect,
     this.requestedSmsDraftInspect,
     this.requestedTransactionsSearchNonce,
+    this.onTransactionsSearchHandled,
     this.requestedDailyReviewNonce,
     this.onInspectSmsDraft,
     this.onOpenSmsImport,
@@ -164,6 +166,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           requestedShowVoidedNonce: requestedShowVoidedNonce,
           requestedInspectEntry: requestedTransactionInspect,
           requestedSearchOpenNonce: requestedTransactionsSearchNonce,
+          onSearchOpenHandled: onTransactionsSearchHandled,
           requestedDailyReviewNonce: requestedDailyReviewNonce,
           viewMode: FinanceTransactionsViewMode.all,
           onOpenSmsDrafts: onOpenSmsImport ??
@@ -258,6 +261,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           controller: controller,
           dailyRhythmController: dailyRhythmController,
           requestedSearchOpenNonce: requestedTransactionsSearchNonce,
+          onSearchOpenHandled: onTransactionsSearchHandled,
           viewMode: FinanceTransactionsViewMode.voidedOnly,
           isolateFilterState: true,
           onOpenSmsDrafts: onOpenSmsImport ??
@@ -270,6 +274,7 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           controller: controller,
           dailyRhythmController: dailyRhythmController,
           requestedSearchOpenNonce: requestedTransactionsSearchNonce,
+          onSearchOpenHandled: onTransactionsSearchHandled,
           viewMode: FinanceTransactionsViewMode.legacyOnly,
           isolateFilterState: true,
           onOpenSmsDrafts: onOpenSmsImport ??
