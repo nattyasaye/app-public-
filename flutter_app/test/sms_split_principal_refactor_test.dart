@@ -56,13 +56,16 @@ Future<
     repository: DriftFinanceRepository(db),
   );
   addTearDown(() async {
-    await tester.runAsync(() async {
-      controller.dispose();
-      for (var i = 0; i < 20; i++) {
-        await Future<void>.delayed(Duration.zero);
-      }
-      await db.close();
-    });
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+    }
+    controller.dispose();
+    await tester.runAsync(
+      () => db.close().timeout(const Duration(seconds: 10)),
+    );
   });
 
   await tester.runAsync(() async {
@@ -862,21 +865,56 @@ void main() {
         await tester.tap(
           find.byKey(const ValueKey<String>('sms_review_save_btn')),
         );
-        final watch = Stopwatch()..start();
-        while (watch.elapsed < const Duration(seconds: 10)) {
+        bool savePersisted() {
           final current = fixture.controller.state.smsDrafts.single;
           final splits = current.reviewedSplitAllocations;
-          if (splits != null && splits.length == 4 && splits[1].feeAssigned) {
+          return splits != null && splits.length == 4 && splits[1].feeAssigned;
+        }
+
+        final watch = Stopwatch()..start();
+        while (watch.elapsed < const Duration(seconds: 15)) {
+          await tester.pump(const Duration(milliseconds: 25));
+          if (savePersisted() &&
+              find.byType(CircularProgressIndicator).evaluate().isEmpty) {
             break;
           }
-          await tester.pump(const Duration(milliseconds: 20));
+          if (fixture.controller.state.errorMessage != null) {
+            break;
+          }
           await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 5)),
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
           );
         }
-        await tester.pumpAndSettle();
+        final savedDraft = fixture.controller.state.smsDrafts.single;
+        final savedFlags = savedDraft.reviewedSplitAllocations
+            ?.map((a) => '${a.id}:${a.amountCents}:${a.feeAssigned}')
+            .join(', ');
+        final spinnerCount =
+            find.byType(CircularProgressIndicator).evaluate().length;
+        expect(
+          savePersisted(),
+          isTrue,
+          reason: 'Save did not persist split fee ownership within '
+              '${watch.elapsed.inMilliseconds}ms. '
+              'error=${fixture.controller.state.errorMessage}, '
+              'spinners=$spinnerCount, splits=[$savedFlags]',
+        );
+        expect(
+          spinnerCount,
+          0,
+          reason: 'Save spinner remained active after persistence '
+              '(${watch.elapsed.inMilliseconds}ms). '
+              'error=${fixture.controller.state.errorMessage}, '
+              'splits=[$savedFlags]',
+        );
+        await tester.pumpAndSettle(
+          const Duration(milliseconds: 100),
+          EnginePhase.sendSemanticsUpdate,
+          const Duration(seconds: 5),
+        );
 
-        // Mount fresh review screen (reopen) and verify persisted values & fee owner.
+        // Mount fresh review screen (reopen) and verify persisted values & fee
+        // owner.
         await tester.pumpWidget(
           _wrap(
             SmsTransactionReviewScreen(
@@ -886,7 +924,11 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await tester.pumpAndSettle(
+          const Duration(milliseconds: 100),
+          EnginePhase.sendSemanticsUpdate,
+          const Duration(seconds: 5),
+        );
 
         final reopened = fixture.controller.state.smsDrafts.single;
         final savedSplits = reopened.reviewedSplitAllocations!;
