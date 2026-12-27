@@ -692,24 +692,47 @@ void main() {
 
         for (final mode in const <ThemeMode>[ThemeMode.light, ThemeMode.dark]) {
           await tester.pumpWidget(
-            _wrapHost(
-              FinanceOverviewTab(
-                controller: fixture.controller,
-                onOpenReports: () => openedReports += 1,
+            KeyedSubtree(
+              key: ValueKey<ThemeMode>(mode),
+              child: _wrapHost(
+                FinanceOverviewTab(
+                  controller: fixture.controller,
+                  onOpenReports: () => openedReports += 1,
+                ),
+                themeMode: mode,
+                textScale: 2.0,
               ),
-              themeMode: mode,
-              textScale: 2.0,
             ),
           );
           await _settle(tester);
+          final verticalScrollable = find.descendant(
+            of: find.byType(FinanceOverviewTab),
+            matching: find.byWidgetPredicate(
+              (Widget widget) =>
+                  widget is Scrollable &&
+                  widget.axisDirection == AxisDirection.down,
+            ),
+          );
+          final trendTitleFinder = find.text('Cash Flow Trend');
           await tester.scrollUntilVisible(
-            find.byKey(FinanceOverviewTab.trendChartCardKey),
+            trendTitleFinder,
             200,
-            scrollable: find.byType(Scrollable).first,
+            scrollable: verticalScrollable,
           );
           await _settle(tester);
           expect(tester.takeException(), isNull);
-          expect(find.text('Cash Flow Trend'), findsOneWidget);
+          expect(trendTitleFinder, findsOneWidget);
+
+          final trendCardFinder =
+              find.byKey(FinanceOverviewTab.trendChartCardKey);
+          await tester.scrollUntilVisible(
+            trendCardFinder,
+            200,
+            scrollable: verticalScrollable,
+          );
+          await _settle(tester);
+          expect(tester.takeException(), isNull);
+          expect(trendCardFinder, findsOneWidget);
         }
         expect(openedReports, 0);
       },

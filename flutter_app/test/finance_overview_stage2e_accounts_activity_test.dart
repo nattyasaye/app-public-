@@ -652,8 +652,8 @@ void main() {
         await _settle(tester);
         await tester.tap(bookstoreRow);
         await _settle(tester);
-        expect(find.byType(FinanceTransactionDetailSheet), findsOneWidget);
-        Navigator.of(tester.element(find.byType(FinanceTransactionDetailSheet)))
+        expect(find.text('Transaction information'), findsOneWidget);
+        Navigator.of(tester.element(find.text('Transaction information')))
             .pop();
         await _settle(tester);
 
@@ -944,9 +944,9 @@ void main() {
 
           await tester.tap(find.byKey(overviewRowKey));
           await _settle(tester);
-          expect(find.byType(FinanceTransactionDetailSheet), findsOneWidget);
+          expect(find.text('Transaction information'), findsOneWidget);
           Navigator.of(
-            tester.element(find.byType(FinanceTransactionDetailSheet)),
+            tester.element(find.text('Transaction information')),
           ).pop();
           await _settle(tester);
         } finally {

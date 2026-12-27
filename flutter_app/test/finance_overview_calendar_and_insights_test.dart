@@ -418,7 +418,10 @@ void main() {
         );
 
         // Tapping a transaction opens FinanceTransactionDetailSheet and returns to selected date.
-        final groceriesRow = find.text('Groceries Market').first;
+        final groceriesRow = find.descendant(
+          of: calendarSheet,
+          matching: find.text('Groceries Market'),
+        );
         await tester.scrollUntilVisible(
           groceriesRow,
           200,
@@ -439,7 +442,7 @@ void main() {
           find.byKey(FinanceOverviewCalendarSheet.sheetKey),
           findsOneWidget,
         );
-        expect(find.text('Groceries Market'), findsWidgets);
+        expect(groceriesRow, findsOneWidget);
 
         final closeButton = find.byKey(
           FinanceOverviewCalendarSheet.closeButtonKey,
