@@ -481,6 +481,13 @@ void main() {
         expect(find.text('Borrow'), findsNothing);
         expect(find.text('SMS Import'), findsNothing);
         expect(find.text('View All 7 Accounts'), findsNothing);
+        final listScrollable = find.byType(Scrollable).first;
+        await tester.scrollUntilVisible(
+          find.byKey(FinanceOverviewTab.accountsSnapshotSectionKey),
+          200,
+          scrollable: listScrollable,
+        );
+        await _settle(tester);
         expect(
           find.byKey(FinanceOverviewTab.accountsSnapshotSectionKey),
           findsOneWidget,
@@ -494,10 +501,6 @@ void main() {
         final nextEnd = CalendarDate(year: 2026, month: 12, day: 28);
         unawaited(fixture.controller.setPlanningPeriodEnd(nextEnd));
         await _settle(tester);
-        final listScrollable = find.descendant(
-          of: find.byType(ListView),
-          matching: find.byType(Scrollable),
-        );
         final resetMonthBtn = find.text('Reset Month');
         await tester.scrollUntilVisible(
           resetMonthBtn,
