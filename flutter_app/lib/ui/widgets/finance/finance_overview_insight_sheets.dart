@@ -480,7 +480,7 @@ class FinanceSpendingBreakdownSheet extends StatefulWidget {
       ValueKey<String>('finance_overview_spending_open_reports_btn');
 
   static ValueKey<String> categoryRowKey(String id) =>
-      ValueKey<String>('finance_overview_spending_cat_$id');
+      ValueKey<String>('finance_overview_spending_sheet_cat_$id');
 
   static Future<void> show(
     BuildContext context, {

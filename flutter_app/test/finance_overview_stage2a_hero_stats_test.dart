@@ -207,8 +207,15 @@ void main() {
         await _settle(tester);
 
         expect(find.text('Available to Spend'), findsOneWidget);
-        expect(find.text(expectedAmount), findsOneWidget);
-        final heroAmount = find.byType(FinanceAmountText).first;
+        final heroCard = find.byKey(FinanceOverviewTab.heroCardKey);
+        expect(
+          find.descendant(of: heroCard, matching: find.text(expectedAmount)),
+          findsOneWidget,
+        );
+        final heroAmount = find.descendant(
+          of: heroCard,
+          matching: find.byType(FinanceAmountText),
+        );
         final heroText = tester.widget<Text>(
           find.descendant(of: heroAmount, matching: find.byType(Text)),
         );
@@ -510,8 +517,20 @@ void main() {
         final vaultExpected = FinanceUiFormatters.formatEtbCents(
           fixture.controller.state.availableToSpendBreakdown.vaultSavingsCents,
         );
-        expect(find.text(netWorthExpected), findsOneWidget);
-        expect(find.text(vaultExpected), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(FinanceOverviewTab.netWorthTileKey),
+            matching: find.text(netWorthExpected),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(FinanceOverviewTab.vaultSavingsTileKey),
+            matching: find.text(vaultExpected),
+          ),
+          findsOneWidget,
+        );
 
         await tester.tap(find.byKey(FinanceOverviewTab.netWorthTileKey));
         await _settle(tester);
@@ -753,62 +772,67 @@ void main() {
         });
 
         final semanticsHandle = tester.ensureSemantics();
-        addTearDown(semanticsHandle.dispose);
+        try {
+          final fixture = await _createFixture(
+            tester,
+            checkingCents: 2500000,
+            vaultCents: 1000000,
+          );
+          final expectedNetWorth = FinanceUiFormatters.formatEtbCents(
+            fixture.controller.state.netFinancialPositionCents,
+          );
+          final expectedVault = FinanceUiFormatters.formatEtbCents(
+            fixture.controller.state.availableToSpendBreakdown
+                .vaultSavingsCents,
+          );
 
-        final fixture = await _createFixture(
-          tester,
-          checkingCents: 2500000,
-          vaultCents: 1000000,
-        );
-        final expectedNetWorth = FinanceUiFormatters.formatEtbCents(
-          fixture.controller.state.netFinancialPositionCents,
-        );
-        final expectedVault = FinanceUiFormatters.formatEtbCents(
-          fixture.controller.state.availableToSpendBreakdown.vaultSavingsCents,
-        );
-
-        await tester.pumpWidget(
-          _wrapHost(
-            FinanceOverviewTab(
-              controller: fixture.controller,
-              onOpenReports: () {},
-              onOpenSavingsGoals: () {},
+          await tester.pumpWidget(
+            _wrapHost(
+              FinanceOverviewTab(
+                controller: fixture.controller,
+                onOpenReports: () {},
+                onOpenSavingsGoals: () {},
+              ),
             ),
-          ),
-        );
-        await _settle(tester);
+          );
+          await _settle(tester);
 
-        // Long-press Net Worth copies formatted amount.
-        await tester.longPress(find.byKey(FinanceOverviewTab.netWorthTileKey));
-        await _settle(tester);
-        expect(copied.last, expectedNetWorth);
-        expect(haptics, isNotEmpty);
-        expect(
-          find.text('Copied Net Worth: $expectedNetWorth'),
-          findsOneWidget,
-        );
+          // Long-press Net Worth copies formatted amount.
+          await tester.longPress(
+            find.byKey(FinanceOverviewTab.netWorthTileKey),
+          );
+          await _settle(tester);
+          expect(copied.last, expectedNetWorth);
+          expect(haptics, isNotEmpty);
+          expect(
+            find.text('Copied Net Worth: $expectedNetWorth'),
+            findsOneWidget,
+          );
 
-        // Semantic custom action 'Copy amount' works on Vault Savings.
-        final vaultNode = tester.getSemantics(
-          find.byKey(FinanceOverviewTab.vaultSavingsTileKey),
-        );
-        const copyAction = CustomSemanticsAction(label: 'Copy amount');
-        final copyActionId = CustomSemanticsAction.getIdentifier(copyAction);
-        expect(
-          vaultNode.getSemanticsData().customSemanticsActionIds,
-          contains(copyActionId),
-        );
-        vaultNode.owner!.performAction(
-          vaultNode.id,
-          SemanticsAction.customAction,
-          copyActionId,
-        );
-        await _settle(tester);
-        expect(copied.last, expectedVault);
-        expect(
-          find.text('Copied Vault Savings: $expectedVault'),
-          findsOneWidget,
-        );
+          // Semantic custom action 'Copy amount' works on Vault Savings.
+          final vaultNode = tester.getSemantics(
+            find.byKey(FinanceOverviewTab.vaultSavingsTileKey),
+          );
+          const copyAction = CustomSemanticsAction(label: 'Copy amount');
+          final copyActionId = CustomSemanticsAction.getIdentifier(copyAction);
+          expect(
+            vaultNode.getSemanticsData().customSemanticsActionIds,
+            contains(copyActionId),
+          );
+          vaultNode.owner!.performAction(
+            vaultNode.id,
+            SemanticsAction.customAction,
+            copyActionId,
+          );
+          await _settle(tester);
+          expect(copied.last, expectedVault);
+          expect(
+            find.text('Copied Vault Savings: $expectedVault'),
+            findsOneWidget,
+          );
+        } finally {
+          semanticsHandle.dispose();
+        }
       },
     );
 
@@ -817,126 +841,139 @@ void main() {
       'and exposes valid accessibility semantics in Light and Dark themes',
       (WidgetTester tester) async {
         final semanticsHandle = tester.ensureSemantics();
-        addTearDown(semanticsHandle.dispose);
+        try {
+          final fixture = await _createFixture(tester);
+          final today = CalendarDate.today();
+          await tester.runAsync(() async {
+            final selam =
+                (await fixture.controller.createParty(name: 'Selam'))!;
+            await fixture.controller.lendMoney(
+              partyId: selam.id,
+              sourceAccountId: 'acc-cbe',
+              amountCents: 200000,
+              date: today,
+              description: 'Receivable',
+            );
+            final abebe =
+                (await fixture.controller.createParty(name: 'Abebe'))!;
+            await fixture.controller.borrowMoney(
+              partyId: abebe.id,
+              destinationAccountId: 'acc-cbe',
+              amountCents: 100000,
+              date: today,
+              description: 'Payable',
+            );
+          });
 
-        final fixture = await _createFixture(tester);
-        final today = CalendarDate.today();
-        await tester.runAsync(() async {
-          final selam = (await fixture.controller.createParty(name: 'Selam'))!;
-          await fixture.controller.lendMoney(
-            partyId: selam.id,
-            sourceAccountId: 'acc-cbe',
-            amountCents: 200000,
-            date: today,
-            description: 'Receivable',
-          );
-          final abebe = (await fixture.controller.createParty(name: 'Abebe'))!;
-          await fixture.controller.borrowMoney(
-            partyId: abebe.id,
-            destinationAccountId: 'acc-cbe',
-            amountCents: 100000,
-            date: today,
-            description: 'Payable',
-          );
-        });
+          addTearDown(() => unawaited(tester.binding.setSurfaceSize(null)));
 
-        addTearDown(() => unawaited(tester.binding.setSurfaceSize(null)));
+          // Narrow 320dp + 2.0x text scale stacks tiles in single column.
+          await tester.binding.setSurfaceSize(const Size(320, 780));
+          for (final mode in const <ThemeMode>[
+            ThemeMode.light,
+            ThemeMode.dark,
+          ]) {
+            await tester.pumpWidget(
+              _wrapHost(
+                FinanceOverviewTab(
+                  key: ValueKey<ThemeMode>(mode),
+                  controller: fixture.controller,
+                  onOpenReports: () {},
+                  onOpenSavingsGoals: () {},
+                  onOpenPeopleBalancesFocus: ({partyId, debtId}) {},
+                ),
+                themeMode: mode,
+                textScale: 2.0,
+              ),
+            );
+            await _settle(tester);
 
-        // Narrow 320dp + 2.0x text scale stacks tiles in single column.
-        await tester.binding.setSurfaceSize(const Size(320, 780));
-        for (final mode in const <ThemeMode>[ThemeMode.light, ThemeMode.dark]) {
+            final netPos =
+                tester.getTopLeft(
+                  find.byKey(FinanceOverviewTab.netWorthTileKey),
+                );
+            final vaultPos = tester
+                .getTopLeft(find.byKey(FinanceOverviewTab.vaultSavingsTileKey));
+            expect(vaultPos.dx, closeTo(netPos.dx, 0.5));
+            expect(vaultPos.dy, greaterThan(netPos.dy));
+            expect(tester.takeException(), isNull);
+          }
+
+          // Standard 360dp phone renders 2×2 grid with >= 48dp touch targets.
+          await tester.binding.setSurfaceSize(const Size(360, 800));
           await tester.pumpWidget(
             _wrapHost(
               FinanceOverviewTab(
-                key: ValueKey<ThemeMode>(mode),
                 controller: fixture.controller,
                 onOpenReports: () {},
-                onOpenSavingsGoals: () {},
-                onOpenPeopleBalancesFocus: ({partyId, debtId}) {},
+                onOpenPeopleBalancesFocus: ({String? partyId, String? debtId}) {
+                },
               ),
-              themeMode: mode,
-              textScale: 2.0,
             ),
           );
           await _settle(tester);
 
-          final netPos =
-              tester.getTopLeft(find.byKey(FinanceOverviewTab.netWorthTileKey));
-          final vaultPos = tester
-              .getTopLeft(find.byKey(FinanceOverviewTab.vaultSavingsTileKey));
-          expect(vaultPos.dx, closeTo(netPos.dx, 0.5));
-          expect(vaultPos.dy, greaterThan(netPos.dy));
+          final netRect =
+              tester.getRect(find.byKey(FinanceOverviewTab.netWorthTileKey));
+          final vaultRect =
+              tester.getRect(
+                find.byKey(FinanceOverviewTab.vaultSavingsTileKey),
+              );
+          expect(netRect.top, closeTo(vaultRect.top, 0.5));
+          expect(vaultRect.left, greaterThan(netRect.left));
+          expect(netRect.height, greaterThanOrEqualTo(48.0));
+          expect(vaultRect.height, greaterThanOrEqualTo(48.0));
+          expect(
+            tester
+                .getSize(find.byKey(FinanceOverviewTab.owedToYouTileKey))
+                .height,
+            greaterThanOrEqualTo(48.0),
+          );
+          expect(
+            tester.getSize(find.byKey(FinanceOverviewTab.youOweTileKey)).height,
+            greaterThanOrEqualTo(48.0),
+          );
+
+          // Semantics: Net Worth is interactive button; Vault Savings has no
+          // callback so is NOT flagged as a button, yet still supports copy.
+          final netData = tester
+              .getSemantics(find.byKey(FinanceOverviewTab.netWorthTileKey))
+              .getSemanticsData();
+          expect(netData.hasFlag(SemanticsFlag.isButton), isTrue);
+          expect(netData.hasAction(SemanticsAction.tap), isTrue);
+          expect(netData.hasAction(SemanticsAction.longPress), isTrue);
+          expect(netData.label, contains('Net Worth:'));
+
+          final vaultData = tester
+              .getSemantics(find.byKey(FinanceOverviewTab.vaultSavingsTileKey))
+              .getSemanticsData();
+          expect(vaultData.hasFlag(SemanticsFlag.isButton), isFalse);
+          expect(vaultData.hasAction(SemanticsAction.tap), isFalse);
+          expect(vaultData.hasAction(SemanticsAction.longPress), isTrue);
+          expect(vaultData.label, contains('Vault Savings:'));
+
+          // Wide 1024dp viewport renders cleanly without overflow.
+          await tester.binding.setSurfaceSize(const Size(1024, 820));
+          await tester.pumpWidget(
+            _wrapHost(
+              FinanceOverviewTab(
+                controller: fixture.controller,
+                onOpenReports: () {},
+                onOpenSavingsGoals: () {},
+                onOpenPeopleBalancesFocus: ({String? partyId, String? debtId}) {
+                },
+              ),
+            ),
+          );
+          await _settle(tester);
+          expect(
+            find.byKey(FinanceOverviewTab.statStripKey),
+            findsOneWidget,
+          );
           expect(tester.takeException(), isNull);
+        } finally {
+          semanticsHandle.dispose();
         }
-
-        // Standard 360dp phone renders 2×2 grid with >= 48dp touch targets.
-        await tester.binding.setSurfaceSize(const Size(360, 800));
-        await tester.pumpWidget(
-          _wrapHost(
-            FinanceOverviewTab(
-              controller: fixture.controller,
-              onOpenReports: () {},
-              onOpenPeopleBalancesFocus: ({String? partyId, String? debtId}) {},
-            ),
-          ),
-        );
-        await _settle(tester);
-
-        final netRect =
-            tester.getRect(find.byKey(FinanceOverviewTab.netWorthTileKey));
-        final vaultRect =
-            tester.getRect(find.byKey(FinanceOverviewTab.vaultSavingsTileKey));
-        expect(netRect.top, closeTo(vaultRect.top, 0.5));
-        expect(vaultRect.left, greaterThan(netRect.left));
-        expect(netRect.height, greaterThanOrEqualTo(48.0));
-        expect(vaultRect.height, greaterThanOrEqualTo(48.0));
-        expect(
-          tester
-              .getSize(find.byKey(FinanceOverviewTab.owedToYouTileKey))
-              .height,
-          greaterThanOrEqualTo(48.0),
-        );
-        expect(
-          tester.getSize(find.byKey(FinanceOverviewTab.youOweTileKey)).height,
-          greaterThanOrEqualTo(48.0),
-        );
-
-        // Semantics: Net Worth is interactive button; Vault Savings has no
-        // callback so is NOT flagged as a button, yet still supports copy.
-        final netData = tester
-            .getSemantics(find.byKey(FinanceOverviewTab.netWorthTileKey))
-            .getSemanticsData();
-        expect(netData.hasFlag(SemanticsFlag.isButton), isTrue);
-        expect(netData.hasAction(SemanticsAction.tap), isTrue);
-        expect(netData.hasAction(SemanticsAction.longPress), isTrue);
-        expect(netData.label, contains('Net Worth:'));
-
-        final vaultData = tester
-            .getSemantics(find.byKey(FinanceOverviewTab.vaultSavingsTileKey))
-            .getSemanticsData();
-        expect(vaultData.hasFlag(SemanticsFlag.isButton), isFalse);
-        expect(vaultData.hasAction(SemanticsAction.tap), isFalse);
-        expect(vaultData.hasAction(SemanticsAction.longPress), isTrue);
-        expect(vaultData.label, contains('Vault Savings:'));
-
-        // Wide 1024dp viewport renders cleanly without overflow.
-        await tester.binding.setSurfaceSize(const Size(1024, 820));
-        await tester.pumpWidget(
-          _wrapHost(
-            FinanceOverviewTab(
-              controller: fixture.controller,
-              onOpenReports: () {},
-              onOpenSavingsGoals: () {},
-              onOpenPeopleBalancesFocus: ({String? partyId, String? debtId}) {},
-            ),
-          ),
-        );
-        await _settle(tester);
-        expect(
-          find.byKey(FinanceOverviewTab.statStripKey),
-          findsOneWidget,
-        );
-        expect(tester.takeException(), isNull);
       },
     );
   });

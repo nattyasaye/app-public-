@@ -784,5 +784,124 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'Stage 3.5A — more alerts link stays inline at normal width and stacks '
+      'cleanly at 320dp + 2.0x text scale with full semantics',
+      (WidgetTester tester) async {
+        final handle = tester.ensureSemantics();
+        try {
+          final fixture = await _createFixture(tester, seedShortfall: true);
+          await tester.runAsync(() async {
+            await fixture.controller.importSmsMessages(
+              rawMessages: const <String>[
+                'Your account 1****5678 was debited with ETB 120.00 for '
+                    'Coffee. Available Balance: ETB 24,880.00. '
+                    'https://cs.bankofabyssinia.com/slip/?trx=FT26330S35A01',
+              ],
+              receivedAtUtc: DateTime.utc(2026, 12, 15, 9, 0, 0),
+            );
+          });
+
+          addTearDown(() => unawaited(tester.binding.setSurfaceSize(null)));
+
+          // Normal phone width (390dp, 1.0x): alert count & View all inline.
+          await tester.binding.setSurfaceSize(const Size(390, 844));
+          await tester.pumpWidget(
+            _wrapHost(
+              FinanceOverviewTab(
+                key: const ValueKey<String>('stage35a_normal'),
+                controller: fixture.controller,
+                onOpenSmsDrafts: () {},
+                onOpenPlan: () {},
+              ),
+            ),
+          );
+          await _settle(tester);
+
+          final moreBtn = find.byKey(FinanceOverviewTab.moreAlertsButtonKey);
+          expect(moreBtn, findsOneWidget);
+          expect(tester.getSize(moreBtn).height, greaterThanOrEqualTo(48.0));
+
+          final normalCount = find.descendant(
+            of: moreBtn,
+            matching: find.textContaining('need attention'),
+          );
+          final normalViewAll = find.descendant(
+            of: moreBtn,
+            matching: find.text('View all'),
+          );
+          expect(normalCount, findsOneWidget);
+          expect(normalViewAll, findsOneWidget);
+          expect(
+            tester.getCenter(normalCount).dy,
+            closeTo(tester.getCenter(normalViewAll).dy, 2.0),
+          );
+          expect(
+            tester.getTopLeft(normalViewAll).dx,
+            greaterThan(tester.getTopLeft(normalCount).dx),
+          );
+          final normalSemantics =
+              tester.getSemantics(moreBtn).getSemanticsData();
+          expect(normalSemantics.hasFlag(SemanticsFlag.isButton), isTrue);
+          expect(normalSemantics.hasAction(SemanticsAction.tap), isTrue);
+          expect(normalSemantics.label, contains('View all notices'));
+          expect(tester.takeException(), isNull);
+
+          // Narrow width (320dp, 2.0x): stacks View all below alert count.
+          await tester.binding.setSurfaceSize(const Size(320, 780));
+          await tester.pumpWidget(
+            _wrapHost(
+              FinanceOverviewTab(
+                key: const ValueKey<String>('stage35a_narrow'),
+                controller: fixture.controller,
+                onOpenSmsDrafts: () {},
+                onOpenPlan: () {},
+              ),
+              textScale: 2.0,
+            ),
+          );
+          await _settle(tester);
+
+          await tester.scrollUntilVisible(
+            moreBtn,
+            150,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await _settle(tester);
+          expect(moreBtn, findsOneWidget);
+          expect(tester.getSize(moreBtn).height, greaterThanOrEqualTo(48.0));
+
+          final narrowCount = find.descendant(
+            of: moreBtn,
+            matching: find.textContaining('need attention'),
+          );
+          final narrowViewAll = find.descendant(
+            of: moreBtn,
+            matching: find.text('View all'),
+          );
+          expect(narrowCount, findsOneWidget);
+          expect(narrowViewAll, findsOneWidget);
+          expect(
+            tester.getBottomLeft(narrowCount).dy,
+            lessThanOrEqualTo(tester.getTopLeft(narrowViewAll).dy + 1.0),
+          );
+          final narrowSemantics =
+              tester.getSemantics(moreBtn).getSemanticsData();
+          expect(narrowSemantics.hasFlag(SemanticsFlag.isButton), isTrue);
+          expect(narrowSemantics.hasAction(SemanticsAction.tap), isTrue);
+          expect(narrowSemantics.label, contains('View all notices'));
+          expect(tester.takeException(), isNull);
+
+          // Tap opens Attention & Notices sheet cleanly.
+          await tester.tap(moreBtn);
+          await _settle(tester);
+          expect(find.text('Attention & Notices'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        } finally {
+          handle.dispose();
+        }
+      },
+    );
   });
 }

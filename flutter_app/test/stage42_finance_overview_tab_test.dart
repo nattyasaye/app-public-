@@ -324,8 +324,14 @@ void main() {
         await _settle(tester);
         expect(find.text('1 more notice'), findsOneWidget);
 
+        final listScrollable = find.byType(Scrollable).first;
+
         // This Month summary + Spending Breakdown + 7-Day Trend + Recent Activity.
-        await tester.ensureVisible(find.text('This Month'));
+        await tester.scrollUntilVisible(
+          find.text('This Month'),
+          200,
+          scrollable: listScrollable,
+        );
         await _settle(tester);
         expect(find.text('This Month'), findsOneWidget);
         expect(find.text('Income'), findsWidgets);
@@ -339,14 +345,20 @@ void main() {
         expect(openedReports, 1);
 
         // Cash Flow Trend renders when real activity exists.
-        await tester.ensureVisible(find.text('Cash Flow Trend'));
+        await tester.scrollUntilVisible(
+          find.text('Cash Flow Trend'),
+          200,
+          scrollable: listScrollable,
+        );
         await _settle(tester);
         expect(
             find.byKey(FinanceOverviewTab.trendChartCardKey), findsOneWidget);
 
         // Compact Accounts Snapshot rail appears without full card chrome.
-        await tester.ensureVisible(
+        await tester.scrollUntilVisible(
           find.byKey(FinanceOverviewTab.accountsSnapshotSectionKey),
+          200,
+          scrollable: listScrollable,
         );
         await _settle(tester);
         expect(find.text('Manage'), findsNothing);
@@ -354,7 +366,11 @@ void main() {
         expect(find.text('SMS differs'), findsNothing);
         expect(find.text('Prepaid 500.00 ETB'), findsNothing);
 
-        await tester.ensureVisible(find.text('Recent Activity'));
+        await tester.scrollUntilVisible(
+          find.text('Recent Activity'),
+          200,
+          scrollable: listScrollable,
+        );
         await _settle(tester);
         expect(
           find.byKey(FinanceOverviewTab.recentActivitySectionKey),
@@ -367,11 +383,6 @@ void main() {
         );
         await _settle(tester);
         expect(openedTransactions, 1);
-
-        final listScrollable = find.descendant(
-          of: find.byType(ListView),
-          matching: find.byType(Scrollable),
-        );
 
         // Tapping the alert strip still navigates to Accounts.
         await tester.scrollUntilVisible(
@@ -537,7 +548,11 @@ void main() {
           ),
         );
         await _settle(tester);
-        await tester.ensureVisible(find.text('No recent activity yet'));
+        await tester.scrollUntilVisible(
+          find.text('No recent activity yet'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         await _settle(tester);
         expect(find.byType(DaywellEmptyState), findsOneWidget);
         await tester.tap(find.text('Go to Transactions'));

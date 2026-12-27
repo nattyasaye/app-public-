@@ -585,9 +585,12 @@ void main() {
             (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
           ),
         );
-        final firstCatKey = FinanceSpendingBreakdownSheet.categoryRowKey(
-          catReport.rows.first.categoryId,
-        );
+        final firstCatId = catReport.rows.first.categoryId;
+        final overviewCatKey =
+            FinanceOverviewTab.spendingCategoryRowKey(firstCatId);
+        final firstCatKey =
+            FinanceSpendingBreakdownSheet.categoryRowKey(firstCatId);
+        expect(firstCatKey, isNot(equals(overviewCatKey)));
         final firstCatRow = find.descendant(
           of: find.byKey(FinanceSpendingBreakdownSheet.sheetKey),
           matching: find.byKey(firstCatKey),
@@ -597,6 +600,7 @@ void main() {
           200,
           scrollable: spScrollable,
         );
+        expect(find.byKey(firstCatKey), findsOneWidget);
         await tester.ensureVisible(firstCatRow);
         await _settle(tester);
         await tester.tap(firstCatRow);

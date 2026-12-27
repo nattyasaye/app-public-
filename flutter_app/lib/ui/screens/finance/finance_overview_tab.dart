@@ -1787,6 +1787,45 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
         ? semantic.error
         : (hasWarning ? semantic.warning : semantic.labelTertiary);
 
+    final double textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final Widget indicatorDot = ExcludeSemantics(
+      child: Container(
+        width: 6.0,
+        height: 6.0,
+        decoration: BoxDecoration(
+          color: indicatorColor,
+          shape: BoxShape.circle,
+        ),
+      ),
+    );
+    final TextStyle labelStyle = DaywellTypography.footnote(
+      color:
+          attentionCount > 0 ? semantic.labelPrimary : semantic.labelSecondary,
+    ).copyWith(fontWeight: FontWeight.w500);
+    final Widget actionCluster = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Text(
+            'View all',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: DaywellTypography.footnote(
+              color: semantic.tint,
+            ).copyWith(fontWeight: FontWeight.w500),
+          ),
+        ),
+        SizedBox(width: metrics.spacingXxs),
+        ExcludeSemantics(
+          child: Icon(
+            DaywellIcons.chevronRight,
+            size: DaywellIconSize.xs,
+            color: semantic.tint,
+          ),
+        ),
+      ],
+    );
+
     return Semantics(
       button: true,
       label: '$label. View all notices',
@@ -1803,47 +1842,56 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                 horizontal: metrics.spacingCompact,
                 vertical: metrics.spacingXs,
               ),
-              child: Row(
-                children: [
-                  ExcludeSemantics(
-                    child: Container(
-                      width: 6.0,
-                      height: 6.0,
-                      decoration: BoxDecoration(
-                        color: indicatorColor,
-                        shape: BoxShape.circle,
+              child: LayoutBuilder(
+                builder: (BuildContext context, BoxConstraints constraints) {
+                  final bool stackActionBelow =
+                      constraints.maxWidth < 260.0 || textScale >= 1.5;
+                  if (stackActionBelow) {
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            indicatorDot,
+                            SizedBox(width: metrics.spacingSm),
+                            Expanded(
+                              child: Text(
+                                label,
+                                softWrap: true,
+                                style: labelStyle,
+                              ),
+                            ),
+                          ],
+                        ),
+                        SizedBox(height: metrics.spacingXxs),
+                        Padding(
+                          padding: EdgeInsets.only(
+                            left: 6.0 + metrics.spacingSm,
+                          ),
+                          child: actionCluster,
+                        ),
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      indicatorDot,
+                      SizedBox(width: metrics.spacingSm),
+                      Expanded(
+                        child: Text(
+                          label,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: labelStyle,
+                        ),
                       ),
-                    ),
-                  ),
-                  SizedBox(width: metrics.spacingSm),
-                  Expanded(
-                    child: Text(
-                      label,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: DaywellTypography.footnote(
-                        color: attentionCount > 0
-                            ? semantic.labelPrimary
-                            : semantic.labelSecondary,
-                      ).copyWith(fontWeight: FontWeight.w500),
-                    ),
-                  ),
-                  SizedBox(width: metrics.spacingSm),
-                  Text(
-                    'View all',
-                    style: DaywellTypography.footnote(
-                      color: semantic.tint,
-                    ).copyWith(fontWeight: FontWeight.w500),
-                  ),
-                  SizedBox(width: metrics.spacingXxs),
-                  ExcludeSemantics(
-                    child: Icon(
-                      DaywellIcons.chevronRight,
-                      size: DaywellIconSize.xs,
-                      color: semantic.tint,
-                    ),
-                  ),
-                ],
+                      SizedBox(width: metrics.spacingSm),
+                      actionCluster,
+                    ],
+                  );
+                },
               ),
             ),
           ),
