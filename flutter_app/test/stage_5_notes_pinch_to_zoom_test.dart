@@ -9,7 +9,6 @@ import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
 import 'package:personal_management_app/ui/widgets/notes/daywell_appflowy_note_editor.dart';
-import 'package:personal_management_app/ui/widgets/notes/daywell_appflowy_theme.dart';
 import 'package:personal_management_app/ui/widgets/notes/daywell_notes_formatting_toolbar.dart';
 import 'package:personal_management_app/ui/widgets/notes/notes_editor_surface.dart';
 
@@ -47,7 +46,7 @@ NoteEntity _makeRichNote({required String id}) {
   return NoteEntity(
     id: id,
     title: 'Pinch Test Note',
-    content: DaywellAppFlowyMarkdownCodec.encodeDocumentJson(doc),
+    content: DaywellAppFlowyDocumentAdapter.encodeDocumentJson(doc),
     category: 'general',
   );
 }
