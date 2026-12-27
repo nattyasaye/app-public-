@@ -467,6 +467,18 @@ class AppStateManager extends ChangeNotifier {
           jsonEncode(folderIds),
         );
       },
+      loadZoomPercent: () async {
+        final raw = await db.readAppSetting(
+          NotesController.zoomPercentCacheKey,
+        );
+        return NotesController.tryParseStoredZoomPercent(raw);
+      },
+      saveZoomPercent: (zoomPercent) async {
+        await db.writeAppSetting(
+          NotesController.zoomPercentCacheKey,
+          NotesController.clampZoomPercent(zoomPercent).toString(),
+        );
+      },
       nowUtcProvider: _nowUtcProvider,
     );
     inboxController = InboxController(

@@ -902,11 +902,21 @@ class DaywellAppFlowyEditorCommands {
     final insertColIdx = right
         ? (ctx.col + 1).clamp(0, ctx.colsLen)
         : ctx.col.clamp(0, ctx.colsLen);
+    final hasWidthMeta = ctx.tableNode.attributes
+        .containsKey(NoteDocumentCodec.tableColWidthsKey);
+    final nextWidths = hasWidthMeta
+        ? NoteDocumentCodec.insertTableColumnWidth(
+            ctx.tableNode.attributes[NoteDocumentCodec.tableColWidthsKey],
+            currentColsLen: ctx.colsLen,
+            insertIndex: insertColIdx,
+          )
+        : null;
     return _rebuildTableGrid(
       editorState,
       ctx: ctx,
       nextRowsLen: ctx.rowsLen,
       nextColsLen: ctx.colsLen + 1,
+      nextColumnWidths: nextWidths,
       sourceCoordsForCell: (int c, int r) {
         if (c == insertColIdx) return null;
         return (c < insertColIdx ? c : c - 1, r);
@@ -927,17 +937,70 @@ class DaywellAppFlowyEditorCommands {
     final removedCol = ctx.col;
     final nextCol =
         removedCol >= ctx.colsLen - 1 ? ctx.colsLen - 2 : removedCol;
+    final hasWidthMeta = ctx.tableNode.attributes
+        .containsKey(NoteDocumentCodec.tableColWidthsKey);
+    final nextWidths = hasWidthMeta
+        ? NoteDocumentCodec.removeTableColumnWidth(
+            ctx.tableNode.attributes[NoteDocumentCodec.tableColWidthsKey],
+            currentColsLen: ctx.colsLen,
+            removeIndex: removedCol,
+          )
+        : null;
     return _rebuildTableGrid(
       editorState,
       ctx: ctx,
       nextRowsLen: ctx.rowsLen,
       nextColsLen: ctx.colsLen - 1,
+      nextColumnWidths: nextWidths,
       sourceCoordsForCell: (int c, int r) {
         return (c < removedCol ? c : c + 1, r);
       },
       focusRow: ctx.row,
       focusCol: nextCol,
     );
+  }
+
+  /// Resizes column boundary [boundaryIndex] of [tableNode] by [delta] logical
+  /// pixels and commits the resulting widths as a single undoable transaction.
+  static Future<bool> resizeTableColumnBoundary(
+    EditorState editorState,
+    Node tableNode, {
+    required int boundaryIndex,
+    required double delta,
+  }) async {
+    if (editorState.isDisposed || tableNode.type != TableBlockKeys.type) {
+      return false;
+    }
+    final colsLen = tableNode.attributes[TableBlockKeys.colsLen] as int? ?? 0;
+    if (colsLen <= 0 || boundaryIndex < 0 || boundaryIndex >= colsLen) {
+      return false;
+    }
+    final currentWidths = NoteDocumentCodec.normalizeTableColumnWidths(
+      tableNode.attributes[NoteDocumentCodec.tableColWidthsKey],
+      colsLen: colsLen,
+    );
+    final nextWidths = NoteDocumentCodec.resizeTableColumnsForBoundary(
+      currentWidths,
+      boundaryIndex: boundaryIndex,
+      delta: delta,
+    );
+    var changed = false;
+    for (var i = 0; i < currentWidths.length; i++) {
+      if ((currentWidths[i] - nextWidths[i]).abs() > 0.01) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) return false;
+    final tx = editorState.transaction;
+    tx.updateNode(
+      tableNode,
+      <String, dynamic>{
+        NoteDocumentCodec.tableColWidthsKey: nextWidths,
+      },
+    );
+    await editorState.apply(tx);
+    return true;
   }
 
   /// Deletes the active table block cleanly (replacing with an empty paragraph
@@ -1870,6 +1933,7 @@ class DaywellAppFlowyEditorCommands {
     required _TableSelectionContext ctx,
     required int nextRowsLen,
     required int nextColsLen,
+    List<double>? nextColumnWidths,
     required (int col, int row)? Function(int col, int row) sourceCoordsForCell,
     required int focusRow,
     required int focusCol,
@@ -1919,6 +1983,20 @@ class DaywellAppFlowyEditorCommands {
 
     final mergedTableAttrs = Map<String, dynamic>.from(ctx.tableNode.attributes)
       ..addAll(rawTable.attributes);
+    if (nextColumnWidths != null) {
+      mergedTableAttrs[NoteDocumentCodec.tableColWidthsKey] =
+          NoteDocumentCodec.normalizeTableColumnWidths(
+        nextColumnWidths,
+        colsLen: nextColsLen,
+      );
+    } else if (mergedTableAttrs
+        .containsKey(NoteDocumentCodec.tableColWidthsKey)) {
+      mergedTableAttrs[NoteDocumentCodec.tableColWidthsKey] =
+          NoteDocumentCodec.normalizeTableColumnWidths(
+        mergedTableAttrs[NoteDocumentCodec.tableColWidthsKey],
+        colsLen: nextColsLen,
+      );
+    }
     final finalTable = Node(
       type: rawTable.type,
       attributes: mergedTableAttrs,

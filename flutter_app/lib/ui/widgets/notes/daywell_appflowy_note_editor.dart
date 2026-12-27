@@ -45,6 +45,9 @@ class DaywellAppFlowyNoteEditor extends StatefulWidget {
   final VoidCallback? onTapBodyToEdit;
   final VoidCallback? onEditableSurfaceTapped;
   final double? viewportHeight;
+  final VoidCallback? onPinchStart;
+  final ValueChanged<double>? onPinchUpdate;
+  final VoidCallback? onPinchEnd;
 
   const DaywellAppFlowyNoteEditor({
     super.key,
@@ -65,6 +68,9 @@ class DaywellAppFlowyNoteEditor extends StatefulWidget {
     this.onTapBodyToEdit,
     this.onEditableSurfaceTapped,
     this.viewportHeight,
+    this.onPinchStart,
+    this.onPinchUpdate,
+    this.onPinchEnd,
   });
 
   @override
@@ -371,6 +377,9 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
       <String, TapGestureRecognizer>{};
   late EditorScrollController _editorScrollController;
   late FocusScopeNode _editorFocusScopeNode;
+  static const double _minPinchBaselineSpan = 16.0;
+  static const double _pinchActivationDeadzoneRatio = 0.06;
+
   int _activationTicket = 0;
   int? _activePointerId;
   Offset? _pointerDownPosition;
@@ -379,6 +388,16 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
   bool _suppressNextPointerUpActivation = false;
   bool _focusDismissed = false;
   Offset? _pendingReadToEditTapGlobalPosition;
+  final Map<int, Offset> _activePointers = <int, Offset>{};
+  bool _multiPointerGestureActive = false;
+  bool _isPinching = false;
+  bool _pinchExceededDeadzone = false;
+  int? _pinchPointerA;
+  int? _pinchPointerB;
+  double? _pinchBaselineSpan;
+  bool _hadFocusAtGestureStart = false;
+  bool _focusDismissedAtGestureStart = false;
+  Selection? _selectionAtGestureStart;
 
   Map<String, BlockComponentBuilder>? _cachedBlockBuilders;
   Object? _cachedBuildersSignature;
@@ -548,6 +567,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
       _pendingReadToEditTapGlobalPosition = null;
       _suppressNextPointerUpActivation = false;
       _handledBlankCanvasTap = false;
+      _resetPointerAndPinchState(notifyPinchEnd: true);
       _focusDismissed = false;
       _invalidateRenderCaches();
       _resetReadContentHeightMeasurement();
@@ -575,6 +595,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
       _disposeRecognizers();
       _suppressNextPointerUpActivation = false;
       _handledBlankCanvasTap = false;
+      _resetPointerAndPinchState(notifyPinchEnd: true);
       _focusDismissed = false;
       _resetReadContentHeightMeasurement();
       _editorFocusScopeNode.descendantsAreFocusable = widget.editable;
@@ -604,6 +625,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
       _pendingReadToEditTapGlobalPosition = null;
       _suppressNextPointerUpActivation = false;
       _handledBlankCanvasTap = false;
+      _resetPointerAndPinchState(notifyPinchEnd: true);
       _focusDismissed = true;
       _releaseEditorFocusAndKeyboard(widget.editorState);
     }
@@ -613,6 +635,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
   void dispose() {
     _activationTicket++;
     _pendingReadToEditTapGlobalPosition = null;
+    _resetPointerAndPinchState(notifyPinchEnd: true);
     _numberedListTransactionSub?.cancel();
     _numberedListTransactionSub = null;
     _pendingPreTxStates.clear();
@@ -859,23 +882,136 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     }
   }
 
-  void _handleEditablePointerDown(PointerDownEvent event) {
-    if (!widget.editable) return;
-    if (_focusDismissed) {
-      _focusDismissed = false;
-      _editorFocusScopeNode.descendantsAreFocusable = true;
-      _editorFocusScopeNode.canRequestFocus = true;
-      setState(() {});
+  void _finishPinchGesture({bool notify = true}) {
+    final wasPinching = _isPinching;
+    _isPinching = false;
+    _pinchExceededDeadzone = false;
+    _pinchPointerA = null;
+    _pinchPointerB = null;
+    _pinchBaselineSpan = null;
+    if (wasPinching && notify) {
+      widget.onPinchEnd?.call();
     }
-    _activePointerId = event.pointer;
-    _pointerDownPosition = event.position;
+  }
+
+  void _resetPointerAndPinchState({required bool notifyPinchEnd}) {
+    _finishPinchGesture(notify: notifyPinchEnd);
+    _activePointers.clear();
+    _multiPointerGestureActive = false;
+    _activePointerId = null;
+    _pointerDownPosition = null;
     _pointerMovedBeyondSlop = false;
-    _handledBlankCanvasTap = false;
-    _suppressNextPointerUpActivation = false;
+    _hadFocusAtGestureStart = false;
+    _focusDismissedAtGestureStart = false;
+    _selectionAtGestureStart = null;
+  }
+
+  void _tryStartPinchGesture() {
+    if (_isPinching || widget.onPinchUpdate == null || _activePointers.length < 2) {
+      return;
+    }
+    final keys = _activePointers.keys.toList(growable: false);
+    final pointerA = keys[0];
+    final pointerB = keys[1];
+    final posA = _activePointers[pointerA];
+    final posB = _activePointers[pointerB];
+    if (posA == null || posB == null) return;
+    final span = (posA - posB).distance;
+    if (!span.isFinite || span < _minPinchBaselineSpan) return;
+    _isPinching = true;
+    _pinchExceededDeadzone = false;
+    _pinchPointerA = pointerA;
+    _pinchPointerB = pointerB;
+    _pinchBaselineSpan = span;
+    widget.onPinchStart?.call();
+  }
+
+  void _restoreGestureStartGuardState() {
+    if (_focusDismissedAtGestureStart) {
+      _focusDismissed = true;
+      _releaseEditorFocusAndKeyboard(widget.editorState);
+    } else if (!_hadFocusAtGestureStart) {
+      _editorFocusScopeNode.unfocus();
+    }
+    if (widget.editable &&
+        !widget.editorState.isDisposed &&
+        widget.editorState.selection != _selectionAtGestureStart) {
+      unawaited(
+        widget.editorState.updateSelectionWithReason(
+          _selectionAtGestureStart,
+          reason: SelectionUpdateReason.uiEvent,
+        ),
+      );
+    }
+  }
+
+  void _handleEditablePointerDown(PointerDownEvent event) {
+    final isFirstPointer = _activePointers.isEmpty;
+    if (isFirstPointer) {
+      _multiPointerGestureActive = false;
+      _hadFocusAtGestureStart = _editorFocusScopeNode.hasFocus;
+      _focusDismissedAtGestureStart = _focusDismissed;
+      _selectionAtGestureStart =
+          widget.editorState.isDisposed ? null : widget.editorState.selection;
+      if (widget.editable) {
+        _activePointerId = event.pointer;
+        _pointerDownPosition = event.position;
+        _pointerMovedBeyondSlop = false;
+        _handledBlankCanvasTap = false;
+        _suppressNextPointerUpActivation = false;
+      }
+    }
+    _activePointers[event.pointer] = event.position;
+
+    if (_activePointers.length >= 2) {
+      // Once a second pointer joins, suppress single-pointer tap/activation
+      // behavior for the entire remaining gesture sequence so pinches never
+      // activate the editor, reopen the keyboard, or move text selection.
+      _multiPointerGestureActive = true;
+      _suppressNextPointerUpActivation = true;
+      _activePointerId = null;
+      _pointerDownPosition = null;
+      _pointerMovedBeyondSlop = true;
+      _handledBlankCanvasTap = false;
+      _activationTicket++;
+      _restoreGestureStartGuardState();
+      _tryStartPinchGesture();
+    }
   }
 
   void _handleEditablePointerMove(PointerMoveEvent event) {
-    if (_activePointerId != event.pointer || _pointerDownPosition == null) {
+    if (_activePointers.containsKey(event.pointer)) {
+      _activePointers[event.pointer] = event.position;
+    }
+    if (_multiPointerGestureActive) {
+      if (!_isPinching) {
+        _tryStartPinchGesture();
+      }
+      if (_isPinching &&
+          (event.pointer == _pinchPointerA ||
+              event.pointer == _pinchPointerB)) {
+        final posA = _activePointers[_pinchPointerA];
+        final posB = _activePointers[_pinchPointerB];
+        final baseline = _pinchBaselineSpan;
+        if (posA == null || posB == null || baseline == null || baseline <= 0) {
+          return;
+        }
+        final currentSpan = (posA - posB).distance;
+        if (!currentSpan.isFinite) return;
+        final ratio = currentSpan / baseline;
+        if (!_pinchExceededDeadzone) {
+          if ((ratio - 1.0).abs() < _pinchActivationDeadzoneRatio) {
+            return;
+          }
+          _pinchExceededDeadzone = true;
+        }
+        widget.onPinchUpdate?.call(ratio);
+      }
+      return;
+    }
+    if (!widget.editable ||
+        _activePointerId != event.pointer ||
+        _pointerDownPosition == null) {
       return;
     }
     if ((event.position - _pointerDownPosition!).distance > kTouchSlop) {
@@ -884,7 +1020,29 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
   }
 
   void _handleEditablePointerUp(PointerUpEvent event) {
-    if (_activePointerId != event.pointer) {
+    _activePointers.remove(event.pointer);
+    if (_isPinching &&
+        (event.pointer == _pinchPointerA ||
+            event.pointer == _pinchPointerB ||
+            _activePointers.length < 2)) {
+      _finishPinchGesture();
+    }
+    if (_multiPointerGestureActive) {
+      _restoreGestureStartGuardState();
+      if (_activePointers.isEmpty) {
+        _multiPointerGestureActive = false;
+        _suppressNextPointerUpActivation = false;
+        _handledBlankCanvasTap = false;
+        _activePointerId = null;
+        _pointerDownPosition = null;
+        _pointerMovedBeyondSlop = false;
+        _hadFocusAtGestureStart = false;
+        _focusDismissedAtGestureStart = false;
+        _selectionAtGestureStart = null;
+      }
+      return;
+    }
+    if (!widget.editable || _activePointerId != event.pointer) {
       return;
     }
     final movedBeyondSlop = _pointerMovedBeyondSlop ||
@@ -893,16 +1051,20 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     _activePointerId = null;
     _pointerDownPosition = null;
     _pointerMovedBeyondSlop = false;
-    if (movedBeyondSlop || !widget.editable || widget.editorState.isDisposed) {
+    if (movedBeyondSlop || widget.editorState.isDisposed) {
       _suppressNextPointerUpActivation = false;
+      _selectionAtGestureStart = null;
       return;
     }
+    _selectionAtGestureStart = null;
     final ticket = ++_activationTicket;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted ||
           ticket != _activationTicket ||
           !widget.editable ||
-          widget.editorState.isDisposed) {
+          widget.editorState.isDisposed ||
+          _multiPointerGestureActive ||
+          _isPinching) {
         return;
       }
       if (_suppressNextPointerUpActivation) {
@@ -913,15 +1075,35 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
         _handledBlankCanvasTap = false;
         return;
       }
+      final wasDismissed = _focusDismissed;
       _activateEditorSessionNow(
         preserveExistingSelection: true,
         forceKeyboardReopen: true,
       );
+      if (wasDismissed && mounted) {
+        setState(() {});
+      }
       widget.onEditableSurfaceTapped?.call();
     });
   }
 
   void _handleEditablePointerCancel(PointerCancelEvent event) {
+    _activePointers.remove(event.pointer);
+    if (_isPinching &&
+        (event.pointer == _pinchPointerA ||
+            event.pointer == _pinchPointerB ||
+            _activePointers.length < 2)) {
+      _finishPinchGesture();
+    }
+    if (_multiPointerGestureActive) {
+      _restoreGestureStartGuardState();
+      if (_activePointers.isEmpty) {
+        _resetPointerAndPinchState(notifyPinchEnd: false);
+        _suppressNextPointerUpActivation = false;
+        _handledBlankCanvasTap = false;
+      }
+      return;
+    }
     if (_activePointerId != event.pointer) {
       return;
     }
@@ -930,10 +1112,14 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     _pointerMovedBeyondSlop = false;
     _handledBlankCanvasTap = false;
     _suppressNextPointerUpActivation = false;
+    _selectionAtGestureStart = null;
   }
 
   void _handleEditableBlankCanvasTap(Offset globalPosition) {
     if (!mounted || !widget.editable || widget.editorState.isDisposed) {
+      return;
+    }
+    if (_multiPointerGestureActive || _isPinching) {
       return;
     }
     if (_suppressNextPointerUpActivation) {
@@ -1176,6 +1362,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     final sortedUnknownKey =
         unknownTypes.isEmpty ? '' : (unknownTypes.toList()..sort()).join(',');
 
+    final textScaler = MediaQuery.textScalerOf(context);
     final buildersSignature = Object.hash(
       theme.brightness,
       colorScheme.primary,
@@ -1191,6 +1378,7 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
       widget.placeholderText,
       hasTodoHandler,
       sortedUnknownKey,
+      textScaler,
     );
     Map<String, BlockComponentBuilder> builders;
     if (_cachedBlockBuilders != null &&
@@ -1200,6 +1388,8 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
       builders = DaywellAppFlowyTheme.buildBlockComponentBuilders(
         context,
         onToggleTodo: hasTodoHandler ? _handleToggleTodoFromBuilder : null,
+        readEditorState: () => widget.editorState,
+        isEditable: () => widget.editable,
       );
       builders[ParagraphBlockKeys.type] =
           DaywellAppFlowyTheme.buildParagraphBlockBuilder(
@@ -1243,7 +1433,6 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
       top: resolvedPadding.top,
       bottom: resolvedPadding.bottom,
     );
-    final textScaler = MediaQuery.textScalerOf(context);
     final styleSignature = Object.hash(
       theme.brightness,
       colorScheme.primary,
@@ -1412,6 +1601,9 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
                     _handleEditableBlankCanvasTap(details.globalPosition)
                 : (widget.onTapBodyToEdit != null
                     ? (TapUpDetails details) {
+                        if (_multiPointerGestureActive || _isPinching) {
+                          return;
+                        }
                         _pendingReadToEditTapGlobalPosition =
                             details.globalPosition;
                         widget.onTapBodyToEdit!();

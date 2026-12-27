@@ -22,14 +22,54 @@ class NotesController extends ChangeNotifier {
   static const String recentOpenedIdsCacheKey = 'local_cache_notes_recent_ids';
   static const String pinnedFolderIdsCacheKey =
       'local_cache_notes_pinned_folder_ids';
+  static const String zoomPercentCacheKey = 'local_cache_notes_zoom_percent';
+  static const int minZoomPercent = 80;
+  static const int maxZoomPercent = 200;
+  static const int defaultZoomPercent = 100;
+  static const int zoomStepPercent = 10;
   static const int maxRecentOpenedNotes = 20;
   static const int maxPinnedFolders = 5;
   static const Duration recentOpenedThrottleWindow = Duration(seconds: 60);
+
+  /// Clamps and snaps an interactive zoom target to the approved 80–200% range
+  /// in 10 percentage point steps.
+  static int clampZoomPercent(int rawPercent) {
+    final clamped = rawPercent.clamp(minZoomPercent, maxZoomPercent).toInt();
+    final stepped = ((clamped / zoomStepPercent).round()) * zoomStepPercent;
+    return stepped.clamp(minZoomPercent, maxZoomPercent).toInt();
+  }
+
+  /// Parses a persisted zoom value, returning `null` if missing, malformed,
+  /// non-finite, or outside the approved 80–200% range.
+  static int? tryParseStoredZoomPercent(Object? raw) {
+    if (raw == null) return null;
+    final num? parsed;
+    if (raw is num) {
+      parsed = raw;
+    } else if (raw is String) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) return null;
+      parsed = num.tryParse(trimmed);
+    } else {
+      return null;
+    }
+    if (parsed == null || !parsed.isFinite) return null;
+    if (parsed < minZoomPercent || parsed > maxZoomPercent) return null;
+    final stepped = ((parsed / zoomStepPercent).round()) * zoomStepPercent;
+    return stepped.clamp(minZoomPercent, maxZoomPercent).toInt();
+  }
+
+  /// Normalizes a persisted zoom value, falling back to [defaultZoomPercent]
+  /// (100%) when missing, malformed, or out of range.
+  static int normalizeStoredZoomPercent(Object? raw) =>
+      tryParseStoredZoomPercent(raw) ?? defaultZoomPercent;
 
   final INotesRepository _repository;
   final INotesFolderRepository? _folderRepository;
   final NotesWorkflowCoordinator _workflowCoordinator;
   final DateTime Function() _nowUtcProvider;
+  final Future<int?> Function()? _loadZoomPercent;
+  final Future<void> Function(int zoomPercent)? _saveZoomPercent;
   late final NotesQuickAccessCoordinator _quickAccessCoordinator;
   late final NotesNestedFolderCoordinator _nestedFolderCoordinator;
 
@@ -37,6 +77,8 @@ class NotesController extends ChangeNotifier {
   Future<void>? _mutationQueue;
   bool _isDisposed = false;
   int _reloadEpoch = 0;
+  int? _lastPersistedZoomPercent;
+  int? _pinchBaseZoomPercent;
 
   NotesController({
     required INotesRepository repository,
@@ -48,12 +90,20 @@ class NotesController extends ChangeNotifier {
     Future<void> Function(List<String> noteIds)? saveRecentOpenedIds,
     Future<List<String>> Function()? loadPinnedFolderIds,
     Future<void> Function(List<String> folderIds)? savePinnedFolderIds,
+    Future<int?> Function()? loadZoomPercent,
+    Future<void> Function(int zoomPercent)? saveZoomPercent,
     DateTime Function()? nowUtcProvider,
   })  : _repository = repository,
         _folderRepository = _resolveFolderRepo(repository, folderRepository),
         _workflowCoordinator = NotesWorkflowCoordinator(repository: repository),
         _nowUtcProvider = nowUtcProvider ?? EthiopiaClock.nowUtc,
-        _state = initialState ?? const NotesModuleState() {
+        _loadZoomPercent = loadZoomPercent,
+        _saveZoomPercent = saveZoomPercent,
+        _state = (initialState ?? const NotesModuleState()).copyWith(
+          zoomPercent: normalizeStoredZoomPercent(
+            (initialState ?? const NotesModuleState()).zoomPercent,
+          ),
+        ) {
     _quickAccessCoordinator = NotesQuickAccessCoordinator(
       repository: _repository,
       folderRepository: _folderRepository,
@@ -94,6 +144,9 @@ class NotesController extends ChangeNotifier {
   bool get hasFolderRepository => _folderRepository != null;
   List<NoteEntity> get recentlyOpenedNotes => _state.recentlyOpenedNotes;
   List<NoteFolderEntity> get pinnedFolders => _state.pinnedFolders;
+  int get zoomPercent => _state.zoomPercent;
+  bool get canZoomOut => _state.zoomPercent > minZoomPercent;
+  bool get canZoomIn => _state.zoomPercent < maxZoomPercent;
 
   Future<T> _enqueue<T>(Future<T> Function() action) {
     final previous = _mutationQueue;
@@ -177,6 +230,63 @@ class NotesController extends ChangeNotifier {
 
   void toggleGridView() =>
       _commit(_state.copyWith(isGridView: !_state.isGridView));
+
+  Future<void> _persistZoomPercentSafely(int zoomPercent) async {
+    final saver = _saveZoomPercent;
+    if (saver == null) return;
+    try {
+      await saver(zoomPercent);
+    } catch (_) {
+      // Device-local zoom preference failures must never block note workflows.
+    }
+  }
+
+  /// Updates the note content zoom percentage within [minZoomPercent]..[maxZoomPercent]
+  /// (stepped by [zoomStepPercent]) without modifying note entities or autosave state.
+  void setZoomPercent(int nextZoomPercent) {
+    final normalized = clampZoomPercent(nextZoomPercent);
+    _pinchBaseZoomPercent = null;
+    if (normalized == _state.zoomPercent) return;
+    _commit(_state.copyWith(zoomPercent: normalized));
+    _lastPersistedZoomPercent = normalized;
+    unawaited(_persistZoomPercentSafely(normalized));
+  }
+
+  /// Anchors a pinch-to-zoom gesture to the current zoom percentage without
+  /// resetting to 100% or writing to persistent storage.
+  void beginPinchZoom() {
+    _pinchBaseZoomPercent = _state.zoomPercent;
+    _lastPersistedZoomPercent ??= _state.zoomPercent;
+  }
+
+  /// Responsively updates zoom state during an active pinch gesture using the
+  /// existing 80%–200% bounds and 10-percentage-point steps without writing to
+  /// AppSettings on every pointer update.
+  void updatePinchZoom(double scale) {
+    if (!scale.isFinite || scale <= 0) return;
+    final base = _pinchBaseZoomPercent ?? _state.zoomPercent;
+    final target = clampZoomPercent((base * scale).round());
+    if (target == _state.zoomPercent) return;
+    _commit(_state.copyWith(zoomPercent: target));
+  }
+
+  /// Completes a pinch-to-zoom gesture, persisting the final zoom percentage
+  /// once if it changed since the last persisted value.
+  void endPinchZoom() {
+    final current = _state.zoomPercent;
+    final shouldPersist =
+        _pinchBaseZoomPercent != null && current != _lastPersistedZoomPercent;
+    _pinchBaseZoomPercent = null;
+    if (!shouldPersist) return;
+    _lastPersistedZoomPercent = current;
+    unawaited(_persistZoomPercentSafely(current));
+  }
+
+  void zoomOut() => setZoomPercent(_state.zoomPercent - zoomStepPercent);
+
+  void zoomIn() => setZoomPercent(_state.zoomPercent + zoomStepPercent);
+
+  void resetZoom() => setZoomPercent(defaultZoomPercent);
 
   /// Toggles expansion for [folderId] only, leaving all other expanded folders
   /// and active selection/filters untouched.
@@ -427,6 +537,16 @@ class NotesController extends ChangeNotifier {
     }
   }
 
+  Future<int> _loadStoredZoomPercentSafely() async {
+    final loader = _loadZoomPercent;
+    if (loader == null) return normalizeStoredZoomPercent(_state.zoomPercent);
+    try {
+      return normalizeStoredZoomPercent(await loader());
+    } catch (_) {
+      return defaultZoomPercent;
+    }
+  }
+
   // --- Loading, Initialization & Restore Sync ---
 
   Future<void> loadNotes({bool fromRestore = false}) {
@@ -465,6 +585,9 @@ class NotesController extends ChangeNotifier {
           selectedFolderId: clearSelection ? null : _state.selectedFolderId,
           pruneMissing: _folderRepository != null,
         );
+        final loadedZoomPercent = await _loadStoredZoomPercentSafely();
+        _lastPersistedZoomPercent = loadedZoomPercent;
+        _pinchBaseZoomPercent = null;
         _state = _state.copyWith(
           notes: List<NoteEntity>.unmodifiable(persisted),
           folders: loadedFolders,
@@ -473,6 +596,7 @@ class NotesController extends ChangeNotifier {
           customFolders: loadedCustomFolders,
           recentlyOpenedNoteIds: recentResult.ids,
           pinnedFolderIds: pinnedResult.ids,
+          zoomPercent: loadedZoomPercent,
           isLoading: false,
           clearError: true,
         );

@@ -39,6 +39,47 @@ abstract final class NotesEditorSurfaceKeys {
       ValueKey<String>('notes_editor_action_trash');
   static const Key noteEditorFolderChipKey =
       ValueKey<String>('notes_editor_folder_chip');
+  static const Key noteEditorZoomControlsKey =
+      ValueKey<String>('notes_editor_zoom_controls');
+  static const Key noteEditorZoomOutButtonKey =
+      ValueKey<String>('notes_editor_zoom_out');
+  static const Key noteEditorZoomResetButtonKey =
+      ValueKey<String>('notes_editor_zoom_reset');
+  static const Key noteEditorZoomInButtonKey =
+      ValueKey<String>('notes_editor_zoom_in');
+}
+
+/// Composed [TextScaler] that multiplies an ambient system [TextScaler] by a
+/// bounded Notes zoom percentage while preserving non-linear accessibility
+/// scaling curves.
+class DaywellNotesZoomTextScaler extends TextScaler {
+  final TextScaler base;
+  final int zoomPercent;
+
+  const DaywellNotesZoomTextScaler({
+    required this.base,
+    required this.zoomPercent,
+  });
+
+  double get _factor => zoomPercent / 100.0;
+
+  @override
+  double scale(double fontSize) => base.scale(fontSize) * _factor;
+
+  @override
+  // ignore: deprecated_member_use
+  double get textScaleFactor => base.scale(1.0) * _factor;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is DaywellNotesZoomTextScaler &&
+        other.base == base &&
+        other.zoomPercent == zoomPercent;
+  }
+
+  @override
+  int get hashCode => Object.hash(base, zoomPercent);
 }
 
 typedef _NoteDraftSnapshot = ({
@@ -3319,13 +3360,23 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
                             Padding(
                               padding: const EdgeInsets.only(
                                 top: SharedDesignTokens.spacingXs,
-                                bottom: SharedDesignTokens.spacingSm,
+                                bottom: SharedDesignTokens.spacingXs,
                               ),
                               child: Divider(
                                 height: 1,
                                 indent: editorHorizGutter,
                                 endIndent: editorHorizGutter,
                                 color: semantic.divider,
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: editorHorizGutter,
+                              ),
+                              child: _buildZoomControls(
+                                zoomPercent: widget.controller.zoomPercent,
+                                semantic: semantic,
+                                colorScheme: colorScheme,
                               ),
                             ),
                             Builder(
@@ -3335,28 +3386,49 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
                                             TargetPlatform.macOS ||
                                         Theme.of(shortcutContext).platform ==
                                             TargetPlatform.iOS;
-                                final editorSurface = DaywellAppFlowyNoteEditor(
-                                  key: ValueKey<EditorState>(_editorState),
-                                  editorState: _editorState,
-                                  editable: true,
-                                  placeholderText:
-                                      'Start writing (English & Amharic / ፊደል)...',
-                                  autoFocus: _requestBodyAutoFocus,
-                                  focusRequestToken: _bodyFocusRequestNonce,
-                                  focusDismissToken: _bodyFocusDismissNonce,
-                                  notes: liveNotesForInternalLinks,
-                                  onToggleTodoNode: _handleToggleTodoNode,
-                                  onOpenInternalNote: (note) =>
-                                      unawaited(_openInternalNote(note)),
-                                  onOpenAmbiguousInternalLink:
-                                      _openAmbiguousInternalLinkChooser,
-                                  onMissingInternalLink:
-                                      _handleMissingInternalLink,
-                                  onOpenExternalUrl: _handleOpenExternalUrl,
-                                  onTapBodyToEdit: null,
-                                  onEditableSurfaceTapped:
-                                      _handleBodySurfaceTapped,
-                                  viewportHeight: editorViewportHeight,
+                                final baseMediaQuery =
+                                    MediaQuery.of(shortcutContext);
+                                final zoomPercent =
+                                    widget.controller.zoomPercent;
+                                final effectiveTextScaler = zoomPercent ==
+                                        NotesController.defaultZoomPercent
+                                    ? baseMediaQuery.textScaler
+                                    : DaywellNotesZoomTextScaler(
+                                        base: baseMediaQuery.textScaler,
+                                        zoomPercent: zoomPercent,
+                                      );
+                                final editorSurface = MediaQuery(
+                                  data: baseMediaQuery.copyWith(
+                                    textScaler: effectiveTextScaler,
+                                  ),
+                                  child: DaywellAppFlowyNoteEditor(
+                                    key: ValueKey<EditorState>(_editorState),
+                                    editorState: _editorState,
+                                    editable: true,
+                                    placeholderText:
+                                        'Start writing (English & Amharic / ፊደል)...',
+                                    autoFocus: _requestBodyAutoFocus,
+                                    focusRequestToken: _bodyFocusRequestNonce,
+                                    focusDismissToken: _bodyFocusDismissNonce,
+                                    notes: liveNotesForInternalLinks,
+                                    onToggleTodoNode: _handleToggleTodoNode,
+                                    onOpenInternalNote: (note) =>
+                                        unawaited(_openInternalNote(note)),
+                                    onOpenAmbiguousInternalLink:
+                                        _openAmbiguousInternalLinkChooser,
+                                    onMissingInternalLink:
+                                        _handleMissingInternalLink,
+                                    onOpenExternalUrl: _handleOpenExternalUrl,
+                                    onTapBodyToEdit: null,
+                                    onEditableSurfaceTapped:
+                                        _handleBodySurfaceTapped,
+                                    onPinchStart:
+                                        widget.controller.beginPinchZoom,
+                                    onPinchUpdate:
+                                        widget.controller.updatePinchZoom,
+                                    onPinchEnd: widget.controller.endPinchZoom,
+                                    viewportHeight: editorViewportHeight,
+                                  ),
                                 );
                                 return CallbackShortcuts(
                                   bindings: <ShortcutActivator, VoidCallback>{
@@ -3587,6 +3659,81 @@ class NotesEditorSurfaceState extends State<NotesEditorSurface>
           ),
         );
       },
+    );
+  }
+
+  Widget _buildZoomControls({
+    required int zoomPercent,
+    required DaywellSemanticColors semantic,
+    required ColorScheme colorScheme,
+  }) {
+    final bool canZoomOut = zoomPercent > NotesController.minZoomPercent;
+    final bool canZoomIn = zoomPercent < NotesController.maxZoomPercent;
+    final bool isDefault = zoomPercent == NotesController.defaultZoomPercent;
+
+    return Align(
+      alignment: AlignmentDirectional.centerEnd,
+      child: Wrap(
+        key: NotesEditorSurfaceKeys.noteEditorZoomControlsKey,
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: SharedDesignTokens.spacingXs,
+        children: [
+          DaywellIconButton(
+            key: NotesEditorSurfaceKeys.noteEditorZoomOutButtonKey,
+            icon: Icons.remove_rounded,
+            iconSize: DaywellIconSize.sm,
+            tooltip: 'Zoom out note content',
+            semanticLabel: 'Zoom out note content',
+            onPressed: canZoomOut ? widget.controller.zoomOut : null,
+          ),
+          Semantics(
+            button: true,
+            label: isDefault
+                ? 'Note zoom 100 percent'
+                : 'Reset note zoom to 100 percent. Currently $zoomPercent percent.',
+            child: Tooltip(
+              message: isDefault
+                  ? 'Note zoom is 100%'
+                  : 'Reset note zoom to 100%',
+              child: TextButton(
+                key: NotesEditorSurfaceKeys.noteEditorZoomResetButtonKey,
+                onPressed: widget.controller.resetZoom,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48.0, 48.0),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: SharedDesignTokens.spacingSm,
+                  ),
+                  foregroundColor:
+                      isDefault ? semantic.textSecondary : colorScheme.primary,
+                ),
+                child: ExcludeSemantics(
+                  child: Text(
+                    '$zoomPercent%',
+                    style: DaywellTypography.label(
+                      color: isDefault
+                          ? semantic.textSecondary
+                          : colorScheme.primary,
+                    ).copyWith(
+                      fontFeatures: const <FontFeature>[
+                        FontFeature.tabularFigures(),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          DaywellIconButton(
+            key: NotesEditorSurfaceKeys.noteEditorZoomInButtonKey,
+            icon: Icons.add_rounded,
+            iconSize: DaywellIconSize.sm,
+            tooltip: 'Zoom in note content',
+            semanticLabel: 'Zoom in note content',
+            onPressed: canZoomIn ? widget.controller.zoomIn : null,
+          ),
+        ],
+      ),
     );
   }
 

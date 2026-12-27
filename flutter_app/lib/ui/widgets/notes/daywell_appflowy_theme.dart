@@ -8,6 +8,7 @@ import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/notes/note_document_codec.dart';
 import '../constants/daywell_icon_size.dart';
+import 'daywell_table_block.dart';
 
 /// Custom [LocalizationsDelegate] wrapping [AppFlowyEditorLocalizations].
 ///
@@ -70,8 +71,15 @@ class DaywellAppFlowyTheme {
       fontSize: scaledBodyFontSize,
       height: 1.55,
     );
-    final monoStyle = DaywellTypography.mono(color: colors.textPrimary)
-        .copyWith(backgroundColor: colors.surfaceSubtle, height: 1.5);
+    final rawMonoStyle = DaywellTypography.mono(color: colors.textPrimary);
+    final scaledMonoFontSize = textScaler.scale(
+      rawMonoStyle.fontSize ?? SharedDesignTokens.typeMono.fontSize,
+    );
+    final monoStyle = rawMonoStyle.copyWith(
+      fontSize: scaledMonoFontSize,
+      backgroundColor: colors.surfaceSubtle,
+      height: 1.5,
+    );
 
     // AppFlowy's PageBlockComponent applies editorStyle.padding to every
     // top-level block item, so keep its default padding horizontal-only and
@@ -145,27 +153,49 @@ class DaywellAppFlowyTheme {
   static Map<String, BlockComponentBuilder> buildBlockComponentBuilders(
     BuildContext context, {
     void Function(Node node)? onToggleTodo,
+    EditorState Function()? readEditorState,
+    bool Function()? isEditable,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
     final colors = context.daywellColors;
+    final textScaler = MediaQuery.textScalerOf(context);
+
+    // AppFlowyRichText renders with TextScaler.noScaling, so heading and code
+    // block builders must apply MediaQuery text scaling directly to fontSize
+    // to stay in sync with editorStyle.textStyleConfiguration.text (zero double
+    // scaling).
+    TextStyle scaleTextStyle(TextStyle style, double fallbackFontSize) {
+      return style.copyWith(
+        fontSize: textScaler.scale(style.fontSize ?? fallbackFontSize),
+      );
+    }
 
     TextStyle headingStyleForLevel(int level) {
       switch (level) {
         case 1:
-          return DaywellTypography.fromToken(
-            SharedDesignTokens.typeDisplay,
-            color: colors.textPrimary,
+          return scaleTextStyle(
+            DaywellTypography.fromToken(
+              SharedDesignTokens.typeDisplay,
+              color: colors.textPrimary,
+            ),
+            SharedDesignTokens.typeDisplay.fontSize,
           );
         case 2:
-          return DaywellTypography.fromToken(
-            SharedDesignTokens.typeHeading,
-            color: colors.textPrimary,
+          return scaleTextStyle(
+            DaywellTypography.fromToken(
+              SharedDesignTokens.typeHeading,
+              color: colors.textPrimary,
+            ),
+            SharedDesignTokens.typeHeading.fontSize,
           );
         case 3:
         default:
-          return DaywellTypography.fromToken(
-            SharedDesignTokens.typeTitle,
-            color: colors.textPrimary,
+          return scaleTextStyle(
+            DaywellTypography.fromToken(
+              SharedDesignTokens.typeTitle,
+              color: colors.textPrimary,
+            ),
+            SharedDesignTokens.typeTitle.fontSize,
           );
       }
     }
@@ -178,9 +208,10 @@ class DaywellAppFlowyTheme {
       ),
       backgroundColor: colors.surfaceSubtle,
       borderColor: colors.divider,
-      textStyle: DaywellTypography.mono(
-        color: colors.textPrimary,
-      ).copyWith(height: 1.5),
+      textStyle: scaleTextStyle(
+        DaywellTypography.mono(color: colors.textPrimary).copyWith(height: 1.5),
+        SharedDesignTokens.typeMono.fontSize,
+      ),
     );
 
     return <String, BlockComponentBuilder>{
@@ -277,12 +308,22 @@ class DaywellAppFlowyTheme {
         ),
         onToggleTodo: onToggleTodo,
       ),
-      TableBlockKeys.type: TableBlockComponentBuilder(
-        tableStyle: TableStyle(
-          borderColor: colors.divider,
-          borderHoverColor: colorScheme.primary,
-        ),
-      ),
+      TableBlockKeys.type: (readEditorState != null && isEditable != null)
+          ? DaywellTableBlockComponentBuilder(
+              readEditorState: readEditorState,
+              isEditable: isEditable,
+              configuration: standardBlockComponentConfiguration.copyWith(
+                padding: (Node node) => const EdgeInsets.symmetric(
+                  vertical: SharedDesignTokens.spacingSm,
+                ),
+              ),
+            )
+          : TableBlockComponentBuilder(
+              tableStyle: TableStyle(
+                borderColor: colors.divider,
+                borderHoverColor: colorScheme.primary,
+              ),
+            ),
       NoteDocumentCodec.codeBlockType: codeBlockBuilder,
       // Enforce Daywell's offline non-image contract: never inherit AppFlowy's
       // built-in ImageBlockComponentBuilder (which fetches remote URLs).

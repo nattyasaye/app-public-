@@ -25,6 +25,7 @@ class NotesModuleState {
       sectionFilter; // 'active', 'recent', 'pinned', 'favorites', 'archive', 'trash'
   final String sortBy; // 'recent', 'created', 'alpha', 'oldest'
   final bool isGridView;
+  final int zoomPercent;
   final bool isLoading;
   final String? errorMessage;
 
@@ -44,6 +45,7 @@ class NotesModuleState {
     this.sectionFilter = 'active',
     this.sortBy = 'recent',
     this.isGridView = false,
+    this.zoomPercent = 100,
     this.isLoading = false,
     this.errorMessage,
   });
@@ -65,6 +67,7 @@ class NotesModuleState {
     String? sectionFilter,
     String? sortBy,
     bool? isGridView,
+    int? zoomPercent,
     bool? isLoading,
     String? errorMessage,
     bool clearError = false,
@@ -89,6 +92,7 @@ class NotesModuleState {
       sectionFilter: sectionFilter ?? this.sectionFilter,
       sortBy: sortBy ?? this.sortBy,
       isGridView: isGridView ?? this.isGridView,
+      zoomPercent: zoomPercent ?? this.zoomPercent,
       isLoading: isLoading ?? this.isLoading,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );

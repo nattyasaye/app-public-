@@ -134,8 +134,123 @@ class NoteDocumentCodec {
   static const String malformedRecoveryPayloadKey = 'rawPayload';
   static const String internalLinkAttributeKey = 'daywell_internal_link';
 
+  static const String tableColWidthsKey = 'daywell_col_widths';
+
   static const double defaultTableColWidth = 120.0;
+  static const double minTableColWidth = 72.0;
+  static const double maxTableColWidth = 600.0;
   static const double defaultTableRowHeight = 44.0;
+
+  /// Normalizes persisted `table.data['daywell_col_widths']` into a list of
+  /// exactly [colsLen] finite widths clamped to
+  /// `[minTableColWidth, maxTableColWidth]`. Missing or malformed entries fall
+  /// back to [defaultTableColWidth].
+  static List<double> normalizeTableColumnWidths(
+    dynamic rawWidths, {
+    required int colsLen,
+  }) {
+    if (colsLen <= 0) return const <double>[];
+    final result = List<double>.filled(colsLen, defaultTableColWidth);
+    if (rawWidths is List) {
+      final limit = rawWidths.length < colsLen ? rawWidths.length : colsLen;
+      for (var i = 0; i < limit; i++) {
+        final entry = rawWidths[i];
+        if (entry is num) {
+          final value = entry.toDouble();
+          if (value.isFinite) {
+            result[i] = value.clamp(minTableColWidth, maxTableColWidth);
+          }
+        }
+      }
+    }
+    return result;
+  }
+
+  /// Computes updated column widths when dragging boundary [boundaryIndex] by
+  /// [delta] logical pixels.
+  ///
+  /// - For internal boundaries (`0 <= boundaryIndex < colsLen - 1`), column
+  ///   [boundaryIndex] and column `boundaryIndex + 1` trade width so their sum
+  ///   and total table width remain unchanged while respecting
+  ///   `[minTableColWidth, maxTableColWidth]`.
+  /// - For the trailing boundary (`boundaryIndex == colsLen - 1`), the last
+  ///   column adjusts independently within `[minTableColWidth, maxTableColWidth]`.
+  static List<double> resizeTableColumnsForBoundary(
+    List<double> currentWidths, {
+    required int boundaryIndex,
+    required double delta,
+  }) {
+    if (currentWidths.isEmpty ||
+        boundaryIndex < 0 ||
+        boundaryIndex >= currentWidths.length ||
+        !delta.isFinite) {
+      return List<double>.from(currentWidths);
+    }
+
+    final next = normalizeTableColumnWidths(
+      currentWidths,
+      colsLen: currentWidths.length,
+    );
+
+    if (boundaryIndex == next.length - 1) {
+      next[boundaryIndex] = (next[boundaryIndex] + delta).clamp(
+        minTableColWidth,
+        maxTableColWidth,
+      );
+      return next;
+    }
+
+    final left = next[boundaryIndex];
+    final right = next[boundaryIndex + 1];
+    final lowerBoundA = minTableColWidth - left;
+    final lowerBoundB = right - maxTableColWidth;
+    final minDelta = lowerBoundA > lowerBoundB ? lowerBoundA : lowerBoundB;
+    final upperBoundA = maxTableColWidth - left;
+    final upperBoundB = right - minTableColWidth;
+    final maxDelta = upperBoundA < upperBoundB ? upperBoundA : upperBoundB;
+    final appliedDelta =
+        minDelta <= maxDelta ? delta.clamp(minDelta, maxDelta) : 0.0;
+
+    next[boundaryIndex] = (left + appliedDelta).clamp(
+      minTableColWidth,
+      maxTableColWidth,
+    );
+    next[boundaryIndex + 1] = (right - appliedDelta).clamp(
+      minTableColWidth,
+      maxTableColWidth,
+    );
+    return next;
+  }
+
+  /// Inserts [defaultTableColWidth] at [insertIndex] into normalized widths.
+  static List<double> insertTableColumnWidth(
+    dynamic rawWidths, {
+    required int currentColsLen,
+    required int insertIndex,
+  }) {
+    final normalized = normalizeTableColumnWidths(
+      rawWidths,
+      colsLen: currentColsLen,
+    );
+    final safeIdx = insertIndex.clamp(0, normalized.length);
+    return List<double>.from(normalized)..insert(safeIdx, defaultTableColWidth);
+  }
+
+  /// Removes the entry at [removeIndex] from normalized widths.
+  static List<double> removeTableColumnWidth(
+    dynamic rawWidths, {
+    required int currentColsLen,
+    required int removeIndex,
+  }) {
+    final normalized = normalizeTableColumnWidths(
+      rawWidths,
+      colsLen: currentColsLen,
+    );
+    if (removeIndex < 0 || removeIndex >= normalized.length) {
+      return normalized;
+    }
+    return List<double>.from(normalized)..removeAt(removeIndex);
+  }
 
   static final RegExp _fenceOpenRe = RegExp(r'^ {0,3}(`{3,}|~{3,})(.*)$');
   static final RegExp _clampH4H6Re = RegExp(r'^( {0,3})#{4,6}([ \t]+.*)$');
@@ -1768,6 +1883,7 @@ class NoteDocumentCodec {
           key == 'rowsLen' ||
           key == 'colDefaultWidth' ||
           key == 'rowDefaultHeight' ||
+          key == tableColWidthsKey ||
           key == 'colPosition' ||
           key == 'rowPosition' ||
           key == malformedRecoveryPayloadKey) {
