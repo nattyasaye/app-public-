@@ -862,6 +862,18 @@ void main() {
         await tester.tap(
           find.byKey(const ValueKey<String>('sms_review_save_btn')),
         );
+        final watch = Stopwatch()..start();
+        while (watch.elapsed < const Duration(seconds: 10)) {
+          final current = fixture.controller.state.smsDrafts.single;
+          final splits = current.reviewedSplitAllocations;
+          if (splits != null && splits.length == 4 && splits[1].feeAssigned) {
+            break;
+          }
+          await tester.pump(const Duration(milliseconds: 20));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)),
+          );
+        }
         await tester.pumpAndSettle();
 
         // Mount fresh review screen (reopen) and verify persisted values & fee owner.
