@@ -95,6 +95,7 @@ Widget buildNotesBlockLayoutEditorHarness({
   required bool editable,
   ThemeData? theme,
   double textScaleFactor = 1.0,
+  TextScaler? textScaler,
   double viewportHeight = 820.0,
   TextDirection textDirection = TextDirection.ltr,
   void Function(Node node)? onToggleTodoNode,
@@ -108,7 +109,7 @@ Widget buildNotesBlockLayoutEditorHarness({
           final baseMedia = MediaQuery.of(context);
           return MediaQuery(
             data: baseMedia.copyWith(
-              textScaler: TextScaler.linear(textScaleFactor),
+              textScaler: textScaler ?? TextScaler.linear(textScaleFactor),
             ),
             child: Scaffold(
               body: SingleChildScrollView(
@@ -142,8 +143,15 @@ Finder richTextFinderContaining(String snippet) {
   });
 }
 
-List<BoxDecoration> bulletMarkerDecorations(WidgetTester tester) {
-  final finder = find.byWidgetPredicate((Widget widget) {
+Finder listRowFinderContaining(String snippet) {
+  return find.ancestor(
+    of: richTextFinderContaining(snippet),
+    matching: find.byType(Row),
+  );
+}
+
+Finder bulletMarkerFinder() {
+  return find.byWidgetPredicate((Widget widget) {
     if (widget is! Container) return false;
     final decoration = widget.decoration;
     if (decoration is! BoxDecoration) return false;
@@ -156,6 +164,10 @@ List<BoxDecoration> bulletMarkerDecorations(WidgetTester tester) {
     return decoration.shape == BoxShape.circle ||
         decoration.borderRadius == BorderRadius.circular(1.5);
   });
+}
+
+List<BoxDecoration> bulletMarkerDecorations(WidgetTester tester) {
+  final finder = bulletMarkerFinder();
   final result = <BoxDecoration>[];
   for (final Container container in tester.widgetList<Container>(finder)) {
     final decoration = container.decoration;

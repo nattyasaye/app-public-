@@ -183,11 +183,6 @@ class DaywellAppFlowyTheme {
       ).copyWith(height: 1.5),
     );
 
-    final bodyStyle = DaywellTypography.fromToken(
-      SharedDesignTokens.typeBody,
-      color: colors.textPrimary,
-    ).copyWith(height: 1.55);
-
     return <String, BlockComponentBuilder>{
       ...standardBlockComponentBuilderMap,
       ParagraphBlockKeys.type: buildParagraphBlockBuilder(),
@@ -227,69 +222,13 @@ class DaywellAppFlowyTheme {
         ),
         textStyleBuilder: headingStyleForLevel,
       ),
-      BulletedListBlockKeys.type: BulletedListBlockComponentBuilder(
+      BulletedListBlockKeys.type: _DaywellBulletedListBlockComponentBuilder(
         configuration: standardBlockComponentConfiguration.copyWith(
           padding: (Node node) => const EdgeInsets.symmetric(
             vertical: 3.0,
           ),
           placeholderText: (Node node) => 'List',
         ),
-        iconBuilder: (BuildContext ctx, Node node) {
-          final scaledBulletStyle = bodyStyle.copyWith(
-            fontSize: MediaQuery.textScalerOf(ctx).scale(
-              bodyStyle.fontSize ?? SharedDesignTokens.typeBody.fontSize,
-            ),
-          );
-          final lineHeight = DaywellNoteBlockMetrics.firstLineHeight(
-            ctx,
-            scaledBulletStyle,
-          );
-          final leadingWidth =
-              DaywellNoteBlockMetrics.listLeadingWidth(ctx, bodyStyle);
-          final iconSize =
-              DaywellNoteBlockMetrics.checkboxIconSize(ctx, bodyStyle);
-          final depth = _listNestingDepth(node);
-          final markerSize = depth % 3 == 2 ? 5.0 : 6.0;
-          final palette = ctx.daywellColors;
-          final markerColor = palette.textSecondary;
-          final BoxDecoration decoration;
-          if (depth % 3 == 0) {
-            decoration = BoxDecoration(
-              color: markerColor,
-              shape: BoxShape.circle,
-            );
-          } else if (depth % 3 == 1) {
-            decoration = BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: markerColor,
-                width: 1.4,
-              ),
-            );
-          } else {
-            decoration = BoxDecoration(
-              color: markerColor,
-              borderRadius: BorderRadius.circular(1.5),
-            );
-          }
-          return SizedBox(
-            width: leadingWidth,
-            height: lineHeight,
-            child: Padding(
-              padding: EdgeInsetsDirectional.only(
-                start: (iconSize - markerSize) / 2.0,
-              ),
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Container(
-                  width: markerSize,
-                  height: markerSize,
-                  decoration: decoration,
-                ),
-              ),
-            ),
-          );
-        },
       ),
       NumberedListBlockKeys.type: _DaywellNumberedListBlockComponentBuilder(
         configuration: standardBlockComponentConfiguration.copyWith(
@@ -364,14 +303,16 @@ class DaywellNoteBlockMetrics {
 
   static double firstLineHeight(
     BuildContext context,
-    TextStyle baseTextStyle,
-  ) {
+    TextStyle baseTextStyle, {
+    TextDirection? textDirection,
+  }) {
     final baseFontSize =
         baseTextStyle.fontSize ?? SharedDesignTokens.typeBody.fontSize;
     // AppFlowyRichText renders a Flutter RichText widget using the default
     // TextScaler.noScaling (scaling is applied directly to baseTextStyle in
-    // DaywellAppFlowyTheme.buildEditorStyle), so measure with noScaling to
-    // match the exact rendered first-line glyph height at every text scale.
+    // DaywellAppFlowyTheme.buildEditorStyle), so preserve height and line-box
+    // metrics while measuring with noScaling to match the exact rendered
+    // first-line height at every text scale.
     final painter = TextPainter(
       text: TextSpan(
         text: 'Ag',
@@ -380,9 +321,13 @@ class DaywellNoteBlockMetrics {
           fontFamily: baseTextStyle.fontFamily,
           fontFamilyFallback: baseTextStyle.fontFamilyFallback,
           fontWeight: baseTextStyle.fontWeight,
+          letterSpacing: baseTextStyle.letterSpacing,
+          height: baseTextStyle.height,
+          leadingDistribution: baseTextStyle.leadingDistribution,
         ),
       ),
-      textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
+      textDirection:
+          textDirection ?? Directionality.maybeOf(context) ?? TextDirection.ltr,
       textScaler: TextScaler.noScaling,
       maxLines: 1,
     )..layout();
@@ -395,10 +340,14 @@ class DaywellNoteBlockMetrics {
     BuildContext context,
     TextStyle baseTextStyle,
   ) {
-    final baseFontSize =
-        baseTextStyle.fontSize ?? SharedDesignTokens.typeBody.fontSize;
-    final scaledFontSize = MediaQuery.textScalerOf(context).scale(baseFontSize);
-    final scaleRatio = (scaledFontSize / baseFontSize).clamp(1.0, 1.3);
+    // baseTextStyle may already have MediaQuery text scaling applied (as in
+    // editorStyle.textStyleConfiguration.text), so derive the clamped icon
+    // scale ratio strictly from the unscaled body token to prevent double
+    // scaling under linear or non-linear TextScalers.
+    final unscaledBaseFontSize = SharedDesignTokens.typeBody.fontSize;
+    final scaledFontSize =
+        MediaQuery.textScalerOf(context).scale(unscaledBaseFontSize);
+    final scaleRatio = (scaledFontSize / unscaledBaseFontSize).clamp(1.0, 1.3);
     return DaywellIconSize.md * scaleRatio;
   }
 
@@ -655,6 +604,226 @@ TextSpan _applyTextStylePreservingWidgets(TextSpan span, TextStyle style) {
   );
 }
 
+EdgeInsets _resolveListIndentPadding(
+  TextDirection textDirection,
+  double leadingWidth,
+) {
+  return textDirection == TextDirection.rtl
+      ? EdgeInsets.only(right: leadingWidth)
+      : EdgeInsets.only(left: leadingWidth);
+}
+
+Widget _buildDaywellBulletMarker(
+  BuildContext context,
+  Node node, {
+  required double iconSize,
+  required double lineHeight,
+}) {
+  final depth = _listNestingDepth(node);
+  final markerSize = depth % 3 == 2 ? 5.0 : 6.0;
+  final markerColor = context.daywellColors.textSecondary;
+  final BoxDecoration decoration;
+  if (depth % 3 == 0) {
+    decoration = BoxDecoration(
+      color: markerColor,
+      shape: BoxShape.circle,
+    );
+  } else if (depth % 3 == 1) {
+    decoration = BoxDecoration(
+      shape: BoxShape.circle,
+      border: Border.all(
+        color: markerColor,
+        width: 1.4,
+      ),
+    );
+  } else {
+    decoration = BoxDecoration(
+      color: markerColor,
+      borderRadius: BorderRadius.circular(1.5),
+    );
+  }
+  return SizedBox(
+    width: iconSize,
+    height: lineHeight,
+    child: Center(
+      child: Container(
+        width: markerSize,
+        height: markerSize,
+        decoration: decoration,
+      ),
+    ),
+  );
+}
+
+class _DaywellBulletedListBlockComponentBuilder extends BlockComponentBuilder {
+  _DaywellBulletedListBlockComponentBuilder({
+    super.configuration,
+  });
+
+  @override
+  BlockComponentWidget build(BlockComponentContext blockComponentContext) {
+    final node = blockComponentContext.node;
+    return _DaywellBulletedListBlockComponentWidget(
+      key: node.key,
+      node: node,
+      configuration: configuration,
+      showActions: showActions(node),
+      actionBuilder: (BuildContext context, BlockComponentActionState state) =>
+          actionBuilder(blockComponentContext, state),
+      actionTrailingBuilder: (
+        BuildContext context,
+        BlockComponentActionState state,
+      ) {
+        return actionTrailingBuilder(blockComponentContext, state);
+      },
+    );
+  }
+
+  @override
+  BlockComponentValidate get validate => (Node node) => node.delta != null;
+}
+
+class _DaywellBulletedListBlockComponentWidget
+    extends BlockComponentStatefulWidget {
+  const _DaywellBulletedListBlockComponentWidget({
+    super.key,
+    required super.node,
+    super.showActions,
+    super.actionBuilder,
+    super.actionTrailingBuilder,
+    super.configuration = const BlockComponentConfiguration(),
+  });
+
+  @override
+  State<_DaywellBulletedListBlockComponentWidget> createState() =>
+      _DaywellBulletedListBlockComponentWidgetState();
+}
+
+class _DaywellBulletedListBlockComponentWidgetState
+    extends State<_DaywellBulletedListBlockComponentWidget>
+    with
+        SelectableMixin,
+        DefaultSelectableMixin,
+        BlockComponentConfigurable,
+        BlockComponentBackgroundColorMixin,
+        NestedBlockComponentStatefulWidgetMixin,
+        BlockComponentTextDirectionMixin,
+        BlockComponentAlignMixin {
+  @override
+  final GlobalKey forwardKey =
+      GlobalKey(debugLabel: 'daywell_bulleted_rich_text');
+
+  @override
+  GlobalKey<State<StatefulWidget>> get containerKey => widget.node.key;
+
+  @override
+  GlobalKey<State<StatefulWidget>> blockComponentKey = GlobalKey(
+    debugLabel: BulletedListBlockKeys.type,
+  );
+
+  @override
+  BlockComponentConfiguration get configuration => widget.configuration;
+
+  @override
+  Node get node => widget.node;
+
+  @override
+  EdgeInsets get indentPadding {
+    if (!mounted) {
+      return const EdgeInsets.only(
+        left: DaywellIconSize.md + SharedDesignTokens.spacingSm,
+      );
+    }
+    final textDirection = _resolveBlockTextDirection(context, node);
+    final baseTextStyle = editorState.editorStyle.textStyleConfiguration.text;
+    final leadingWidth = DaywellNoteBlockMetrics.listLeadingWidth(
+      context,
+      baseTextStyle,
+    );
+    return _resolveListIndentPadding(textDirection, leadingWidth);
+  }
+
+  @override
+  Widget buildComponent(
+    BuildContext context, {
+    bool withBackgroundColor = true,
+  }) {
+    final textDirection = _resolveBlockTextDirection(context, node);
+    final baseTextStyle = editorState.editorStyle.textStyleConfiguration.text;
+    final firstLineHeight = DaywellNoteBlockMetrics.firstLineHeight(
+      context,
+      baseTextStyle,
+      textDirection: textDirection,
+    );
+    final iconSize =
+        DaywellNoteBlockMetrics.checkboxIconSize(context, baseTextStyle);
+
+    Widget child = Directionality(
+      textDirection: textDirection,
+      child: Row(
+        textDirection: textDirection,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildDaywellBulletMarker(
+            context,
+            node,
+            iconSize: iconSize,
+            lineHeight: firstLineHeight,
+          ),
+          const SizedBox(width: SharedDesignTokens.spacingSm),
+          Expanded(
+            child: AppFlowyRichText(
+              key: forwardKey,
+              delegate: this,
+              node: widget.node,
+              editorState: editorState,
+              textAlign: alignment?.toTextAlign ?? TextAlign.start,
+              placeholderText: configuration.placeholderText(widget.node),
+              textSpanDecorator: (TextSpan textSpan) => textSpan,
+              placeholderTextSpanDecorator: (TextSpan textSpan) {
+                final style =
+                    placeholderTextStyleWithTextSpan(textSpan: textSpan);
+                return textSpan.updateTextStyle(style);
+              },
+              textDirection: textDirection,
+              cursorColor: editorState.editorStyle.cursorColor,
+              selectionColor: editorState.editorStyle.selectionColor,
+              cursorWidth: editorState.editorStyle.cursorWidth,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    child = Padding(
+      key: blockComponentKey,
+      padding: padding,
+      child: child,
+    );
+
+    child = BlockSelectionContainer(
+      node: node,
+      delegate: this,
+      listenable: editorState.selectionNotifier,
+      remoteSelection: editorState.remoteSelections,
+      blockColor: editorState.editorStyle.selectionColor,
+      supportTypes: const <BlockSelectionType>[BlockSelectionType.block],
+      child: child,
+    );
+
+    if (widget.showActions && widget.actionBuilder != null) {
+      child = BlockComponentActionWrapper(
+        node: node,
+        actionBuilder: widget.actionBuilder!,
+        actionTrailingBuilder: widget.actionTrailingBuilder,
+        child: child,
+      );
+    }
+
+    return child;
+  }
+}
+
 class _DaywellTodoListBlockComponentBuilder extends BlockComponentBuilder {
   _DaywellTodoListBlockComponentBuilder({
     super.configuration,
@@ -742,17 +911,13 @@ class _DaywellTodoListBlockComponentWidgetState
         left: DaywellIconSize.md + SharedDesignTokens.spacingSm,
       );
     }
-    final textDirection = calculateTextDirection(
-      layoutDirection: Directionality.maybeOf(context),
-    );
+    final textDirection = _resolveBlockTextDirection(context, node);
     final baseTextStyle = editorState.editorStyle.textStyleConfiguration.text;
     final leadingWidth = DaywellNoteBlockMetrics.listLeadingWidth(
       context,
       baseTextStyle,
     );
-    return textDirection == TextDirection.rtl
-        ? EdgeInsets.only(right: leadingWidth)
-        : EdgeInsets.only(left: leadingWidth);
+    return _resolveListIndentPadding(textDirection, leadingWidth);
   }
 
   @override
@@ -802,9 +967,7 @@ class _DaywellTodoListBlockComponentWidgetState
     bool withBackgroundColor = true,
   }) {
     final isChecked = node.attributes[TodoListBlockKeys.checked] == true;
-    final textDirection = calculateTextDirection(
-      layoutDirection: Directionality.maybeOf(context),
-    );
+    final textDirection = _resolveBlockTextDirection(context, node);
     final plainLabel = (node.delta?.toPlainText() ?? '').trim();
     final semanticsLabel = isChecked
         ? (plainLabel.isNotEmpty
@@ -818,8 +981,11 @@ class _DaywellTodoListBlockComponentWidgetState
     final colors = context.daywellColors;
     final mutedColor = colors.textMuted;
     final baseTextStyle = editorState.editorStyle.textStyleConfiguration.text;
-    final firstLineHeight =
-        DaywellNoteBlockMetrics.firstLineHeight(context, baseTextStyle);
+    final firstLineHeight = DaywellNoteBlockMetrics.firstLineHeight(
+      context,
+      baseTextStyle,
+      textDirection: textDirection,
+    );
     final iconSize =
         DaywellNoteBlockMetrics.checkboxIconSize(context, baseTextStyle);
     final leadingWidth =
@@ -833,76 +999,81 @@ class _DaywellTodoListBlockComponentWidgetState
       (checkboxTouchHeight - firstLineHeight) / 2.0,
     );
 
-    Widget child = Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: leadingWidth,
-          height: checkboxTouchHeight,
-          child: Tooltip(
-            message: isChecked ? 'Mark item incomplete' : 'Mark item complete',
-            child: Semantics(
-              button: true,
-              checked: isChecked,
-              label: semanticsLabel,
-              child: Material(
-                type: MaterialType.transparency,
-                child: InkWell(
-                  focusNode: _checkboxFocusNode,
-                  canRequestFocus: false,
-                  onTap: _handleCheckboxPressed,
-                  borderRadius: BorderRadius.circular(
-                    SharedDesignTokens.radiusSm,
-                  ),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Icon(
-                      isChecked
-                          ? Icons.check_box_rounded
-                          : Icons.check_box_outline_blank_rounded,
-                      size: iconSize,
-                      color: isChecked ? checkedIconColor : mutedColor,
+    Widget child = Directionality(
+      textDirection: textDirection,
+      child: Row(
+        textDirection: textDirection,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: leadingWidth,
+            height: checkboxTouchHeight,
+            child: Tooltip(
+              message:
+                  isChecked ? 'Mark item incomplete' : 'Mark item complete',
+              child: Semantics(
+                button: true,
+                checked: isChecked,
+                label: semanticsLabel,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    focusNode: _checkboxFocusNode,
+                    canRequestFocus: false,
+                    onTap: _handleCheckboxPressed,
+                    borderRadius: BorderRadius.circular(
+                      SharedDesignTokens.radiusSm,
+                    ),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Icon(
+                        isChecked
+                            ? Icons.check_box_rounded
+                            : Icons.check_box_outline_blank_rounded,
+                        size: iconSize,
+                        color: isChecked ? checkedIconColor : mutedColor,
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
-        Expanded(
-          child: Padding(
-            padding: EdgeInsets.symmetric(vertical: textVerticalInset),
-            child: AppFlowyRichText(
-              key: forwardKey,
-              delegate: this,
-              node: widget.node,
-              editorState: editorState,
-              textAlign: alignment?.toTextAlign ?? textAlign,
-              placeholderText: configuration.placeholderText(widget.node),
-              textSpanDecorator: (TextSpan textSpan) {
-                if (!isChecked) return textSpan;
-                return _applyTextStylePreservingWidgets(
-                  textSpan,
-                  TextStyle(
-                    color: mutedColor,
-                    decoration: TextDecoration.lineThrough,
-                    decorationColor: mutedColor,
-                  ),
-                );
-              },
-              placeholderTextSpanDecorator: (TextSpan textSpan) {
-                final style =
-                    placeholderTextStyleWithTextSpan(textSpan: textSpan);
-                return textSpan.updateTextStyle(style);
-              },
-              textDirection: textDirection,
-              cursorColor: editorState.editorStyle.cursorColor,
-              selectionColor: editorState.editorStyle.selectionColor,
-              cursorWidth: editorState.editorStyle.cursorWidth,
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: textVerticalInset),
+              child: AppFlowyRichText(
+                key: forwardKey,
+                delegate: this,
+                node: widget.node,
+                editorState: editorState,
+                textAlign: alignment?.toTextAlign ?? TextAlign.start,
+                placeholderText: configuration.placeholderText(widget.node),
+                textSpanDecorator: (TextSpan textSpan) {
+                  if (!isChecked) return textSpan;
+                  return _applyTextStylePreservingWidgets(
+                    textSpan,
+                    TextStyle(
+                      color: mutedColor,
+                      decoration: TextDecoration.lineThrough,
+                      decorationColor: mutedColor,
+                    ),
+                  );
+                },
+                placeholderTextSpanDecorator: (TextSpan textSpan) {
+                  final style =
+                      placeholderTextStyleWithTextSpan(textSpan: textSpan);
+                  return textSpan.updateTextStyle(style);
+                },
+                textDirection: textDirection,
+                cursorColor: editorState.editorStyle.cursorColor,
+                selectionColor: editorState.editorStyle.selectionColor,
+                cursorWidth: editorState.editorStyle.cursorWidth,
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
 
     child = Padding(
@@ -1034,9 +1205,7 @@ class _DaywellNumberedListBlockComponentWidgetState
       numberTextStyle: numberStyle,
       textDirection: textDirection,
     );
-    return textDirection == TextDirection.rtl
-        ? EdgeInsets.only(right: leadingWidth)
-        : EdgeInsets.only(left: leadingWidth);
+    return _resolveListIndentPadding(textDirection, leadingWidth);
   }
 
   void _syncNumberRunSnapshot() {

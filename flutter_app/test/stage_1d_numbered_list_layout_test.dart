@@ -2,9 +2,27 @@ import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/core/shared_foundation.dart';
+import 'package:personal_management_app/ui/widgets/constants/daywell_icon_size.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
 
 import 'support/notes_block_layout_test_harness.dart';
+
+class _NonLinearTestTextScaler extends TextScaler {
+  const _NonLinearTestTextScaler();
+
+  @override
+  double scale(double fontSize) {
+    // 14.0 -> 16.1 (1.15x). Double-applying scale(16.1) yields 22.54 (1.4x,
+    // clamped to 1.3x = 26.0dp icon), making double-scaling regressions fail.
+    if (fontSize <= 14.0) {
+      return fontSize * 1.15;
+    }
+    return fontSize * 1.4;
+  }
+
+  @override
+  double get textScaleFactor => 1.15;
+}
 
 void main() {
   group('Stage 1D — Numbered List Alignment & Mixed-List Nesting', () {
@@ -456,6 +474,373 @@ void main() {
           expect(t10.right, lessThanOrEqualTo(size.width));
           expect(tChild.right, lessThanOrEqualTo(size.width));
           expect(tGrand.right, lessThanOrEqualTo(size.width));
+
+          editorState.dispose();
+        }
+
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      },
+    );
+
+    testWidgets(
+      '7. All five mixed nested list combinations align child leading slots exactly to the parent text column',
+      (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 1200);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final doc = Document.blank()
+          ..insert(
+            <int>[0],
+            <Node>[
+              bulletedListNode(
+                delta: Delta()..insert('Bullet parent A'),
+                children: <Node>[
+                  bulletedListNode(
+                    delta: Delta()..insert('Bullet child of bullet'),
+                  ),
+                ],
+              ),
+              bulletedListNode(
+                delta: Delta()..insert('Bullet parent B'),
+                children: <Node>[
+                  numberedListNode(
+                    number: 1,
+                    delta: Delta()..insert('Numbered child of bullet'),
+                  ),
+                ],
+              ),
+              numberedListNode(
+                number: 1,
+                delta: Delta()..insert('Numbered parent A'),
+                children: <Node>[
+                  bulletedListNode(
+                    delta: Delta()..insert('Bullet child of numbered'),
+                  ),
+                ],
+              ),
+              numberedListNode(
+                number: 2,
+                delta: Delta()..insert('Numbered parent B'),
+                children: <Node>[
+                  todoListNode(
+                    checked: false,
+                    delta: Delta()..insert('Checklist child of numbered'),
+                  ),
+                ],
+              ),
+              todoListNode(
+                checked: false,
+                delta: Delta()..insert('Checklist parent'),
+                children: <Node>[
+                  bulletedListNode(
+                    delta: Delta()..insert('Bullet child of checklist'),
+                  ),
+                ],
+              ),
+            ],
+          );
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        await tester.pumpWidget(
+          buildNotesBlockLayoutEditorHarness(
+            editorState: editorState,
+            editable: true,
+            viewportHeight: 1100,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        const pairs = <({String parent, String child})>[
+          (parent: 'Bullet parent A', child: 'Bullet child of bullet'),
+          (parent: 'Bullet parent B', child: 'Numbered child of bullet'),
+          (parent: 'Numbered parent A', child: 'Bullet child of numbered'),
+          (parent: 'Numbered parent B', child: 'Checklist child of numbered'),
+          (parent: 'Checklist parent', child: 'Bullet child of checklist'),
+        ];
+
+        for (final pair in pairs) {
+          final parentText =
+              tester.getRect(richTextFinderContaining(pair.parent));
+          final childRow =
+              tester.getRect(listRowFinderContaining(pair.child).first);
+          expect(
+            (childRow.left - parentText.left).abs(),
+            lessThanOrEqualTo(1.5),
+            reason:
+                '${pair.child} leading slot should start at ${pair.parent} text column',
+          );
+        }
+
+        // Verify bullet dot centers align with half the unified icon slot.
+        final bulletParentA =
+            tester.getRect(richTextFinderContaining('Bullet parent A'));
+        final bulletChildRow = listRowFinderContaining('Bullet child of bullet')
+            .first;
+        final bulletChildDot = tester.getRect(
+          find.descendant(of: bulletChildRow, matching: bulletMarkerFinder()),
+        );
+        expect(
+          (bulletChildDot.center.dx -
+                  (bulletParentA.left + DaywellIconSize.md / 2.0))
+              .abs(),
+          lessThanOrEqualTo(1.5),
+        );
+      },
+    );
+
+    testWidgets(
+      '8. Non-linear TextScaler avoids double scaling across bullet, checklist, and numbered leading slots with Read/Edit parity',
+      (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 960);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        const scaler = _NonLinearTestTextScaler();
+        const unscaledBase = 14.0;
+        final expectedRatio =
+            (scaler.scale(unscaledBase) / unscaledBase).clamp(1.0, 1.3);
+        final expectedIconSize = DaywellIconSize.md * expectedRatio;
+        final expectedLeadingWidth =
+            expectedIconSize + SharedDesignTokens.spacingSm;
+
+        final doc = Document.blank()
+          ..insert(
+            <int>[0],
+            <Node>[
+              bulletedListNode(delta: Delta()..insert('Scaled bullet item')),
+              todoListNode(
+                checked: false,
+                delta: Delta()..insert('Scaled checklist item'),
+              ),
+              numberedListNode(
+                number: 1,
+                delta: Delta()..insert('Scaled numbered item'),
+              ),
+            ],
+          );
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        await tester.pumpWidget(
+          buildNotesBlockLayoutEditorHarness(
+            editorState: editorState,
+            editable: true,
+            textScaler: scaler,
+            viewportHeight: 900,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        final BuildContext ctx = tester.element(find.text('1.'));
+        final baseStyle = editorState.editorStyle.textStyleConfiguration.text;
+        expect(
+          DaywellNoteBlockMetrics.checkboxIconSize(ctx, baseStyle),
+          closeTo(expectedIconSize, 0.01),
+        );
+        expect(
+          DaywellNoteBlockMetrics.listLeadingWidth(ctx, baseStyle),
+          closeTo(expectedLeadingWidth, 0.01),
+        );
+
+        final bulletRowRect =
+            tester.getRect(listRowFinderContaining('Scaled bullet item').first);
+        final bulletTextRect =
+            tester.getRect(richTextFinderContaining('Scaled bullet item'));
+        final todoRowRect = tester
+            .getRect(listRowFinderContaining('Scaled checklist item').first);
+        final todoTextRect =
+            tester.getRect(richTextFinderContaining('Scaled checklist item'));
+        final todoIconRect =
+            tester.getRect(find.byIcon(Icons.check_box_outline_blank_rounded));
+        final bulletDotRect = tester.getRect(
+          find.descendant(
+            of: listRowFinderContaining('Scaled bullet item').first,
+            matching: bulletMarkerFinder(),
+          ),
+        );
+        final m1Rect = tester.getRect(find.text('1.'));
+        final numTextRect =
+            tester.getRect(richTextFinderContaining('Scaled numbered item'));
+
+        expect(
+          (bulletTextRect.left - bulletRowRect.left),
+          closeTo(expectedLeadingWidth, 1.0),
+        );
+        expect(
+          (todoTextRect.left - todoRowRect.left),
+          closeTo(expectedLeadingWidth, 1.0),
+        );
+        expect(todoIconRect.width, closeTo(expectedIconSize, 0.5));
+        expect(
+          (bulletDotRect.center.dy - bulletTextRect.center.dy).abs(),
+          lessThanOrEqualTo(1.5),
+        );
+        expect(
+          (todoIconRect.center.dy - todoTextRect.center.dy).abs(),
+          lessThanOrEqualTo(1.5),
+        );
+        expect(
+          (m1Rect.center.dy - numTextRect.center.dy).abs(),
+          lessThanOrEqualTo(1.5),
+        );
+
+        await tester.pumpWidget(
+          buildNotesBlockLayoutEditorHarness(
+            editorState: editorState,
+            editable: false,
+            textScaler: scaler,
+            viewportHeight: 900,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        final readBulletText =
+            tester.getRect(richTextFinderContaining('Scaled bullet item'));
+        final readTodoText =
+            tester.getRect(richTextFinderContaining('Scaled checklist item'));
+        expect((readBulletText.left - bulletTextRect.left).abs(),
+            lessThanOrEqualTo(1.0));
+        expect(
+          (readTodoText.left - todoTextRect.left).abs(),
+          lessThanOrEqualTo(1.0),
+        );
+      },
+    );
+
+    testWidgets(
+      '9. Bullet and checklist markers align vertically with the rendered first line (height 1.55) across scales including wrapped items',
+      (WidgetTester tester) async {
+        const scales = <double>[1.0, 1.5, 2.0];
+        for (final scale in scales) {
+          tester.view.devicePixelRatio = 1.0;
+          tester.view.physicalSize = const Size(360, 1000);
+
+          final doc = Document.blank()
+            ..insert(
+              <int>[0],
+              <Node>[
+                bulletedListNode(delta: Delta()..insert('Single bullet')),
+                bulletedListNode(
+                  delta: Delta()
+                    ..insert(
+                      'This is a deliberately long bullet item that wraps onto multiple lines so we can verify the dot stays centered on the first line',
+                    ),
+                ),
+                todoListNode(
+                  checked: false,
+                  delta: Delta()..insert('Single todo'),
+                ),
+                todoListNode(
+                  checked: false,
+                  delta: Delta()
+                    ..insert(
+                      'This is a deliberately long checklist item that wraps onto multiple lines so the checkbox remains centered on the first line',
+                    ),
+                ),
+              ],
+            );
+          final editorState = EditorState(document: doc);
+
+          await tester.pumpWidget(
+            buildNotesBlockLayoutEditorHarness(
+              editorState: editorState,
+              editable: true,
+              textScaleFactor: scale,
+              viewportHeight: 1400,
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: 'Exception at scale=$scale',
+          );
+
+          final singleBulletText =
+              tester.getRect(richTextFinderContaining('Single bullet'));
+          final singleBulletDot = tester.getRect(
+            find.descendant(
+              of: listRowFinderContaining('Single bullet').first,
+              matching: bulletMarkerFinder(),
+            ),
+          );
+          final wrappedBulletText = tester.getRect(
+            richTextFinderContaining('deliberately long bullet item'),
+          );
+          final wrappedBulletDot = tester.getRect(
+            find.descendant(
+              of: listRowFinderContaining('deliberately long bullet item')
+                  .first,
+              matching: bulletMarkerFinder(),
+            ),
+          );
+
+          final singleTodoText =
+              tester.getRect(richTextFinderContaining('Single todo'));
+          final singleTodoBox = tester.getRect(
+            find.descendant(
+              of: listRowFinderContaining('Single todo').first,
+              matching: find.byIcon(Icons.check_box_outline_blank_rounded),
+            ),
+          );
+          final wrappedTodoText = tester.getRect(
+            richTextFinderContaining('deliberately long checklist item'),
+          );
+          final wrappedTodoBox = tester.getRect(
+            find.descendant(
+              of: listRowFinderContaining('deliberately long checklist item')
+                  .first,
+              matching: find.byIcon(Icons.check_box_outline_blank_rounded),
+            ),
+          );
+
+          // Single-line center match accounts for body line height 1.55.
+          final expectedLineHeight = singleBulletText.height;
+          expect(
+            (singleBulletDot.center.dy - singleBulletText.center.dy).abs(),
+            lessThanOrEqualTo(1.5),
+            reason: 'Bullet center mismatch at scale=$scale',
+          );
+          expect(
+            (wrappedBulletDot.center.dy -
+                    (wrappedBulletText.top + expectedLineHeight / 2.0))
+                .abs(),
+            lessThanOrEqualTo(2.0),
+            reason: 'Wrapped bullet first-line mismatch at scale=$scale',
+          );
+          expect(
+            wrappedBulletDot.center.dy,
+            lessThan(wrappedBulletText.center.dy),
+          );
+
+          expect(
+            (singleTodoBox.center.dy - singleTodoText.center.dy).abs(),
+            lessThanOrEqualTo(1.5),
+            reason: 'Checklist center mismatch at scale=$scale',
+          );
+          expect(
+            (wrappedTodoBox.center.dy -
+                    (wrappedTodoText.top + singleTodoText.height / 2.0))
+                .abs(),
+            lessThanOrEqualTo(2.0),
+            reason: 'Wrapped checklist first-line mismatch at scale=$scale',
+          );
+          expect(
+            wrappedTodoBox.center.dy,
+            lessThan(wrappedTodoText.center.dy),
+          );
 
           editorState.dispose();
         }

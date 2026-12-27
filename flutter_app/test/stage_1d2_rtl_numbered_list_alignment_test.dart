@@ -615,5 +615,315 @@ void main() {
         expect(tChild.right - tGrand.right, greaterThanOrEqualTo(20.0));
       },
     );
+
+    testWidgets(
+      '9. Mixed RTL bullet and checklist items inside an LTR note position markers on the right matching resolved direction',
+      (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 960);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final doc = Document.blank()
+          ..insert(
+            <int>[0],
+            <Node>[
+              paragraphNode(delta: Delta()..insert('Leading LTR paragraph')),
+              bulletedListNode(delta: Delta()..insert('English bullet item')),
+              bulletedListNode(
+                delta: Delta()..insert('عنصر نقطة عربي داخل مستند إنجليزي'),
+              ),
+              todoListNode(
+                checked: false,
+                delta: Delta()..insert('English checklist item'),
+              ),
+              todoListNode(
+                checked: false,
+                delta: Delta()..insert('عنصر قائمة مهام عربي داخل مستند إنجليزي'),
+              ),
+            ],
+          );
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        await tester.pumpWidget(
+          buildNotesBlockLayoutEditorHarness(
+            editorState: editorState,
+            editable: true,
+            textDirection: TextDirection.ltr,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        final ltrBulletRowFinder =
+            listRowFinderContaining('English bullet item').first;
+        final rtlBulletRowFinder =
+            listRowFinderContaining('عنصر نقطة عربي داخل مستند إنجليزي').first;
+        final ltrTodoRowFinder =
+            listRowFinderContaining('English checklist item').first;
+        final rtlTodoRowFinder =
+            listRowFinderContaining('عنصر قائمة مهام عربي داخل مستند إنجليزي')
+                .first;
+
+        expect(
+          tester.widget<Row>(ltrBulletRowFinder).textDirection,
+          equals(TextDirection.ltr),
+        );
+        expect(
+          tester.widget<Row>(rtlBulletRowFinder).textDirection,
+          equals(TextDirection.rtl),
+        );
+        expect(
+          tester
+              .widget<AppFlowyRichText>(
+                richTextFinderContaining('عنصر نقطة عربي داخل مستند إنجليزي'),
+              )
+              .textDirection,
+          equals(TextDirection.rtl),
+        );
+
+        expect(
+          tester.widget<Row>(ltrTodoRowFinder).textDirection,
+          equals(TextDirection.ltr),
+        );
+        expect(
+          tester.widget<Row>(rtlTodoRowFinder).textDirection,
+          equals(TextDirection.rtl),
+        );
+        expect(
+          tester
+              .widget<AppFlowyRichText>(
+                richTextFinderContaining(
+                  'عنصر قائمة مهام عربي داخل مستند إنجليزي',
+                ),
+              )
+              .textDirection,
+          equals(TextDirection.rtl),
+        );
+
+        final paraRect =
+            tester.getRect(richTextFinderContaining('Leading LTR paragraph'));
+        final ltrBulletDot = tester.getRect(
+          find.descendant(
+            of: ltrBulletRowFinder,
+            matching: bulletMarkerFinder(),
+          ),
+        );
+        final ltrBulletText =
+            tester.getRect(richTextFinderContaining('English bullet item'));
+        final rtlBulletDot = tester.getRect(
+          find.descendant(
+            of: rtlBulletRowFinder,
+            matching: bulletMarkerFinder(),
+          ),
+        );
+        final rtlBulletText = tester.getRect(
+          richTextFinderContaining('عنصر نقطة عربي داخل مستند إنجليزي'),
+        );
+
+        final ltrTodoIcon = tester.getRect(
+          find.descendant(
+            of: ltrTodoRowFinder,
+            matching: find.byIcon(Icons.check_box_outline_blank_rounded),
+          ),
+        );
+        final ltrTodoText =
+            tester.getRect(richTextFinderContaining('English checklist item'));
+        final rtlTodoIcon = tester.getRect(
+          find.descendant(
+            of: rtlTodoRowFinder,
+            matching: find.byIcon(Icons.check_box_outline_blank_rounded),
+          ),
+        );
+        final rtlTodoText = tester.getRect(
+          richTextFinderContaining('عنصر قائمة مهام عربي داخل مستند إنجليزي'),
+        );
+
+        // LTR items stay left-aligned with marker on the left.
+        expect(ltrBulletText.left, greaterThan(ltrBulletDot.right));
+        expect(ltrTodoText.left, greaterThan(ltrTodoIcon.right));
+        expect(ltrTodoIcon.left, greaterThanOrEqualTo(paraRect.left - 1.0));
+
+        // RTL items inside an LTR note place markers on the right side.
+        expect(rtlBulletDot.left, greaterThan(rtlBulletText.right));
+        expect(rtlBulletDot.right, lessThanOrEqualTo(paraRect.right + 1.0));
+        expect(rtlTodoIcon.left, greaterThan(rtlTodoText.right));
+        expect(rtlTodoIcon.right, lessThanOrEqualTo(paraRect.right + 1.0));
+        expect(
+          (rtlTodoIcon.left - rtlTodoText.right - SharedDesignTokens.spacingSm)
+              .abs(),
+          lessThanOrEqualTo(1.5),
+        );
+      },
+    );
+
+    testWidgets(
+      '10. Nested RTL bullet, checklist, and numbered lists indent leftward from the parent RTL text column',
+      (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 960);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final doc = Document.blank()
+          ..insert(
+            <int>[0],
+            <Node>[
+              bulletedListNode(
+                delta: Delta()..insert('نقطة رئيسية'),
+                children: <Node>[
+                  bulletedListNode(delta: Delta()..insert('نقطة فرعية')),
+                ],
+              ),
+              todoListNode(
+                checked: false,
+                delta: Delta()..insert('مهمة رئيسية'),
+                children: <Node>[
+                  bulletedListNode(delta: Delta()..insert('نقطة تحت مهمة')),
+                ],
+              ),
+              numberedListNode(
+                number: 1,
+                delta: Delta()..insert('بند مرقم رئيسي'),
+                children: <Node>[
+                  bulletedListNode(delta: Delta()..insert('نقطة تحت رقم')),
+                ],
+              ),
+            ],
+          );
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        await tester.pumpWidget(
+          buildNotesBlockLayoutEditorHarness(
+            editorState: editorState,
+            editable: true,
+            textDirection: TextDirection.rtl,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        const pairs = <({String parent, String child})>[
+          (parent: 'نقطة رئيسية', child: 'نقطة فرعية'),
+          (parent: 'مهمة رئيسية', child: 'نقطة تحت مهمة'),
+          (parent: 'بند مرقم رئيسي', child: 'نقطة تحت رقم'),
+        ];
+
+        for (final pair in pairs) {
+          final parentText =
+              tester.getRect(richTextFinderContaining(pair.parent));
+          final childRow =
+              tester.getRect(listRowFinderContaining(pair.child).first);
+          expect(
+            (childRow.right - parentText.right).abs(),
+            lessThanOrEqualTo(1.5),
+            reason:
+                '${pair.child} leading slot should align to RTL parent ${pair.parent}',
+          );
+        }
+      },
+    );
+
+    testWidgets(
+      '11. Read and Edit modes preserve identical mixed RTL/LTR bullet and checklist alignment',
+      (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 900);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final doc = Document.blank()
+          ..insert(
+            <int>[0],
+            <Node>[
+              bulletedListNode(delta: Delta()..insert('عنصر نقطة ثابت')),
+              todoListNode(
+                checked: false,
+                delta: Delta()..insert('عنصر مهمة ثابت'),
+              ),
+            ],
+          );
+        final editorState = EditorState(document: doc);
+        addTearDown(editorState.dispose);
+
+        await tester.pumpWidget(
+          buildNotesBlockLayoutEditorHarness(
+            editorState: editorState,
+            editable: false,
+            textDirection: TextDirection.ltr,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        final readBulletText =
+            tester.getRect(richTextFinderContaining('عنصر نقطة ثابت'));
+        final readBulletDot = tester.getRect(
+          find.descendant(
+            of: listRowFinderContaining('عنصر نقطة ثابت').first,
+            matching: bulletMarkerFinder(),
+          ),
+        );
+        final readTodoText =
+            tester.getRect(richTextFinderContaining('عنصر مهمة ثابت'));
+        final readTodoIcon = tester.getRect(
+          find.descendant(
+            of: listRowFinderContaining('عنصر مهمة ثابت').first,
+            matching: find.byIcon(Icons.check_box_outline_blank_rounded),
+          ),
+        );
+
+        await tester.pumpWidget(
+          buildNotesBlockLayoutEditorHarness(
+            editorState: editorState,
+            editable: true,
+            textDirection: TextDirection.ltr,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        final editBulletText =
+            tester.getRect(richTextFinderContaining('عنصر نقطة ثابت'));
+        final editBulletDot = tester.getRect(
+          find.descendant(
+            of: listRowFinderContaining('عنصر نقطة ثابت').first,
+            matching: bulletMarkerFinder(),
+          ),
+        );
+        final editTodoText =
+            tester.getRect(richTextFinderContaining('عنصر مهمة ثابت'));
+        final editTodoIcon = tester.getRect(
+          find.descendant(
+            of: listRowFinderContaining('عنصر مهمة ثابت').first,
+            matching: find.byIcon(Icons.check_box_outline_blank_rounded),
+          ),
+        );
+
+        expect((editBulletText.right - readBulletText.right).abs(),
+            lessThanOrEqualTo(1.0));
+        expect((editBulletDot.left - readBulletDot.left).abs(),
+            lessThanOrEqualTo(1.0));
+        expect((editBulletDot.top - readBulletDot.top).abs(),
+            lessThanOrEqualTo(1.0));
+        expect(editBulletDot.left, greaterThan(editBulletText.right));
+
+        expect((editTodoText.right - readTodoText.right).abs(),
+            lessThanOrEqualTo(1.0));
+        expect((editTodoIcon.left - readTodoIcon.left).abs(),
+            lessThanOrEqualTo(1.0));
+        expect((editTodoIcon.top - readTodoIcon.top).abs(),
+            lessThanOrEqualTo(1.0));
+        expect(editTodoIcon.left, greaterThan(editTodoText.right));
+      },
+    );
   });
 }

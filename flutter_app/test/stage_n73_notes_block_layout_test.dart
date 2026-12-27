@@ -291,6 +291,16 @@ void main() {
           greaterThan(bulletRect.top - h2Rect.bottom),
         );
         expect((bulletRect.left - todoRect.left).abs(), lessThanOrEqualTo(1.0));
+        final bulletDotRect = tester.getRect(
+          find.descendant(
+            of: listRowFinderContaining('Bullet alpha').first,
+            matching: bulletMarkerFinder(),
+          ),
+        );
+        expect(
+          (bulletDotRect.center.dy - bulletRect.center.dy).abs(),
+          lessThanOrEqualTo(1.5),
+        );
         expect(nestedBulletRect.left, greaterThan(bulletRect.left + 18.0));
         expect(num1Rect.left, greaterThan(paraRect.left + 12.0));
 
@@ -312,7 +322,7 @@ void main() {
         });
 
         final doc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
-          '## Plan\n\nParagraph stability check.\n\n- [ ] Stable checklist row',
+          '## Plan\n\nParagraph stability check.\n\n- Stable bullet row\n- [ ] Stable checklist row',
         );
         final editorState = EditorState(document: doc);
         addTearDown(editorState.dispose);
@@ -327,6 +337,14 @@ void main() {
 
         final readPara = tester
             .getRect(richTextFinderContaining('Paragraph stability check.'));
+        final readBulletDot = tester.getRect(
+          find.descendant(
+            of: listRowFinderContaining('Stable bullet row').first,
+            matching: bulletMarkerFinder(),
+          ),
+        );
+        final readBulletText =
+            tester.getRect(richTextFinderContaining('Stable bullet row'));
         final readBox =
             tester.getRect(find.byIcon(Icons.check_box_outline_blank_rounded));
         final readTodo =
@@ -342,6 +360,14 @@ void main() {
 
         final editPara = tester
             .getRect(richTextFinderContaining('Paragraph stability check.'));
+        final editBulletDot = tester.getRect(
+          find.descendant(
+            of: listRowFinderContaining('Stable bullet row').first,
+            matching: bulletMarkerFinder(),
+          ),
+        );
+        final editBulletText =
+            tester.getRect(richTextFinderContaining('Stable bullet row'));
         final editBox =
             tester.getRect(find.byIcon(Icons.check_box_outline_blank_rounded));
         final editTodo =
@@ -349,6 +375,22 @@ void main() {
 
         expect((editPara.left - readPara.left).abs(), lessThanOrEqualTo(1.0));
         expect((editPara.top - readPara.top).abs(), lessThanOrEqualTo(1.0));
+        expect(
+          (editBulletDot.left - readBulletDot.left).abs(),
+          lessThanOrEqualTo(1.0),
+        );
+        expect(
+          (editBulletDot.top - readBulletDot.top).abs(),
+          lessThanOrEqualTo(1.0),
+        );
+        expect(
+          (editBulletText.left - readBulletText.left).abs(),
+          lessThanOrEqualTo(1.0),
+        );
+        expect(
+          (editBulletText.top - readBulletText.top).abs(),
+          lessThanOrEqualTo(1.0),
+        );
         expect((editBox.left - readBox.left).abs(), lessThanOrEqualTo(1.0));
         expect((editBox.top - readBox.top).abs(), lessThanOrEqualTo(1.0));
         expect((editTodo.left - readTodo.left).abs(), lessThanOrEqualTo(1.0));
@@ -372,7 +414,7 @@ void main() {
           tester.view.physicalSize = cfg.size;
 
           final doc = DaywellAppFlowyDocumentAdapter.fromMarkdown(
-            '# Responsive Check\n\n- [ ] Single\n- [ ] Long checklist item verifying graceful text wrapping on narrow compact Android viewports and scaled typography\n  - [ ] Nested item text\n\n> Quoted responsive line\n\n```\nconst longToken = "offline_first_daywell_notes_block";\n```',
+            '# Responsive Check\n\n- Bullet item\n- [ ] Single\n- [ ] Long checklist item verifying graceful text wrapping on narrow compact Android viewports and scaled typography\n  - [ ] Nested item text\n\n> Quoted responsive line\n\n```\nconst longToken = "offline_first_daywell_notes_block";\n```',
           );
           final editorState = EditorState(document: doc);
 
@@ -391,6 +433,14 @@ void main() {
             reason: 'Overflow or exception at ${cfg.size} scale=${cfg.scale}',
           );
 
+          final bulletDot = tester.getRect(
+            find.descendant(
+              of: listRowFinderContaining('Bullet item').first,
+              matching: bulletMarkerFinder(),
+            ),
+          );
+          final bulletText =
+              tester.getRect(richTextFinderContaining('Bullet item'));
           final boxes = find.byIcon(Icons.check_box_outline_blank_rounded);
           final singleBox = tester.getRect(boxes.at(0));
           final singleText = tester.getRect(richTextFinderContaining('Single'));
@@ -399,6 +449,16 @@ void main() {
             richTextFinderContaining('graceful text wrapping'),
           );
 
+          expect(bulletText.left, greaterThan(bulletDot.right));
+          expect(
+            (bulletText.left - singleText.left).abs(),
+            lessThanOrEqualTo(1.0),
+          );
+          expect(
+            (bulletDot.center.dy - bulletText.center.dy).abs(),
+            lessThanOrEqualTo(2.0),
+            reason: 'Bullet vertical drift at ${cfg.size} scale=${cfg.scale}',
+          );
           expect(singleText.left, greaterThan(singleBox.right));
           expect(longText.left, greaterThan(longBox.right));
           expect(singleText.right, lessThanOrEqualTo(cfg.size.width));
