@@ -99,13 +99,24 @@ Future<({AppDatabase db, FinanceController controller})> _createFixture(
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
     controller.dispose();
-    for (var i = 0; i < 20; i++) {
-      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      await tester.pump();
+    var closed = false;
+    final closeFuture = db.close().whenComplete(() {
+      closed = true;
+    });
+    final closeWatch = Stopwatch()..start();
+    while (!closed && closeWatch.elapsed < const Duration(seconds: 10)) {
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
     }
-    await tester.runAsync(
-      () => db.close().timeout(const Duration(seconds: 10)),
-    );
+    if (closed) {
+      await closeFuture;
+    } else {
+      await tester.runAsync(
+        () => closeFuture.timeout(const Duration(seconds: 5)),
+      );
+    }
   });
 
   await tester.runAsync(() async {

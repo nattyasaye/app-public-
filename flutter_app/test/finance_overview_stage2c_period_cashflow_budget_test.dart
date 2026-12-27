@@ -148,14 +148,25 @@ Future<
   addTearDown(() async {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
-    for (var i = 0; i < 6; i++) {
-      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      await tester.pump();
-    }
     controller.dispose();
-    await tester.runAsync(
-      () => db.close().timeout(const Duration(seconds: 10)),
-    );
+    var closed = false;
+    final closeFuture = db.close().whenComplete(() {
+      closed = true;
+    });
+    final closeWatch = Stopwatch()..start();
+    while (!closed && closeWatch.elapsed < const Duration(seconds: 10)) {
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+    }
+    if (closed) {
+      await closeFuture;
+    } else {
+      await tester.runAsync(
+        () => closeFuture.timeout(const Duration(seconds: 5)),
+      );
+    }
   });
 
   final today = CalendarDate.today();
