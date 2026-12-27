@@ -1205,6 +1205,7 @@ class FinanceOverviewCache {
   int _sevenDayTrendComputeCount = 0;
   int _budgetSummaryComputeCount = 0;
   int _accountsSnapshotComputeCount = 0;
+  int _upcomingObligationsComputeCount = 0;
 
   @visibleForTesting
   int get presentAllComputeCount => _presentAllComputeCount;
@@ -1223,6 +1224,9 @@ class FinanceOverviewCache {
 
   @visibleForTesting
   int get accountsSnapshotComputeCount => _accountsSnapshotComputeCount;
+
+  @visibleForTesting
+  int get upcomingObligationsComputeCount => _upcomingObligationsComputeCount;
 
   /// Clears all cached derived snapshots explicitly.
   void invalidate() {
@@ -1416,6 +1420,9 @@ class FinanceOverviewCache {
   }
 
   /// Returns the full memoized snapshot backing `FinanceOverviewTab`.
+  ///
+  /// Does not eagerly compute the legacy [sevenDayTrend] series; callers that
+  /// still need trailing 7-day points should invoke [sevenDayTrend] directly.
   FinanceOverviewSnapshot overviewSnapshot(
     FinanceModuleState state, {
     CalendarDate? today,
@@ -1430,10 +1437,7 @@ class FinanceOverviewCache {
       mode: periodMode,
       today: effectiveToday,
     );
-    final trendPoints = sevenDayTrend(state, today: effectiveToday);
-    final hasTrendActivity = trendPoints.any(
-      (p) => p.incomeCents > 0 || p.expenseCents > 0,
-    );
+    final hasTrendActivity = monthSnap.buckets.any((b) => b.hasActivity);
     final recentActivity =
         presented.activeEtbSorted.take(5).toList(growable: false);
     final todayEntryCount = presented.activeEtbSorted
@@ -1446,7 +1450,7 @@ class FinanceOverviewCache {
       reconciliation: recon,
       presented: presented,
       monthSnapshot: monthSnap,
-      sevenDayTrend: trendPoints,
+      sevenDayTrend: const <OverviewDailyTrendPoint>[],
       hasTrendActivity: hasTrendActivity,
       recentActivity: recentActivity,
       todayEntryCount: todayEntryCount,
@@ -1475,6 +1479,7 @@ class FinanceOverviewCache {
       return cached;
     }
 
+    _upcomingObligationsComputeCount += 1;
     final summary = buildOverviewUpcomingObligations(
       state: state,
       today: effectiveToday,

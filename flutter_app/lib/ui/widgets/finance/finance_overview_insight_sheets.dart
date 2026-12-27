@@ -313,7 +313,6 @@ class _FinanceCashFlowSheetState extends State<FinanceCashFlowSheet> {
               semanticLabel: 'Cash flow period',
               onChanged: (mode) {
                 setState(() => _periodMode = mode);
-                unawaited(widget.controller.setOverviewPeriodMode(mode));
               },
             ),
             SizedBox(height: metrics.spacingMd),
@@ -602,7 +601,6 @@ class _FinanceSpendingBreakdownSheetState
                   _periodMode = mode;
                   _selectedRowId = null;
                 });
-                unawaited(widget.controller.setOverviewPeriodMode(mode));
               },
             ),
             SizedBox(height: metrics.spacingMd),
@@ -933,7 +931,6 @@ class _FinanceTrendSheetState extends State<FinanceTrendSheet> {
                   _periodMode = mode;
                   _selectedBucketIndex = null;
                 });
-                unawaited(widget.controller.setOverviewPeriodMode(mode));
               },
             ),
             SizedBox(height: metrics.spacingMd),

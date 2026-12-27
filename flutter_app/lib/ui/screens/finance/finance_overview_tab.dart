@@ -351,15 +351,19 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
   List<_OverviewAlertItem> _buildAlerts(
     BuildContext context, {
     required FinanceModuleState state,
+    required AvailableToSpendBreakdown breakdown,
+    required int pendingSmsDraftCount,
+    required bool hasLegacyNonEtbRecords,
     required List<AccountReconciliationSummary> discrepancies,
     required String horizonLabel,
   }) {
-    final breakdown = state.availableToSpendBreakdown;
+    final bool isShortfall = breakdown.availableToSpendCents < 0;
+    final int unverifiedLegacyPaidCount = breakdown.unverifiedLegacyPaidCount;
     final alerts = <_OverviewAlertItem>[];
 
     // Ordered by urgency so genuine exceptions always surface first, followed
     // by actionable review notices and dismissible informational records.
-    if (state.isShortfall) {
+    if (isShortfall) {
       alerts.add(
         _OverviewAlertItem(
           id: 'shortfall',
@@ -413,13 +417,13 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
       );
     }
 
-    if (state.unverifiedLegacyPaidCount > 0) {
+    if (unverifiedLegacyPaidCount > 0) {
       alerts.add(
         _OverviewAlertItem(
           id: 'legacy_paid_unverified',
           tone: DaywellStatusTone.warning,
           title: 'Legacy Paid Commitments Need Verification',
-          message: '${state.unverifiedLegacyPaidCount} migrated item(s) await '
+          message: '$unverifiedLegacyPaidCount migrated item(s) await '
               'payment confirmation.',
           actionLabel: widget.onOpenPlan != null ? 'Verify in Plan' : null,
           onActionPressed: widget.onOpenPlan,
@@ -442,12 +446,12 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
       );
     }
 
-    if (state.pendingSmsDraftCount > 0) {
+    if (pendingSmsDraftCount > 0) {
       alerts.add(
         _OverviewAlertItem(
           id: 'sms_drafts',
           tone: DaywellStatusTone.info,
-          title: '${state.pendingSmsDraftCount} SMS draft(s) ready to review',
+          title: '$pendingSmsDraftCount SMS draft(s) ready to review',
           message: 'Pending drafts do not affect balances until approved.',
           actionLabel: 'Open SMS Inbox',
           onActionPressed: widget.onOpenSmsDrafts ??
@@ -460,7 +464,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
       );
     }
 
-    if (state.hasLegacyNonEtbRecords && !state.legacyNonEtbNoticeDismissed) {
+    if (hasLegacyNonEtbRecords && !state.legacyNonEtbNoticeDismissed) {
       alerts.add(
         _OverviewAlertItem(
           id: 'legacy_non_etb',
@@ -479,12 +483,22 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
   Widget _buildContent(BuildContext context) {
     final state = widget.controller.state;
     final breakdown = state.availableToSpendBreakdown;
+    final bool isShortfall = breakdown.availableToSpendCents < 0;
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
     final hairline = context.daywellHairline;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final legacyNonEtbAccounts = state.legacyNonEtbAccounts;
     final legacyEntriesCount = state.legacyNonEtbEntryCount;
+    final bool hasLegacyNonEtbRecords = legacyNonEtbAccounts.isNotEmpty ||
+        legacyEntriesCount > 0 ||
+        breakdown.nonEtbAccountCount > 0 ||
+        breakdown.unverifiedAccountCount > 0 ||
+        breakdown.excludedNonEtbEntryCount > 0 ||
+        breakdown.currencyReviewEntryCount > 0;
+    final int pendingSmsDraftCount = state.pendingSmsDraftCount;
+    final int netWorthCents = state.netFinancialPositionCents;
+    final CalendarDate horizonEnd = state.effectivePlanningPeriodEnd;
 
     final selectedPeriodMode =
         normalizeOverviewPeriodMode(state.overviewPeriodMode);
@@ -518,7 +532,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
       activePeriod,
     );
     final trendBuckets = periodSnapshot.buckets;
-    final hasTrendActivity = trendBuckets.any((b) => b.hasActivity);
+    final hasTrendActivity = snapshot.hasTrendActivity;
     final accountsSnapshot =
         widget.controller.overviewCache.accountsSnapshot(state);
     final visibleAccounts = accountsSnapshot.etbAccounts;
@@ -530,21 +544,22 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     );
     final openPeople = _openPeopleCallback;
 
-    final horizonLabel = SharedDateFormatter.formatGregorianShort(
-      state.effectivePlanningPeriodEnd,
-    );
-    final bool isHorizonExpired = state.planningPeriodEnd != null &&
-        state.effectivePlanningPeriodEnd.isBefore(today);
+    final horizonLabel = SharedDateFormatter.formatGregorianShort(horizonEnd);
+    final bool isHorizonExpired =
+        state.planningPeriodEnd != null && horizonEnd.isBefore(today);
     final dailyPace = FinanceOverviewTab.computeDailyPace(
       availableToSpendCents: breakdown.availableToSpendCents,
       today: today,
-      horizonEnd: state.effectivePlanningPeriodEnd,
+      horizonEnd: horizonEnd,
     );
     final payablesCents = state.totalPayablesCents;
 
     final alerts = _buildAlerts(
       context,
       state: state,
+      breakdown: breakdown,
+      pendingSmsDraftCount: pendingSmsDraftCount,
+      hasLegacyNonEtbRecords: hasLegacyNonEtbRecords,
       discrepancies: discrepancies,
       horizonLabel: horizonLabel,
     );
@@ -554,9 +569,9 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     );
     final bool smsDraftsMaskedByTopAlert = alerts.isNotEmpty &&
         alerts.first.id != 'sms_drafts' &&
-        state.pendingSmsDraftCount > 0;
+        pendingSmsDraftCount > 0;
     final String? smsChipSignature = smsDraftsMaskedByTopAlert
-        ? '${alerts.first.id}:${state.pendingSmsDraftCount}'
+        ? '${alerts.first.id}:$pendingSmsDraftCount'
         : null;
     final bool showMaskedSmsChip = smsDraftsMaskedByTopAlert &&
         smsChipSignature != _dismissedSmsChipSignature;
@@ -575,8 +590,8 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
         children: [
           // 1. Available to Spend Hero (borderless unless in shortfall)
           DaywellCard.finance(
-            bordered: state.isShortfall,
-            borderColor: state.isShortfall
+            bordered: isShortfall,
+            borderColor: isShortfall
                 ? semantic.error.withValues(alpha: isDark ? 0.50 : 0.35)
                 : null,
             padding: EdgeInsets.zero,
@@ -639,12 +654,12 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
                                 ),
                               ],
                             ),
-                            if (state.isShortfall || isHorizonExpired)
+                            if (isShortfall || isHorizonExpired)
                               Wrap(
                                 spacing: metrics.spacingXs,
                                 runSpacing: metrics.spacingXxs,
                                 children: [
-                                  if (state.isShortfall)
+                                  if (isShortfall)
                                     const DaywellStatusBadge.finance(
                                       label: 'Shortfall',
                                       tone: DaywellStatusTone.error,
@@ -729,6 +744,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
             context,
             state: state,
             breakdown: breakdown,
+            netWorthCents: netWorthCents,
             payablesCents: payablesCents,
             hairline: hairline,
             softSeparator: softSeparator,
@@ -749,7 +765,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
               SizedBox(height: metrics.spacingXs),
               _buildMaskedPendingSmsChip(
                 context,
-                count: state.pendingSmsDraftCount,
+                count: pendingSmsDraftCount,
                 signature: smsChipSignature!,
               ),
             ],
@@ -1063,38 +1079,40 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
               isExpanded: _showLegacyArchive,
               onToggle: () =>
                   setState(() => _showLegacyArchive = !_showLegacyArchive),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final acc in legacyNonEtbAccounts)
-                    FinanceMetricRow(
-                      label: '${acc.name} (${acc.currencyCode})',
-                      value: FinanceUiFormatters.formatCurrencyCents(
-                        state.getAccountBalanceCents(acc),
-                        currencyCode: acc.currencyCode,
-                      ),
-                      valueTone: FinanceAmountTone.muted,
-                    ),
-                  if (legacyEntriesCount > 0 &&
-                      (widget.onOpenLegacyArchive != null ||
-                          widget.onOpenTransactions != null)) ...[
-                    SizedBox(height: metrics.spacingXs),
-                    Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: DaywellButton.finance(
-                        label: widget.onOpenLegacyArchive != null
-                            ? 'Open Legacy Archive'
-                            : 'View in Transactions',
-                        leadingIcon: DaywellIcons.archive,
-                        variant: DaywellFinanceButtonVariant.plain,
-                        size: DaywellFinanceButtonSize.small,
-                        onPressed: widget.onOpenLegacyArchive ??
-                            widget.onOpenTransactions,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
+              child: _showLegacyArchive
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final acc in legacyNonEtbAccounts)
+                          FinanceMetricRow(
+                            label: '${acc.name} (${acc.currencyCode})',
+                            value: FinanceUiFormatters.formatCurrencyCents(
+                              state.getAccountBalanceCents(acc),
+                              currencyCode: acc.currencyCode,
+                            ),
+                            valueTone: FinanceAmountTone.muted,
+                          ),
+                        if (legacyEntriesCount > 0 &&
+                            (widget.onOpenLegacyArchive != null ||
+                                widget.onOpenTransactions != null)) ...[
+                          SizedBox(height: metrics.spacingXs),
+                          Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: DaywellButton.finance(
+                              label: widget.onOpenLegacyArchive != null
+                                  ? 'Open Legacy Archive'
+                                  : 'View in Transactions',
+                              leadingIcon: DaywellIcons.archive,
+                              variant: DaywellFinanceButtonVariant.plain,
+                              size: DaywellFinanceButtonSize.small,
+                              onPressed: widget.onOpenLegacyArchive ??
+                                  widget.onOpenTransactions,
+                            ),
+                          ),
+                        ],
+                      ],
+                    )
+                  : const SizedBox.shrink(),
             ),
           ],
           SizedBox(height: metrics.spacingLg),
@@ -1183,6 +1201,7 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
     BuildContext context, {
     required FinanceModuleState state,
     required AvailableToSpendBreakdown breakdown,
+    required int netWorthCents,
     required int payablesCents,
     required double hairline,
     required Color softSeparator,
@@ -1198,12 +1217,8 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
         context,
         tileKey: FinanceOverviewTab.netWorthTileKey,
         label: 'Net Worth',
-        formattedValue: FinanceUiFormatters.formatEtbCents(
-          state.netFinancialPositionCents,
-        ),
-        valueColor: state.netFinancialPositionCents < 0
-            ? semantic.error
-            : semantic.labelPrimary,
+        formattedValue: FinanceUiFormatters.formatEtbCents(netWorthCents),
+        valueColor: netWorthCents < 0 ? semantic.error : semantic.labelPrimary,
         semanticHint: widget.onOpenReports != null
             ? 'Open Reports and Balance Sheet'
             : null,
@@ -2523,9 +2538,21 @@ class _FinanceOverviewTabState extends State<FinanceOverviewTab> {
             final horizonLabel = SharedDateFormatter.formatGregorianShort(
               state.effectivePlanningPeriodEnd,
             );
+            final breakdown = state.availableToSpendBreakdown;
+            final pendingSmsDraftCount = state.pendingSmsDraftCount;
+            final hasLegacyNonEtbRecords =
+                state.legacyNonEtbAccounts.isNotEmpty ||
+                    state.legacyNonEtbEntryCount > 0 ||
+                    breakdown.nonEtbAccountCount > 0 ||
+                    breakdown.unverifiedAccountCount > 0 ||
+                    breakdown.excludedNonEtbEntryCount > 0 ||
+                    breakdown.currencyReviewEntryCount > 0;
             final alerts = _buildAlerts(
               ctx,
               state: state,
+              breakdown: breakdown,
+              pendingSmsDraftCount: pendingSmsDraftCount,
+              hasLegacyNonEtbRecords: hasLegacyNonEtbRecords,
               discrepancies: discrepancies,
               horizonLabel: horizonLabel,
             );

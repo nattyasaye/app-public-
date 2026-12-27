@@ -286,6 +286,8 @@ void main() {
         var current = fixture.controller.state;
 
         cache.overviewSnapshot(current, today: fixture.today);
+        expect(cache.sevenDayTrendComputeCount, 0);
+        cache.sevenDayTrend(current, today: fixture.today);
         var expPresent = 1;
         var expRecon = 1;
         var expPeriod = 1;
@@ -300,12 +302,20 @@ void main() {
           required bool invalidatesTrend,
           CalendarDate? today,
         }) {
+          final effectiveDay = today ?? fixture.today;
+          final trendBeforeSnapshot = cache.sevenDayTrendComputeCount;
           if (invalidatesPresent) expPresent += 1;
           if (invalidatesRecon) expRecon += 1;
           if (invalidatesPeriod) expPeriod += 1;
           if (invalidatesTrend) expTrend += 1;
 
-          cache.overviewSnapshot(next, today: today ?? fixture.today);
+          cache.overviewSnapshot(next, today: effectiveDay);
+          expect(
+            cache.sevenDayTrendComputeCount,
+            trendBeforeSnapshot,
+            reason: 'overviewSnapshot skips sevenDayTrend after $label',
+          );
+          cache.sevenDayTrend(next, today: effectiveDay);
           expect(
             cache.presentAllComputeCount,
             expPresent,
@@ -792,8 +802,8 @@ void main() {
     });
 
     testWidgets(
-      '8. synchronizes Cash Flow, Spending Breakdown, and Trend sheets with '
-      'persisted overviewPeriodMode',
+      '8. opens insight sheets on Overview periodMode and keeps period '
+      'changes local to each sheet without mutating Overview persistence',
       (WidgetTester tester) async {
         final fixture = await _createFixture(tester: tester);
         await tester.runAsync(() async {
@@ -817,7 +827,7 @@ void main() {
         );
         await _settle(tester);
 
-        // Cash Flow sheet opens on persisted ethiopianMonth.
+        // Cash Flow sheet opens inheriting ethiopianMonth.
         await tester
             .ensureVisible(find.byKey(FinanceOverviewTab.cashFlowCardKey));
         await _settle(tester);
@@ -832,7 +842,7 @@ void main() {
         );
         expect(cfSegment.selectedValue, ReportPeriodMode.ethiopianMonth);
 
-        // Changing Cash Flow to Year persists and propagates to other sheets.
+        // Changing Cash Flow to Year updates the sheet locally only.
         await tester.tap(
           find.descendant(
             of: find.byKey(FinanceCashFlowSheet.sheetKey),
@@ -840,15 +850,23 @@ void main() {
           ),
         );
         await _settle(tester);
+        final cfSegmentAfter =
+            tester.widget<DaywellSegmentedControl<ReportPeriodMode>>(
+          find.descendant(
+            of: find.byKey(FinanceCashFlowSheet.sheetKey),
+            matching: find.byType(DaywellSegmentedControl<ReportPeriodMode>),
+          ),
+        );
+        expect(cfSegmentAfter.selectedValue, ReportPeriodMode.thisYear);
         expect(
           fixture.controller.state.overviewPeriodMode,
-          ReportPeriodMode.thisYear,
+          ReportPeriodMode.ethiopianMonth,
         );
         Navigator.of(tester.element(find.byKey(FinanceCashFlowSheet.sheetKey)))
             .pop();
         await _settle(tester);
 
-        // Spending Breakdown sheet opens synchronized on thisYear.
+        // Spending Breakdown sheet still opens on Overview's ethiopianMonth.
         await tester.ensureVisible(
           find.byKey(FinanceOverviewTab.spendingBreakdownCardKey),
         );
@@ -863,13 +881,24 @@ void main() {
             matching: find.byType(DaywellSegmentedControl<ReportPeriodMode>),
           ),
         );
-        expect(spSegment.selectedValue, ReportPeriodMode.thisYear);
+        expect(spSegment.selectedValue, ReportPeriodMode.ethiopianMonth);
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(FinanceSpendingBreakdownSheet.sheetKey),
+            matching: find.text('30 Days'),
+          ),
+        );
+        await _settle(tester);
+        expect(
+          fixture.controller.state.overviewPeriodMode,
+          ReportPeriodMode.ethiopianMonth,
+        );
         Navigator.of(
           tester.element(find.byKey(FinanceSpendingBreakdownSheet.sheetKey)),
         ).pop();
         await _settle(tester);
 
-        // Trend sheet also opens synchronized on thisYear (no hardcoded 30d).
+        // Trend sheet also opens on ethiopianMonth and isolates switches.
         await tester.ensureVisible(
           find.byKey(FinanceOverviewTab.trendChartCardKey),
         );
@@ -883,7 +912,18 @@ void main() {
             matching: find.byType(DaywellSegmentedControl<ReportPeriodMode>),
           ),
         );
-        expect(trSegment.selectedValue, ReportPeriodMode.thisYear);
+        expect(trSegment.selectedValue, ReportPeriodMode.ethiopianMonth);
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(FinanceTrendSheet.sheetKey),
+            matching: find.text('Year'),
+          ),
+        );
+        await _settle(tester);
+        expect(
+          fixture.controller.state.overviewPeriodMode,
+          ReportPeriodMode.ethiopianMonth,
+        );
       },
     );
 
@@ -1015,5 +1055,143 @@ void main() {
       expect(rollingBuckets.first.shortLabel, contains('Nov'));
       expect(rollingBuckets.last.shortLabel, contains('Dec'));
     });
+  });
+
+  group('Stage 3.4 — Overview Performance & Cache Cleanup', () {
+    test(
+      'overviewSnapshot skips legacy sevenDayTrend, isolates '
+      'upcomingObligations/accounts/budget caches, and refreshes on '
+      'rollover, horizon, and voided entries',
+      () async {
+        final fixture = await _createFixture();
+        await fixture.controller.recordDirectExpense(
+          accountId: 'acc-cbe',
+          categoryId: fixture.expenseCategoryId,
+          amountCents: 35000,
+          date: fixture.today,
+          description: 'Market Groceries',
+        );
+
+        final cache = FinanceOverviewCache();
+        final base = fixture.controller.state;
+
+        // 1. overviewSnapshot avoids legacy sevenDayTrend while deriving
+        //    hasTrendActivity from period buckets with identical totals.
+        final snap = cache.overviewSnapshot(base, today: fixture.today);
+        expect(cache.sevenDayTrendComputeCount, 0);
+        expect(snap.sevenDayTrend, isEmpty);
+        expect(
+          snap.hasTrendActivity,
+          snap.monthSnapshot.buckets.any((b) => b.hasActivity),
+        );
+        expect(
+          snap.monthSnapshot.comparison.currentOccurrence.expenseCents,
+          35000,
+        );
+
+        // Direct caller still gets accurate 7-day trend points.
+        final sevenDay = cache.sevenDayTrend(base, today: fixture.today);
+        expect(cache.sevenDayTrendComputeCount, 1);
+        expect(sevenDay.length, 7);
+        expect(sevenDay.last.expenseCents, 35000);
+
+        // 2. Warm upcomingObligations, accountsSnapshot, and budgetSummary.
+        cache.upcomingObligations(base, today: fixture.today);
+        cache.accountsSnapshot(base);
+        cache.monthlyBudgetSummary(
+          base,
+          periodSnapshot: snap.monthSnapshot,
+          today: fixture.today,
+        );
+        final upBefore = cache.upcomingObligationsComputeCount;
+        final accBefore = cache.accountsSnapshotComputeCount;
+        final budBefore = cache.budgetSummaryComputeCount;
+        final perBefore = cache.periodSnapshotComputeCount;
+        final recBefore = cache.reconciliationComputeCount;
+        final preBefore = cache.presentAllComputeCount;
+
+        // Unrelated changes (parties, smsDrafts, overviewPeriodMode) leave
+        // upcomingObligations, accountsSnapshot, and budgetSummary warm.
+        final unrelated = base.copyWith(
+          parties: List<PartyModel>.from(base.parties),
+          smsDrafts: List<FinanceSmsDraftModel>.from(base.smsDrafts),
+          overviewPeriodMode: ReportPeriodMode.thisYear,
+        );
+        cache.upcomingObligations(unrelated, today: fixture.today);
+        cache.accountsSnapshot(unrelated);
+        final sameMonthSnap = cache.periodSnapshot(
+          unrelated,
+          mode: ReportPeriodMode.thisMonth,
+          today: fixture.today,
+        );
+        cache.monthlyBudgetSummary(
+          unrelated,
+          periodSnapshot: sameMonthSnap,
+          today: fixture.today,
+        );
+        expect(cache.upcomingObligationsComputeCount, upBefore);
+        expect(cache.accountsSnapshotComputeCount, accBefore);
+        expect(cache.budgetSummaryComputeCount, budBefore);
+        expect(cache.periodSnapshotComputeCount, perBefore);
+        expect(cache.reconciliationComputeCount, recBefore);
+
+        // Horizon change invalidates ONLY upcomingObligations.
+        final extended = base.copyWith(
+          planningPeriodEnd: fixture.today.addDays(45),
+        );
+        cache.upcomingObligations(extended, today: fixture.today);
+        expect(cache.upcomingObligationsComputeCount, upBefore + 1);
+        expect(cache.accountsSnapshotComputeCount, accBefore);
+        expect(cache.budgetSummaryComputeCount, budBefore);
+        expect(cache.periodSnapshotComputeCount, perBefore);
+        expect(cache.presentAllComputeCount, preBefore);
+
+        // Date rollover updates periodSnapshot, budgetSummary, and upcoming.
+        final nextDay = fixture.today.addDays(1);
+        final nextPeriodSnap = cache.periodSnapshot(
+          extended,
+          mode: ReportPeriodMode.thisMonth,
+          today: nextDay,
+        );
+        cache.monthlyBudgetSummary(
+          extended,
+          periodSnapshot: nextPeriodSnap,
+          today: nextDay,
+        );
+        cache.upcomingObligations(extended, today: nextDay);
+        expect(cache.periodSnapshotComputeCount, perBefore + 1);
+        expect(cache.budgetSummaryComputeCount, budBefore + 1);
+        expect(cache.upcomingObligationsComputeCount, upBefore + 2);
+        expect(cache.accountsSnapshotComputeCount, accBefore);
+
+        // Voiding an entry refreshes accountsSnapshot, periodSnapshot,
+        // reconciliation, and presentation with updated financial totals.
+        final targetEntryId = fixture.controller.state.journalEntries
+            .firstWhere(
+              (e) => !e.isVoided && e.description == 'Market Groceries',
+            )
+            .id;
+        final cbeAccount = fixture.controller.state.accounts
+            .firstWhere((a) => a.id == 'acc-cbe');
+        final balanceBeforeVoid =
+            fixture.controller.state.getAccountBalanceCents(cbeAccount);
+        await fixture.controller.voidJournalEntry(
+          targetEntryId,
+          'Stage 3.4 test void',
+        );
+        final afterVoid = fixture.controller.state;
+        final voidSnap = cache.overviewSnapshot(afterVoid, today: nextDay);
+        final voidAcc = cache.accountsSnapshot(afterVoid);
+        final cbeAfterVoid = voidAcc.etbAccounts
+            .firstWhere((item) => item.account.id == 'acc-cbe')
+            .balanceCents;
+        expect(cbeAfterVoid, balanceBeforeVoid + 35000);
+        expect(
+          voidSnap.monthSnapshot.comparison.currentOccurrence.expenseCents,
+          0,
+        );
+        expect(cache.sevenDayTrendComputeCount, 1);
+      },
+    );
   });
 }
