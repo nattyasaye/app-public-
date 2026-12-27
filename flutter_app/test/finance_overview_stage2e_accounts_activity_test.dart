@@ -882,8 +882,9 @@ void main() {
           final refundVm = vms.firstWhere((v) => v.isRefundEntry);
           final transferVm =
               vms.firstWhere((v) => v.title.contains('Savings Sweep'));
-          final expenseVm =
-              vms.firstWhere((v) => v.title.contains('Jacket Purchase'));
+          final expenseVm = vms.firstWhere(
+            (v) => !v.isRefundEntry && v.title.contains('Jacket Purchase'),
+          );
 
           const overviewRowKey = ValueKey<String>('shared_row_overview');
           const compactRowKey = ValueKey<String>('shared_row_compact');

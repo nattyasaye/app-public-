@@ -419,6 +419,16 @@ void main() {
           findsOneWidget,
         );
         await tester.scrollUntilVisible(
+          find.byKey(FinanceOverviewTab.accountsSnapshotSectionKey),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await _settle(tester);
+        expect(
+          find.byKey(FinanceOverviewTab.accountsSnapshotSectionKey),
+          findsOneWidget,
+        );
+        await tester.scrollUntilVisible(
           find.byKey(FinanceOverviewTab.recentActivitySectionKey),
           200,
           scrollable: find.byType(Scrollable).first,
@@ -426,10 +436,6 @@ void main() {
         await _settle(tester);
         expect(
           find.byKey(FinanceOverviewTab.recentActivitySectionKey),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(FinanceOverviewTab.accountsSnapshotSectionKey),
           findsOneWidget,
         );
       },

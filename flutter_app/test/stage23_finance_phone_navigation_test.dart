@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:personal_management_app/application/finance/finance_controller.dart';
+import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/interfaces/platform_service_interfaces.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
@@ -70,6 +71,7 @@ Future<({AppDatabase db, FinanceController controller})> _createFinanceFixture(
   bool seedPendingSms = false,
   bool seedNonEtb = false,
   bool seedParty = false,
+  bool seedReceivable = false,
 }) async {
   final db = AppDatabase(NativeDatabase.memory());
   final controller = FinanceController(
@@ -120,6 +122,18 @@ Future<({AppDatabase db, FinanceController controller})> _createFinanceFixture(
       }
       if (seedParty) {
         await controller.createParty(name: 'Mekdes Tadesse');
+      }
+      if (seedReceivable) {
+        final party = await controller.createParty(name: 'Selam Bekele');
+        if (party != null) {
+          await controller.lendMoney(
+            partyId: party.id,
+            sourceAccountId: 'acc-cbe',
+            amountCents: 50000,
+            date: CalendarDate.today(),
+            description: 'Short loan',
+          );
+        }
       }
     } else {
       await controller.loadAll();
@@ -553,6 +567,7 @@ void main() {
         final fixture = await _createFinanceFixture(
           tester,
           seedPendingSms: true,
+          seedReceivable: true,
         );
         final shellController = DaywellShellController(
           initialTab: DaywellTabId.finance,
