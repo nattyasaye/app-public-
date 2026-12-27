@@ -724,7 +724,7 @@ void main() {
       required int incomeCents,
       required int expenseCents,
     }) {
-      final date = CalendarDate(2026, 12, index + 1);
+      final date = CalendarDate(year: 2026, month: 12, day: index + 1);
       return FinanceOverviewTrendBucket(
         index: index,
         label: label,
