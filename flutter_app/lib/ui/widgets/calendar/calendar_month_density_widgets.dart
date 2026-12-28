@@ -757,22 +757,24 @@ class _MonthListDayRow extends StatelessWidget {
             ),
           )
         else ...[
-          for (final ev in activity.allDayEvents)
+          for (final occ in activity.allDayEventOccurrences)
             _MonthListEventTile(
-              event: ev,
+              event: occ.event,
+              occurrence: occ,
               date: cell.date,
               isAllDay: true,
               onTap: onEditEvent != null
-                  ? () => onEditEvent!(ev)
+                  ? () => onEditEvent!(occ.event)
                   : () => onSelectDate(cell.date),
             ),
-          for (final ev in activity.timedEvents)
+          for (final occ in activity.timedEventOccurrences)
             _MonthListEventTile(
-              event: ev,
+              event: occ.event,
+              occurrence: occ,
               date: cell.date,
               isAllDay: false,
               onTap: onEditEvent != null
-                  ? () => onEditEvent!(ev)
+                  ? () => onEditEvent!(occ.event)
                   : () => onSelectDate(cell.date),
             ),
           for (final occ in activity.storedTasks)
@@ -838,12 +840,14 @@ class _MonthListDayRow extends StatelessWidget {
 
 class _MonthListEventTile extends StatelessWidget {
   final CalendarEventEntity event;
+  final CalendarEventOccurrence? occurrence;
   final CalendarDate date;
   final bool isAllDay;
   final VoidCallback onTap;
 
   const _MonthListEventTile({
     required this.event,
+    this.occurrence,
     required this.date,
     required this.isAllDay,
     required this.onTap,
@@ -857,6 +861,7 @@ class _MonthListEventTile extends StatelessWidget {
     final multi = CalendarViewHelpers.describeMultiDayEvent(
       event,
       targetDate: date,
+      occurrenceRange: occurrence?.range,
     );
 
     return InkWell(

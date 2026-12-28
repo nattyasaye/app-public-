@@ -392,7 +392,8 @@ class CalendarWeekView extends StatelessWidget {
                             CalendarSystem.ethiopian
                         ? '${day.gregorianShortMonthName} ${day.day}'
                         : '${eth.englishMonthName.substring(0, 3)} ${eth.day}';
-                    final split = CalendarViewHelpers.groupEventsForDaySplit(
+                    final split =
+                        CalendarViewHelpers.groupEventOccurrencesForDaySplit(
                       dedupedEvents,
                       day,
                       categoryFilter: effectiveCategoryFilter,
@@ -567,24 +568,24 @@ class CalendarWeekView extends StatelessWidget {
                             ],
                           ),
                           Divider(height: 8, color: semantic.divider),
-                          for (final ev in split.allDayEvents)
+                          for (final occ in split.allDayOccurrences)
                             _buildWeekColumnEventChip(
                               context,
-                              ev,
+                              occ,
                               day: day,
                               isAllDayBucket: true,
                             ),
-                          for (final ev in split.timedEvents)
+                          for (final occ in split.timedOccurrences)
                             _buildWeekColumnEventChip(
                               context,
-                              ev,
+                              occ,
                               day: day,
                               isAllDayBucket: false,
                             ),
                           for (final occ in dayTasks)
                             _buildWeekColumnTaskChip(context, occ),
-                          if (split.allDayEvents.isEmpty &&
-                              split.timedEvents.isEmpty &&
+                          if (split.allDayOccurrences.isEmpty &&
+                              split.timedOccurrences.isEmpty &&
                               dayTasks.isEmpty)
                             Padding(
                               padding: const EdgeInsets.symmetric(vertical: 6),
@@ -795,7 +796,7 @@ class CalendarWeekView extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final isToday = day == today;
     final eth = day.toEthiopian();
-    final split = CalendarViewHelpers.groupEventsForDaySplit(
+    final split = CalendarViewHelpers.groupEventOccurrencesForDaySplit(
       dedupedEvents,
       day,
       categoryFilter: effectiveCategoryFilter,
@@ -820,8 +821,8 @@ class CalendarWeekView extends StatelessWidget {
         ? '${day.gregorianShortMonthName} ${day.day}'
         : '${eth.englishMonthName.substring(0, 3)} ${eth.day}';
 
-    final bool hasItems = split.allDayEvents.isNotEmpty ||
-        split.timedEvents.isNotEmpty ||
+    final bool hasItems = split.allDayOccurrences.isNotEmpty ||
+        split.timedOccurrences.isNotEmpty ||
         dayTasks.isNotEmpty;
 
     if (!hasItems) {
@@ -999,8 +1000,11 @@ class CalendarWeekView extends StatelessWidget {
               ],
             ),
             const SizedBox(height: SharedDesignTokens.spacingXs),
-            for (final ev in [...split.allDayEvents, ...split.timedEvents])
-              _buildCompactWeekEventRow(context, ev, day),
+            for (final occ in [
+              ...split.allDayOccurrences,
+              ...split.timedOccurrences,
+            ])
+              _buildCompactWeekEventRow(context, occ, day),
             for (final occ in dayTasks)
               InkWell(
                 onTap: onOpenTask != null
@@ -1054,9 +1058,10 @@ class CalendarWeekView extends StatelessWidget {
 
   Widget _buildCompactWeekEventRow(
     BuildContext context,
-    CalendarEventEntity ev,
+    CalendarEventOccurrence occ,
     CalendarDate day,
   ) {
+    final ev = occ.event;
     final semantic = context.daywellColors;
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
@@ -1064,6 +1069,7 @@ class CalendarWeekView extends StatelessWidget {
     final multiDay = CalendarViewHelpers.describeMultiDayEvent(
       ev,
       targetDate: day,
+      occurrenceRange: occ.range,
     );
 
     return InkWell(
@@ -1127,10 +1133,11 @@ class CalendarWeekView extends StatelessWidget {
 
   Widget _buildWeekColumnEventChip(
     BuildContext context,
-    CalendarEventEntity ev, {
+    CalendarEventOccurrence occ, {
     required CalendarDate day,
     required bool isAllDayBucket,
   }) {
+    final ev = occ.event;
     final semantic = context.daywellColors;
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
@@ -1138,6 +1145,7 @@ class CalendarWeekView extends StatelessWidget {
     final multiDay = CalendarViewHelpers.describeMultiDayEvent(
       ev,
       targetDate: day,
+      occurrenceRange: occ.range,
     );
     final continuesFromPrev =
         multiDay.isMultiDay && multiDay.startDate.isBefore(day);

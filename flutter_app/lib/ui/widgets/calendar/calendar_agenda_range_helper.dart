@@ -9,16 +9,22 @@ class AgendaDaySection {
   final String dateIso;
   final List<CalendarEventEntity> allDayEvents;
   final List<CalendarEventEntity> timedEvents;
+  final List<CalendarEventOccurrence> allDayEventOccurrences;
+  final List<CalendarEventOccurrence> timedEventOccurrences;
   final List<TaskCalendarOccurrence> tasks;
   final Set<String> ongoingBeforeRangeEventIds;
+  final Set<String> ongoingBeforeRangeOccurrenceKeys;
 
   const AgendaDaySection({
     required this.date,
     required this.dateIso,
     required this.allDayEvents,
     required this.timedEvents,
+    this.allDayEventOccurrences = const <CalendarEventOccurrence>[],
+    this.timedEventOccurrences = const <CalendarEventOccurrence>[],
     required this.tasks,
     this.ongoingBeforeRangeEventIds = const <String>{},
+    this.ongoingBeforeRangeOccurrenceKeys = const <String>{},
   });
 
   bool get isEmpty =>
@@ -28,6 +34,12 @@ class AgendaDaySection {
 
   List<CalendarEventEntity> get allEvents =>
       <CalendarEventEntity>[...allDayEvents, ...timedEvents];
+
+  List<CalendarEventOccurrence> get allEventOccurrences =>
+      <CalendarEventOccurrence>[
+        ...allDayEventOccurrences,
+        ...timedEventOccurrences,
+      ];
 }
 
 /// Real per-day activity summary derived strictly from live Calendar events
@@ -280,16 +292,18 @@ class CalendarAgendaRangeHelper {
     for (final entry in filteredEvents.inRange) {
       final targetDate = CalendarDate.parse(entry.effectiveSortDateIso);
       final bucket = bucketFor(targetDate);
+      final occ = entry.occurrence;
       if (entry.continuesFromBeforeWindow) {
         bucket.ongoingBeforeRangeEventIds.add(entry.event.id);
+        bucket.ongoingBeforeRangeOccurrenceKeys.add(occ.occurrenceKey);
       }
       final isAllDay = entry.event.isAllDay ||
           entry.event.startTime == null ||
           entry.event.startTime!.trim().isEmpty;
       if (isAllDay) {
-        bucket.allDayEvents.add(entry.event);
+        bucket.allDayEventOccurrences.add(occ);
       } else {
-        bucket.timedEvents.add(entry.event);
+        bucket.timedEventOccurrences.add(occ);
       }
     }
 
@@ -317,13 +331,23 @@ class CalendarAgendaRangeHelper {
     final sections = <AgendaDaySection>[];
     for (final key in sortedKeys) {
       final bucket = byDateIso[key]!;
-      bucket.allDayEvents.sort((a, b) => a.title.compareTo(b.title));
-      bucket.timedEvents.sort((a, b) {
-        final timeCmp = (a.startTime ?? '00:00').compareTo(
-          b.startTime ?? '00:00',
+      bucket.allDayEventOccurrences.sort((a, b) {
+        final titleCmp = a.event.title.compareTo(b.event.title);
+        if (titleCmp != 0) return titleCmp;
+        final startCmp = a.startDate.compareTo(b.startDate);
+        if (startCmp != 0) return startCmp;
+        return a.event.id.compareTo(b.event.id);
+      });
+      bucket.timedEventOccurrences.sort((a, b) {
+        final timeCmp = (a.event.startTime ?? '00:00').compareTo(
+          b.event.startTime ?? '00:00',
         );
         if (timeCmp != 0) return timeCmp;
-        return a.title.compareTo(b.title);
+        final titleCmp = a.event.title.compareTo(b.event.title);
+        if (titleCmp != 0) return titleCmp;
+        final startCmp = a.startDate.compareTo(b.startDate);
+        if (startCmp != 0) return startCmp;
+        return a.event.id.compareTo(b.event.id);
       });
       bucket.tasks.sort((a, b) {
         final timeCmp = (a.scheduledTime ?? '23:59').compareTo(
@@ -332,19 +356,30 @@ class CalendarAgendaRangeHelper {
         if (timeCmp != 0) return timeCmp;
         return a.task.title.compareTo(b.task.title);
       });
+      final allDayEvents = bucket.allDayEventOccurrences
+          .map((occ) => occ.event)
+          .toList(growable: false);
+      final timedEvents = bucket.timedEventOccurrences
+          .map((occ) => occ.event)
+          .toList(growable: false);
       sections.add(
         AgendaDaySection(
           date: bucket.date,
           dateIso: bucket.dateIso,
-          allDayEvents: List<CalendarEventEntity>.unmodifiable(
-            bucket.allDayEvents,
+          allDayEvents: List<CalendarEventEntity>.unmodifiable(allDayEvents),
+          timedEvents: List<CalendarEventEntity>.unmodifiable(timedEvents),
+          allDayEventOccurrences: List<CalendarEventOccurrence>.unmodifiable(
+            bucket.allDayEventOccurrences,
           ),
-          timedEvents: List<CalendarEventEntity>.unmodifiable(
-            bucket.timedEvents,
+          timedEventOccurrences: List<CalendarEventOccurrence>.unmodifiable(
+            bucket.timedEventOccurrences,
           ),
           tasks: List<TaskCalendarOccurrence>.unmodifiable(bucket.tasks),
           ongoingBeforeRangeEventIds: Set<String>.unmodifiable(
             bucket.ongoingBeforeRangeEventIds,
+          ),
+          ongoingBeforeRangeOccurrenceKeys: Set<String>.unmodifiable(
+            bucket.ongoingBeforeRangeOccurrenceKeys,
           ),
         ),
       );
@@ -363,10 +398,13 @@ class CalendarAgendaRangeHelper {
 class _MutableDayBucket {
   final CalendarDate date;
   final String dateIso;
-  final List<CalendarEventEntity> allDayEvents = <CalendarEventEntity>[];
-  final List<CalendarEventEntity> timedEvents = <CalendarEventEntity>[];
+  final List<CalendarEventOccurrence> allDayEventOccurrences =
+      <CalendarEventOccurrence>[];
+  final List<CalendarEventOccurrence> timedEventOccurrences =
+      <CalendarEventOccurrence>[];
   final List<TaskCalendarOccurrence> tasks = <TaskCalendarOccurrence>[];
   final Set<String> ongoingBeforeRangeEventIds = <String>{};
+  final Set<String> ongoingBeforeRangeOccurrenceKeys = <String>{};
 
   _MutableDayBucket(this.date, this.dateIso);
 }

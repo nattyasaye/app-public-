@@ -122,13 +122,7 @@ class CalendarReminderEngine {
     }
   }
 
-  static bool isRecurringEvent(CalendarEventEntity event) {
-    final normalized = event.recurrence?.trim().toLowerCase();
-    return normalized == 'daily' ||
-        normalized == 'weekly' ||
-        normalized == 'monthly' ||
-        normalized == 'yearly';
-  }
+  static bool isRecurringEvent(CalendarEventEntity event) => event.isRecurring;
 
   static String notificationKey(
     String eventId, {
@@ -293,24 +287,14 @@ class CalendarReminderEngine {
   static CalendarDate _addGregorianMonthsClamped(
     CalendarDate base,
     int monthsToAdd,
-  ) {
-    final zeroBasedMonth = (base.month - 1) + monthsToAdd;
-    final targetYear = base.year + (zeroBasedMonth ~/ 12);
-    final targetMonth = (zeroBasedMonth % 12) + 1;
-    final maxDay = CalendarEngine.daysInGregorianMonth(targetYear, targetMonth);
-    final targetDay = base.day <= maxDay ? base.day : maxDay;
-    return CalendarDate(year: targetYear, month: targetMonth, day: targetDay);
-  }
+  ) =>
+      CalendarEventRecurrence.addGregorianMonthsClamped(base, monthsToAdd);
 
   static CalendarDate _addGregorianYearsClamped(
     CalendarDate base,
     int yearsToAdd,
-  ) {
-    final targetYear = base.year + yearsToAdd;
-    final maxDay = CalendarEngine.daysInGregorianMonth(targetYear, base.month);
-    final targetDay = base.day <= maxDay ? base.day : maxDay;
-    return CalendarDate(year: targetYear, month: base.month, day: targetDay);
-  }
+  ) =>
+      CalendarEventRecurrence.addGregorianYearsClamped(base, yearsToAdd);
 
   /// Resolves the UTC trigger instant for [event] under `Africa/Addis_Ababa`
   /// (`UTC+3`), or `null` when `hasReminder` is `false`.

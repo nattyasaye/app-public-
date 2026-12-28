@@ -488,6 +488,8 @@ class AppStateManager extends ChangeNotifier {
     calendarController = CalendarController(
       repository: DriftCalendarRepository(db),
       notificationService: _notificationService,
+      readAppSetting: db.readAppSetting,
+      writeAppSetting: db.writeAppSetting,
       nowUtcProvider: _nowUtcProvider,
       onEventDeleted: _handleCalendarEventDeleted,
     );
@@ -989,7 +991,7 @@ class AppStateManager extends ChangeNotifier {
       projectsController.loadAll(),
       notesController.loadNotes(fromRestore: fromRestore),
       inboxController.loadItems(includeProcessed: true),
-      calendarController.loadAll(),
+      calendarController.loadAll(fromRestore: fromRestore),
     ]);
     _syncObservedFinanceLedgerBaseline();
     final rawReconfirmDate = await _db.readAppSetting(

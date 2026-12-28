@@ -45,6 +45,7 @@ class MultiDayEventInfo {
 
 class MonthCellEventIndicators {
   final List<CalendarEventEntity> events;
+  final List<CalendarEventOccurrence> occurrences;
   final bool hasEvents;
   final bool hasSingleDayEvents;
   final bool hasMultiDayEvents;
@@ -53,6 +54,7 @@ class MonthCellEventIndicators {
 
   const MonthCellEventIndicators({
     required this.events,
+    this.occurrences = const <CalendarEventOccurrence>[],
     required this.hasEvents,
     required this.hasSingleDayEvents,
     required this.hasMultiDayEvents,
@@ -65,12 +67,39 @@ class AgendaEventEntry {
   final CalendarEventEntity event;
   final String effectiveSortDateIso;
   final bool continuesFromBeforeWindow;
+  final CalendarDate? occurrenceStartDate;
+  final CalendarDate? occurrenceEndDate;
 
   const AgendaEventEntry({
     required this.event,
     required this.effectiveSortDateIso,
     required this.continuesFromBeforeWindow,
+    this.occurrenceStartDate,
+    this.occurrenceEndDate,
   });
+
+  CalendarDate get resolvedOccurrenceStart =>
+      occurrenceStartDate ?? event.startDate;
+
+  CalendarDate get resolvedOccurrenceEnd =>
+      occurrenceEndDate ?? event.endDate ?? event.startDate;
+
+  DateRange get resolvedOccurrenceRange =>
+      DateRange(start: resolvedOccurrenceStart, end: resolvedOccurrenceEnd);
+
+  CalendarEventOccurrence get occurrence => CalendarEventOccurrence(
+        event: event,
+        startDate: resolvedOccurrenceStart,
+        endDate: resolvedOccurrenceEnd,
+      );
+
+  (String, CalendarDate) get occurrenceIdentity =>
+      (event.id.trim(), resolvedOccurrenceStart);
+
+  String get occurrenceKey => occurrence.occurrenceKey;
+
+  bool get isProjectedOccurrence =>
+      occurrenceStartDate != null && occurrenceStartDate != event.startDate;
 }
 
 class AgendaEventFilterResult {
@@ -193,9 +222,14 @@ class CalendarViewHelpers {
   static MultiDayEventInfo describeMultiDayEvent(
     CalendarEventEntity event, {
     CalendarDate? targetDate,
+    DateRange? occurrenceRange,
   }) {
-    final start = event.startDate;
-    final end = event.endDate ?? start;
+    final resolvedRange = occurrenceRange ??
+        (targetDate != null
+            ? (event.occurrenceRangeOn(targetDate) ?? event.dateRange)
+            : event.dateRange);
+    final start = resolvedRange.start;
+    final end = resolvedRange.end;
     final spanDays = event.spanInDays;
     final isMultiDay = event.isMultiDay;
     final dateSpanLabel = formatShortDateSpan(start, end);
@@ -221,7 +255,7 @@ class CalendarViewHelpers {
 
     int? dayIndex;
     var position = MultiDayEventPosition.start;
-    if (targetDate != null && event.occursOn(targetDate)) {
+    if (targetDate != null && resolvedRange.contains(targetDate)) {
       dayIndex = targetDate.differenceInDays(start) + 1;
       if (dayIndex == 1) {
         position = MultiDayEventPosition.start;
@@ -277,6 +311,48 @@ class CalendarViewHelpers {
         (event.location?.toLowerCase().contains(q) ?? false);
   }
 
+  /// Returns distinct [CalendarEventOccurrence]s covering [day], preserving
+  /// overlapping multi-day recurring occurrences while suppressing true
+  /// duplicate `(event.id, occurrenceStartDate)` entries.
+  static List<CalendarEventOccurrence> filterEventOccurrencesForDay(
+    Iterable<CalendarEventEntity> events,
+    CalendarDate day, {
+    required String categoryFilter,
+    String searchQuery = '',
+  }) {
+    final seenIdentities = <(String, CalendarDate)>{};
+    final filtered = <CalendarEventOccurrence>[];
+
+    for (final ev in events) {
+      if (!matchesCategoryFilter(ev.category, categoryFilter)) continue;
+      if (!matchesSearchQuery(ev, searchQuery)) continue;
+      for (final occ in ev.occurrencesOn(day)) {
+        final trimmedId = ev.id.trim();
+        if (trimmedId.isNotEmpty && !seenIdentities.add(occ.identity)) {
+          continue;
+        }
+        filtered.add(occ);
+      }
+    }
+
+    filtered.sort((a, b) {
+      if (a.event.isAllDay && !b.event.isAllDay) return -1;
+      if (!a.event.isAllDay && b.event.isAllDay) return 1;
+      final timeCmp = (a.event.startTime ?? '00:00')
+          .compareTo(b.event.startTime ?? '00:00');
+      if (timeCmp != 0) return timeCmp;
+      final titleCmp = a.event.title.compareTo(b.event.title);
+      if (titleCmp != 0) return titleCmp;
+      final startCmp = a.startDate.compareTo(b.startDate);
+      if (startCmp != 0) return startCmp;
+      return a.event.id.compareTo(b.event.id);
+    });
+    return filtered;
+  }
+
+  /// Returns distinct matching stored [CalendarEventEntity] series occurring on
+  /// [day]. Callers requiring all overlapping multi-day recurring occurrences
+  /// must use [filterEventOccurrencesForDay].
   static List<CalendarEventEntity> filterEventsForDay(
     Iterable<CalendarEventEntity> events,
     CalendarDate day, {
@@ -305,37 +381,46 @@ class CalendarViewHelpers {
     CalendarDate day, {
     required String categoryFilter,
   }) {
-    final matching = events
-        .where(
-          (ev) =>
-              ev.occursOn(day) &&
-              matchesCategoryFilter(ev.category, categoryFilter),
-        )
-        .toList(growable: false);
+    final seenIdentities = <(String, CalendarDate)>{};
+    final matchingOccurrences = <CalendarEventOccurrence>[];
 
     var hasSingleDayEvents = false;
     var hasMultiDayEvents = false;
     var multiDayContinuesFromPrev = false;
     var multiDayContinuesToNext = false;
 
-    for (final ev in matching) {
-      if (ev.isMultiDay) {
-        hasMultiDayEvents = true;
-        final range = ev.dateRange;
-        if (range.start.isBefore(day)) {
-          multiDayContinuesFromPrev = true;
+    for (final ev in events) {
+      if (!matchesCategoryFilter(ev.category, categoryFilter)) continue;
+      for (final occ in ev.occurrencesOn(day)) {
+        final trimmedId = ev.id.trim();
+        if (trimmedId.isNotEmpty && !seenIdentities.add(occ.identity)) {
+          continue;
         }
-        if (range.end.isAfter(day)) {
-          multiDayContinuesToNext = true;
+        matchingOccurrences.add(occ);
+        if (ev.isMultiDay) {
+          hasMultiDayEvents = true;
+          if (occ.startDate.isBefore(day)) {
+            multiDayContinuesFromPrev = true;
+          }
+          if (occ.endDate.isAfter(day)) {
+            multiDayContinuesToNext = true;
+          }
+        } else {
+          hasSingleDayEvents = true;
         }
-      } else {
-        hasSingleDayEvents = true;
       }
     }
 
+    final matchingEvents = List<CalendarEventEntity>.unmodifiable(
+      matchingOccurrences.map((occ) => occ.event),
+    );
+
     return MonthCellEventIndicators(
-      events: matching,
-      hasEvents: matching.isNotEmpty,
+      events: matchingEvents,
+      occurrences: List<CalendarEventOccurrence>.unmodifiable(
+        matchingOccurrences,
+      ),
+      hasEvents: matchingOccurrences.isNotEmpty,
       hasSingleDayEvents: hasSingleDayEvents,
       hasMultiDayEvents: hasMultiDayEvents,
       multiDayContinuesFromPrev: multiDayContinuesFromPrev,
@@ -357,6 +442,7 @@ class CalendarViewHelpers {
     String searchQuery = '',
   }) {
     final inRange = <AgendaEventEntry>[];
+    final seenOccurrenceIdentities = <(String, CalendarDate)>{};
     var earlierCount = 0;
     var laterCount = 0;
     CalendarDate? latestEarlierDate;
@@ -366,29 +452,60 @@ class CalendarViewHelpers {
       if (!matchesCategoryFilter(ev.category, categoryFilter)) continue;
       if (!matchesSearchQuery(ev, searchQuery)) continue;
 
-      final evRange = ev.dateRange;
-      if (evRange.overlaps(range)) {
-        final continuesFromBeforeWindow = evRange.start.isBefore(range.start);
-        final effectiveDate =
-            continuesFromBeforeWindow ? range.start : evRange.start;
-        inRange.add(
-          AgendaEventEntry(
-            event: ev,
-            effectiveSortDateIso: effectiveDate.toIsoString(),
-            continuesFromBeforeWindow: continuesFromBeforeWindow,
-          ),
-        );
-      } else if (evRange.end.isBefore(range.start)) {
-        earlierCount += 1;
-        if (latestEarlierDate == null ||
-            evRange.start.isAfter(latestEarlierDate)) {
-          latestEarlierDate = evRange.start;
+      final occurrences = ev.occurrenceRangesInRange(range);
+      if (occurrences.isNotEmpty) {
+        final trimmedId = ev.id.trim();
+        for (final occRange in occurrences) {
+          if (trimmedId.isNotEmpty &&
+              !seenOccurrenceIdentities.add((trimmedId, occRange.start))) {
+            continue;
+          }
+          final continuesFromBeforeWindow = occRange.start.isBefore(
+            range.start,
+          );
+          final effectiveDate =
+              continuesFromBeforeWindow ? range.start : occRange.start;
+          inRange.add(
+            AgendaEventEntry(
+              event: ev,
+              effectiveSortDateIso: effectiveDate.toIsoString(),
+              continuesFromBeforeWindow: continuesFromBeforeWindow,
+              occurrenceStartDate: occRange.start,
+              occurrenceEndDate: occRange.end,
+            ),
+          );
         }
-      } else if (evRange.start.isAfter(range.end)) {
-        laterCount += 1;
-        if (earliestLaterDate == null ||
-            evRange.start.isBefore(earliestLaterDate)) {
-          earliestLaterDate = evRange.start;
+      } else if (!ev.isRecurring) {
+        final evRange = ev.dateRange;
+        if (evRange.end.isBefore(range.start)) {
+          earlierCount += 1;
+          if (latestEarlierDate == null ||
+              evRange.start.isAfter(latestEarlierDate)) {
+            latestEarlierDate = evRange.start;
+          }
+        } else if (evRange.start.isAfter(range.end)) {
+          laterCount += 1;
+          if (earliestLaterDate == null ||
+              evRange.start.isBefore(earliestLaterDate)) {
+            earliestLaterDate = evRange.start;
+          }
+        }
+      } else {
+        final earlierStart = ev.latestOccurrenceStartBefore(range.start);
+        if (earlierStart != null) {
+          earlierCount += 1;
+          if (latestEarlierDate == null ||
+              earlierStart.isAfter(latestEarlierDate)) {
+            latestEarlierDate = earlierStart;
+          }
+        }
+        final laterStart = ev.nextOccurrenceStartAfter(range.end);
+        if (laterStart != null) {
+          laterCount += 1;
+          if (earliestLaterDate == null ||
+              laterStart.isBefore(earliestLaterDate)) {
+            earliestLaterDate = laterStart;
+          }
         }
       }
     }
@@ -398,7 +515,14 @@ class CalendarViewHelpers {
       if (dateCmp != 0) return dateCmp;
       final aTime = a.event.isAllDay ? '00:00' : (a.event.startTime ?? '00:00');
       final bTime = b.event.isAllDay ? '00:00' : (b.event.startTime ?? '00:00');
-      return aTime.compareTo(bTime);
+      final timeCmp = aTime.compareTo(bTime);
+      if (timeCmp != 0) return timeCmp;
+      final titleCmp = a.event.title.compareTo(b.event.title);
+      if (titleCmp != 0) return titleCmp;
+      final startCmp =
+          a.resolvedOccurrenceStart.compareTo(b.resolvedOccurrenceStart);
+      if (startCmp != 0) return startCmp;
+      return a.event.id.compareTo(b.event.id);
     });
 
     return AgendaEventFilterResult(
@@ -659,6 +783,36 @@ class CalendarViewHelpers {
     return date.addDays(deltaWeeks * 7);
   }
 
+  static DayEventOccurrenceSplit groupEventOccurrencesForDaySplit(
+    Iterable<CalendarEventEntity> events,
+    CalendarDate day, {
+    required String categoryFilter,
+    String searchQuery = '',
+  }) {
+    final filtered = filterEventOccurrencesForDay(
+      events,
+      day,
+      categoryFilter: categoryFilter,
+      searchQuery: searchQuery,
+    );
+    final allDayOccurrences = <CalendarEventOccurrence>[];
+    final timedOccurrences = <CalendarEventOccurrence>[];
+    for (final occ in filtered) {
+      final ev = occ.event;
+      if (ev.isAllDay || ev.startTime == null || ev.startTime!.trim().isEmpty) {
+        allDayOccurrences.add(occ);
+      } else {
+        timedOccurrences.add(occ);
+      }
+    }
+    return DayEventOccurrenceSplit(
+      allDayOccurrences:
+          List<CalendarEventOccurrence>.unmodifiable(allDayOccurrences),
+      timedOccurrences:
+          List<CalendarEventOccurrence>.unmodifiable(timedOccurrences),
+    );
+  }
+
   static DayEventSplit groupEventsForDaySplit(
     Iterable<CalendarEventEntity> events,
     CalendarDate day, {
@@ -761,4 +915,20 @@ class DayEventSplit {
     required this.allDayEvents,
     required this.timedEvents,
   });
+}
+
+class DayEventOccurrenceSplit {
+  final List<CalendarEventOccurrence> allDayOccurrences;
+  final List<CalendarEventOccurrence> timedOccurrences;
+
+  const DayEventOccurrenceSplit({
+    required this.allDayOccurrences,
+    required this.timedOccurrences,
+  });
+
+  List<CalendarEventEntity> get allDayEvents =>
+      allDayOccurrences.map((occ) => occ.event).toList(growable: false);
+
+  List<CalendarEventEntity> get timedEvents =>
+      timedOccurrences.map((occ) => occ.event).toList(growable: false);
 }

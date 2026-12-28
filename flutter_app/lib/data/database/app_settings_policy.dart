@@ -43,6 +43,7 @@ class AppSettingsBackupPolicy {
     'calendar_display_mode',
     'default_currency',
     'calendar_preference',
+    'calendar_preferences_v1',
     'daywell_finance_planning_horizon',
     'daywell_finance_overview_period_mode_v1',
     'daywell_finance_legacy_non_etb_notice_dismissed_v1',

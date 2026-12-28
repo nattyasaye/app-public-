@@ -98,7 +98,7 @@ class DriftCalendarRepository implements ICalendarRepository {
   Future<CalendarEventEntity> updateEvent(CalendarEventEntity event) async {
     final now = EthiopiaClock.nowUtc();
     final trimmedTitle = event.title.trim();
-    await (_db.update(_db.calendarEvents)
+    final updatedRows = await (_db.update(_db.calendarEvents)
           ..where((tbl) => tbl.id.equals(event.id)))
         .write(
       CalendarEventsCompanion(
@@ -117,6 +117,9 @@ class DriftCalendarRepository implements ICalendarRepository {
         updatedAt: Value(now),
       ),
     );
+    if (updatedRows == 0) {
+      throw StateError('Calendar event not found: ${event.id}');
+    }
     return event.copyWith(
       title: trimmedTitle.isEmpty ? 'Untitled Event' : trimmedTitle,
       updatedAt: now,

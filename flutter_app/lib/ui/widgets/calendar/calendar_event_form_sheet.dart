@@ -61,9 +61,17 @@ Future<void> showCalendarEventFormSheet({
   final initialEndTime = endTime;
   final initialCategory = category;
   final initialHasReminder = hasReminder;
+  final pendingCreateId =
+      isEditing ? null : calendarController.generateEventId();
+  final scrollCtrl = ScrollController();
   var didCommitOrDelete = false;
+  var isSaving = false;
   var isPromptingDiscard = false;
   var lastDirty = false;
+  String? saveError;
+  String? saveErrorTitle;
+  var hasCreateConflict = false;
+  var hasDeleteError = false;
   var showMoreDetails =
       isEditing && (endDate != null || notesCtrl.text.trim().isNotEmpty);
 
@@ -107,14 +115,33 @@ Future<void> showCalendarEventFormSheet({
   }
 
   var scopeAttached = false;
+  var controllersDisposed = false;
   void disposeControllers() {
+    if (controllersDisposed) return;
+    controllersDisposed = true;
     titleCtrl.dispose();
     notesCtrl.dispose();
+    scrollCtrl.dispose();
+  }
+
+  void scrollToErrorBanner() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!scrollCtrl.hasClients) return;
+      unawaited(
+        scrollCtrl.animateTo(
+          0,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        ),
+      );
+    });
   }
 
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
+    isDismissible: true,
+    enableDrag: false,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(
         top: Radius.circular(SharedDesignTokens.radiusSheet),
@@ -138,62 +165,148 @@ Future<void> showCalendarEventFormSheet({
                     CalendarNotificationPermissionStatus.denied;
 
             Future<bool> commitEvent({bool popModal = true}) async {
+              if (isSaving || didCommitOrDelete) return false;
               final title = titleCtrl.text.trim();
               if (title.isEmpty) {
-                setModalState(
-                  () => titleError = 'Event title is required',
-                );
+                calendarController.clearWriteError();
+                saveError = null;
+                saveErrorTitle = null;
+                hasCreateConflict = false;
+                hasDeleteError = false;
+                if (ctx.mounted && modalContext.mounted) {
+                  setModalState(
+                    () => titleError = 'Event title is required',
+                  );
+                }
                 return false;
               }
               if (!isAllDay && (endDate == null || endDate == eventDate)) {
                 final startTod = DayTimeOfDay.parse(startTime);
                 final endTod = DayTimeOfDay.parse(endTime);
                 if (endTod < startTod) {
-                  setModalState(
-                    () => timeError = 'End time cannot precede start time',
-                  );
+                  calendarController.clearWriteError();
+                  saveError = null;
+                  saveErrorTitle = null;
+                  hasCreateConflict = false;
+                  hasDeleteError = false;
+                  if (ctx.mounted && modalContext.mounted) {
+                    setModalState(
+                      () => timeError = 'End time cannot precede start time',
+                    );
+                  }
                   return false;
                 }
               }
-              final trimmedNotes = notesCtrl.text.trim();
-              if (existingEvent != null) {
-                final updated = existingEvent.copyWith(
-                  title: title,
-                  dateIso: eventDate.toIsoString(),
-                  endDateIso: endDate?.toIsoString(),
-                  clearEndDate: endDate == null,
-                  startTime: isAllDay ? null : startTime,
-                  endTime: isAllDay ? null : endTime,
-                  clearStartTime: isAllDay,
-                  clearEndTime: isAllDay,
-                  isAllDay: isAllDay,
-                  category: category,
-                  hasReminder: hasReminder,
-                  notes: trimmedNotes.isEmpty ? null : trimmedNotes,
-                  clearNotes: trimmedNotes.isEmpty,
-                );
-                await calendarController.updateEvent(updated);
+              if (ctx.mounted && modalContext.mounted) {
+                setModalState(() {
+                  isSaving = true;
+                  saveError = null;
+                  saveErrorTitle = null;
+                  hasCreateConflict = false;
+                  hasDeleteError = false;
+                });
               } else {
-                await calendarController.createEvent(
-                  title: title,
-                  dateIso: eventDate.toIsoString(),
-                  endDateIso: endDate?.toIsoString(),
-                  startTime: isAllDay ? null : startTime,
-                  endTime: isAllDay ? null : endTime,
-                  isAllDay: isAllDay,
-                  category: category,
-                  hasReminder: hasReminder,
-                  notes: trimmedNotes.isEmpty ? null : trimmedNotes,
-                );
-                calendarController.setSelectedCalendarDate(eventDate);
+                isSaving = true;
+                saveError = null;
+                saveErrorTitle = null;
+                hasCreateConflict = false;
+                hasDeleteError = false;
               }
-              didCommitOrDelete = true;
-              if (popModal && ctx.mounted) Navigator.pop(ctx);
-              return true;
+              final trimmedNotes = notesCtrl.text.trim();
+              try {
+                bool saved;
+                if (existingEvent != null) {
+                  final updated = existingEvent.copyWith(
+                    title: title,
+                    dateIso: eventDate.toIsoString(),
+                    endDateIso: endDate?.toIsoString(),
+                    clearEndDate: endDate == null,
+                    startTime: isAllDay ? null : startTime,
+                    endTime: isAllDay ? null : endTime,
+                    clearStartTime: isAllDay,
+                    clearEndTime: isAllDay,
+                    isAllDay: isAllDay,
+                    category: category,
+                    hasReminder: hasReminder,
+                    notes: trimmedNotes.isEmpty ? null : trimmedNotes,
+                    clearNotes: trimmedNotes.isEmpty,
+                  );
+                  saved = await calendarController.updateEvent(updated);
+                } else {
+                  final created = await calendarController.createEvent(
+                    id: pendingCreateId,
+                    title: title,
+                    dateIso: eventDate.toIsoString(),
+                    endDateIso: endDate?.toIsoString(),
+                    startTime: isAllDay ? null : startTime,
+                    endTime: isAllDay ? null : endTime,
+                    isAllDay: isAllDay,
+                    category: category,
+                    hasReminder: hasReminder,
+                    notes: trimmedNotes.isEmpty ? null : trimmedNotes,
+                  );
+                  saved = created != null;
+                  if (saved) {
+                    calendarController.setSelectedCalendarDate(eventDate);
+                  }
+                }
+                if (!saved) {
+                  final isConflict = !isEditing &&
+                      calendarController.lastCreateConflictEvent != null;
+                  final message = calendarController.lastWriteErrorMessage ??
+                      (isEditing
+                          ? 'Could not save changes. Your edits are still here. Please try again.'
+                          : 'Could not save this event. Your entered details are still here. Please try again.');
+                  final errTitle = isConflict
+                      ? 'Earlier version already saved'
+                      : (isEditing
+                          ? 'Could not save changes'
+                          : 'Could not add event');
+                  if (ctx.mounted && modalContext.mounted) {
+                    setModalState(() {
+                      saveError = message;
+                      saveErrorTitle = errTitle;
+                      hasCreateConflict = isConflict;
+                      hasDeleteError = false;
+                      isSaving = false;
+                    });
+                    scrollToErrorBanner();
+                  }
+                  return false;
+                }
+                didCommitOrDelete = true;
+                if (popModal && ctx.mounted) Navigator.pop(ctx);
+                return true;
+              } catch (_) {
+                final message = isEditing
+                    ? 'Could not save changes. Your edits are still here. Please try again.'
+                    : 'Could not save this event. Your entered details are still here. Please try again.';
+                if (ctx.mounted && modalContext.mounted) {
+                  setModalState(() {
+                    saveError = message;
+                    saveErrorTitle = isEditing
+                        ? 'Could not save changes'
+                        : 'Could not add event';
+                    hasCreateConflict = false;
+                    isSaving = false;
+                  });
+                  scrollToErrorBanner();
+                }
+                return false;
+              } finally {
+                if (isSaving && !didCommitOrDelete) {
+                  isSaving = false;
+                  if (ctx.mounted && modalContext.mounted) {
+                    setModalState(() {});
+                  }
+                }
+              }
             }
 
             Future<bool> confirmNavigateToNote() async {
-              if (isPromptingDiscard || didCommitOrDelete) return false;
+              if (isSaving || isPromptingDiscard || didCommitOrDelete) {
+                return false;
+              }
               if (!hasUnsavedChanges()) return true;
               isPromptingDiscard = true;
               try {
@@ -217,7 +330,7 @@ Future<void> showCalendarEventFormSheet({
             }
 
             Future<void> handleAttemptPop() async {
-              if (isPromptingDiscard || didCommitOrDelete) return;
+              if (isSaving || isPromptingDiscard || didCommitOrDelete) return;
               if (!hasUnsavedChanges()) {
                 if (ctx.mounted) Navigator.pop(ctx);
                 return;
@@ -246,7 +359,7 @@ Future<void> showCalendarEventFormSheet({
             }
 
             return PopScope<Object?>(
-              canPop: !dirty,
+              canPop: !dirty && !isSaving,
               onPopInvokedWithResult: (bool didPop, Object? _) {
                 if (!didPop) {
                   unawaited(handleAttemptPop());
@@ -261,6 +374,7 @@ Future<void> showCalendarEventFormSheet({
                       SharedDesignTokens.spacingMd,
                 ),
                 child: SingleChildScrollView(
+                  controller: scrollCtrl,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -269,6 +383,27 @@ Future<void> showCalendarEventFormSheet({
                         isEditing ? 'Edit Event' : 'Add Event',
                         style: Theme.of(modalContext).textTheme.titleLarge,
                       ),
+                      if (saveError != null) ...[
+                        const SizedBox(
+                          height: SharedDesignTokens.spacingCompact,
+                        ),
+                        DaywellStatusBanner(
+                          tone: DaywellStatusTone.error,
+                          liveRegion: true,
+                          title: saveErrorTitle ??
+                              (isEditing
+                                  ? 'Could not save changes'
+                                  : 'Could not add event'),
+                          message: saveError!,
+                          actionLabel: (hasCreateConflict || hasDeleteError)
+                              ? null
+                              : 'Retry',
+                          onActionPressed:
+                              (isSaving || hasCreateConflict || hasDeleteError)
+                                  ? null
+                                  : () => unawaited(commitEvent()),
+                        ),
+                      ],
                       const SizedBox(
                         height: SharedDesignTokens.spacingCompact,
                       ),
@@ -301,7 +436,9 @@ Future<void> showCalendarEventFormSheet({
                               leadingIcon: Icons.calendar_today_outlined,
                               onPressed: () async {
                                 final picked = await pickDate(eventDate);
-                                if (picked != null) {
+                                if (picked != null &&
+                                    ctx.mounted &&
+                                    modalContext.mounted) {
                                   setModalState(() {
                                     eventDate = picked;
                                     if (endDate != null &&
@@ -355,7 +492,9 @@ Future<void> showCalendarEventFormSheet({
                                 leadingIcon: Icons.schedule_outlined,
                                 onPressed: () async {
                                   final picked = await pickTime(startTime);
-                                  if (picked != null) {
+                                  if (picked != null &&
+                                      ctx.mounted &&
+                                      modalContext.mounted) {
                                     setModalState(() {
                                       startTime = picked;
                                       timeError = null;
@@ -373,7 +512,9 @@ Future<void> showCalendarEventFormSheet({
                                 leadingIcon: Icons.schedule,
                                 onPressed: () async {
                                   final picked = await pickTime(endTime);
-                                  if (picked != null) {
+                                  if (picked != null &&
+                                      ctx.mounted &&
+                                      modalContext.mounted) {
                                     setModalState(() {
                                       endTime = picked;
                                       timeError = null;
@@ -490,7 +631,9 @@ Future<void> showCalendarEventFormSheet({
                                 final picked =
                                     await pickDate(endDate ?? eventDate);
                                 if (picked != null &&
-                                    !picked.isBefore(eventDate)) {
+                                    !picked.isBefore(eventDate) &&
+                                    ctx.mounted &&
+                                    modalContext.mounted) {
                                   setModalState(() => endDate = picked);
                                 }
                               },
@@ -544,23 +687,79 @@ Future<void> showCalendarEventFormSheet({
                               variant: DaywellButtonVariant.destructive,
                               size: DaywellButtonSize.compact,
                               leadingIcon: Icons.delete_outline,
-                              onPressed: () async {
-                                final confirmed =
-                                    await DaywellConfirmationDialog.show(
-                                  modalContext,
-                                  title: 'Delete event?',
-                                  message:
-                                      'Delete "${existingEvent.title}" from Calendar?',
-                                  confirmLabel: 'Delete',
-                                  isDestructive: true,
-                                  icon: Icons.delete_outline,
-                                );
-                                if (!confirmed) return;
-                                await calendarController
-                                    .deleteEvent(existingEvent.id);
-                                didCommitOrDelete = true;
-                                if (ctx.mounted) Navigator.pop(ctx);
-                              },
+                              onPressed: isSaving
+                                  ? null
+                                  : () async {
+                                      final confirmed =
+                                          await DaywellConfirmationDialog.show(
+                                        modalContext,
+                                        title: 'Delete event?',
+                                        message:
+                                            'Delete "${existingEvent.title}" from Calendar?',
+                                        confirmLabel: 'Delete',
+                                        isDestructive: true,
+                                        icon: Icons.delete_outline,
+                                      );
+                                      if (!confirmed ||
+                                          isSaving ||
+                                          didCommitOrDelete ||
+                                          !ctx.mounted ||
+                                          !modalContext.mounted) {
+                                        return;
+                                      }
+                                      setModalState(() {
+                                        isSaving = true;
+                                        saveError = null;
+                                        saveErrorTitle = null;
+                                        hasCreateConflict = false;
+                                        hasDeleteError = false;
+                                      });
+                                      try {
+                                        final deleted = await calendarController
+                                            .deleteEvent(existingEvent.id);
+                                        if (!deleted) {
+                                          if (ctx.mounted &&
+                                              modalContext.mounted) {
+                                            setModalState(() {
+                                              saveError = calendarController
+                                                      .lastWriteErrorMessage ??
+                                                  'Could not delete this event. Please try again.';
+                                              saveErrorTitle =
+                                                  'Could not delete event';
+                                              hasCreateConflict = false;
+                                              hasDeleteError = true;
+                                              isSaving = false;
+                                            });
+                                            scrollToErrorBanner();
+                                          }
+                                          return;
+                                        }
+                                        didCommitOrDelete = true;
+                                        if (ctx.mounted) Navigator.pop(ctx);
+                                      } catch (_) {
+                                        if (ctx.mounted &&
+                                            modalContext.mounted) {
+                                          setModalState(() {
+                                            saveError =
+                                                'Could not delete this event. Please try again.';
+                                            saveErrorTitle =
+                                                'Could not delete event';
+                                            hasCreateConflict = false;
+                                            hasDeleteError = true;
+                                            isSaving = false;
+                                          });
+                                          scrollToErrorBanner();
+                                        }
+                                      } finally {
+                                        if (isSaving && !didCommitOrDelete) {
+                                          isSaving = false;
+                                          if (ctx.mounted &&
+                                              modalContext.mounted) {
+                                            setModalState(() {});
+                                          }
+                                        }
+                                      }
+                                    },
                             )
                           else
                             const SizedBox.shrink(),
@@ -570,8 +769,11 @@ Future<void> showCalendarEventFormSheet({
                                 label: 'Cancel',
                                 variant: DaywellButtonVariant.text,
                                 size: DaywellButtonSize.compact,
-                                onPressed: () =>
-                                    unawaited(Navigator.of(ctx).maybePop()),
+                                onPressed: isSaving
+                                    ? null
+                                    : () => unawaited(
+                                          Navigator.of(ctx).maybePop(),
+                                        ),
                               ),
                               const SizedBox(
                                 width: SharedDesignTokens.spacingSm,
@@ -580,7 +782,10 @@ Future<void> showCalendarEventFormSheet({
                                 label: isEditing ? 'Save' : 'Add Event',
                                 variant: DaywellButtonVariant.primary,
                                 size: DaywellButtonSize.compact,
-                                onPressed: () => unawaited(commitEvent()),
+                                isLoading: isSaving,
+                                onPressed: isSaving
+                                    ? null
+                                    : () => unawaited(commitEvent()),
                               ),
                             ],
                           ),

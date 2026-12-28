@@ -30,6 +30,7 @@ class CalendarDayScheduleSection extends StatelessWidget {
   final CalendarDate today;
   final CalendarSystem primarySystem;
   final List<CalendarEventEntity> dayEvents;
+  final List<CalendarEventOccurrence>? dayOccurrences;
   final List<TaskCalendarOccurrence> dayTasks;
   final List<NoteEntity>? notes;
   final bool isRhythmLoading;
@@ -50,6 +51,7 @@ class CalendarDayScheduleSection extends StatelessWidget {
     required this.today,
     required this.primarySystem,
     required this.dayEvents,
+    this.dayOccurrences,
     required this.dayTasks,
     this.notes,
     this.isRhythmLoading = false,
@@ -71,8 +73,25 @@ class CalendarDayScheduleSection extends StatelessWidget {
     final inspection = selectedRhythmInspection;
     final errorMessage = rhythmErrorMessage;
 
-    final timeline = CalendarDayTimelineHelper.buildDayTimeline(
-      dayEvents: dayEvents,
+    final effectiveOccurrences = dayOccurrences != null
+        ? CalendarDayTimelineHelper.deduplicateEventOccurrences(
+            dayOccurrences!,
+          )
+        : CalendarDayTimelineHelper.deduplicateEventOccurrences(
+            dayEvents.expand((ev) {
+              final onDay = ev.occurrencesOn(selectedDate);
+              if (onDay.isNotEmpty) return onDay;
+              return <CalendarEventOccurrence>[
+                CalendarEventOccurrence(
+                  event: ev,
+                  startDate: ev.startDate,
+                  endDate: ev.endDate ?? ev.startDate,
+                ),
+              ];
+            }),
+          );
+    final timeline = CalendarDayTimelineHelper.buildDayTimelineForOccurrences(
+      dayOccurrences: effectiveOccurrences,
       date: selectedDate,
     );
     final uniqueTasks = CalendarDayTimelineHelper.deduplicateTasks(dayTasks);
@@ -126,13 +145,13 @@ class CalendarDayScheduleSection extends StatelessWidget {
               onEmptyAction: onAddEvent,
             )
           else ...[
-            for (final ev
-                in CalendarDayTimelineHelper.deduplicateEvents(dayEvents))
+            for (final occ in effectiveOccurrences)
               CalendarEventCard(
-                event: ev,
+                event: occ.event,
+                occurrence: occ,
                 notes: notes,
                 forDate: selectedDate,
-                onTap: () => onEditEvent(ev),
+                onTap: () => onEditEvent(occ.event),
               ),
             for (final occ in uniqueTasks)
               CalendarTaskOccurrenceCard(
@@ -194,12 +213,13 @@ class CalendarDayScheduleSection extends StatelessWidget {
         if (timeline.allDayEvents.isNotEmpty) ...[
           _buildSectionLabel(context, 'ALL-DAY & MULTI-DAY'),
           const SizedBox(height: SharedDesignTokens.spacingXs),
-          for (final ev in timeline.allDayEvents)
+          for (final occ in timeline.allDayOccurrences)
             CalendarEventCard(
-              event: ev,
+              event: occ.event,
+              occurrence: occ,
               notes: notes,
               forDate: selectedDate,
-              onTap: () => onEditEvent(ev),
+              onTap: () => onEditEvent(occ.event),
             ),
         ],
         if (timeline.timedClusters.isNotEmpty) ...[

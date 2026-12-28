@@ -146,11 +146,13 @@ class CalendarWorkspaceContent extends StatelessWidget {
     final hasActiveSearchQuery = searchQuery.trim().isNotEmpty;
     final showHeaderSearchBar =
         isSearchExpanded || hasActiveSearchQuery || viewMode == 'agenda';
-    final dayEvents = CalendarViewHelpers.filterEventsForDay(
+    final dayOccurrences = CalendarViewHelpers.filterEventOccurrencesForDay(
       calendarState.events,
       selectedDate,
       categoryFilter: effectiveCategoryFilter,
     );
+    final dayEvents =
+        dayOccurrences.map((occ) => occ.event).toList(growable: false);
     final dayTasks = TaskCalendarEngine.occurrencesOnDate(
       monthOccurrences,
       selectedDate,
@@ -332,6 +334,7 @@ class CalendarWorkspaceContent extends StatelessWidget {
                     today: today,
                     primarySystem: primarySystem,
                     dayEvents: dayEvents,
+                    dayOccurrences: dayOccurrences,
                     dayTasks: dayTasks,
                     notes: notes,
                     isRhythmLoading: rhythmState?.isLoading == true,
@@ -370,6 +373,7 @@ class CalendarWorkspaceContent extends StatelessWidget {
                     today: today,
                     primarySystem: primarySystem,
                     dayEvents: dayEvents,
+                    dayOccurrences: dayOccurrences,
                     dayTasks: dayTasks,
                     notes: notes,
                     isRhythmLoading: rhythmState?.isLoading == true,

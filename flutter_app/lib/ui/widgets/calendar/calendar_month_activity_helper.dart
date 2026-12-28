@@ -35,6 +35,7 @@ class CalendarMonthPillItem {
   final String? category;
   final String? timeLabel;
   final CalendarEventEntity? event;
+  final CalendarEventOccurrence? eventOccurrence;
   final TaskCalendarOccurrence? taskOccurrence;
 
   const CalendarMonthPillItem({
@@ -48,6 +49,7 @@ class CalendarMonthPillItem {
     this.category,
     this.timeLabel,
     this.event,
+    this.eventOccurrence,
     this.taskOccurrence,
   });
 }
@@ -69,6 +71,8 @@ class CalendarDayActivity {
   final MonthCellEventIndicators eventIndicators;
   final List<CalendarEventEntity> allDayEvents;
   final List<CalendarEventEntity> timedEvents;
+  final List<CalendarEventOccurrence> allDayEventOccurrences;
+  final List<CalendarEventOccurrence> timedEventOccurrences;
   final List<TaskCalendarOccurrence> storedTasks;
   final List<TaskCalendarOccurrence> projectedTasks;
   final List<CalendarMonthPillItem> items;
@@ -80,6 +84,8 @@ class CalendarDayActivity {
     required this.eventIndicators,
     required this.allDayEvents,
     required this.timedEvents,
+    this.allDayEventOccurrences = const <CalendarEventOccurrence>[],
+    this.timedEventOccurrences = const <CalendarEventOccurrence>[],
     required this.storedTasks,
     required this.projectedTasks,
     required this.items,
@@ -193,43 +199,50 @@ class CalendarMonthActivityHelper {
       categoryFilter: categoryFilter,
     );
 
-    final seenEventIds = <String>{};
-    final uniqueEvents = <CalendarEventEntity>[];
+    final seenOccurrenceIdentities = <(String, CalendarDate)>{};
+    final uniqueOccurrences = <CalendarEventOccurrence>[];
     var hasSingleDayEvents = false;
     var hasMultiDayEvents = false;
     var multiDayContinuesFromPrev = false;
     var multiDayContinuesToNext = false;
 
-    for (final ev in rawIndicators.events) {
+    for (final occ in rawIndicators.occurrences) {
+      final ev = occ.event;
       final id = ev.id.trim();
       if (id.isEmpty || ev.title.trim().isEmpty) continue;
-      if (!seenEventIds.add(id)) continue;
-      uniqueEvents.add(ev);
+      if (!seenOccurrenceIdentities.add(occ.identity)) continue;
+      uniqueOccurrences.add(occ);
       if (ev.isMultiDay) {
         hasMultiDayEvents = true;
-        final range = ev.dateRange;
-        if (range.start.isBefore(date)) multiDayContinuesFromPrev = true;
-        if (range.end.isAfter(date)) multiDayContinuesToNext = true;
+        if (occ.startDate.isBefore(date)) multiDayContinuesFromPrev = true;
+        if (occ.endDate.isAfter(date)) multiDayContinuesToNext = true;
       } else {
         hasSingleDayEvents = true;
       }
     }
 
-    uniqueEvents.sort((a, b) {
-      final aAllDay = isAllDayEvent(a);
-      final bAllDay = isAllDayEvent(b);
+    uniqueOccurrences.sort((a, b) {
+      final aAllDay = isAllDayEvent(a.event);
+      final bAllDay = isAllDayEvent(b.event);
       if (aAllDay && !bAllDay) return -1;
       if (!aAllDay && bAllDay) return 1;
-      return (a.startTime ?? '00:00').compareTo(b.startTime ?? '00:00');
+      final timeCmp = (a.event.startTime ?? '00:00')
+          .compareTo(b.event.startTime ?? '00:00');
+      if (timeCmp != 0) return timeCmp;
+      final titleCmp = a.event.title.compareTo(b.event.title);
+      if (titleCmp != 0) return titleCmp;
+      final startCmp = a.startDate.compareTo(b.startDate);
+      if (startCmp != 0) return startCmp;
+      return a.event.id.compareTo(b.event.id);
     });
 
-    final allDayEvents = <CalendarEventEntity>[];
-    final timedEvents = <CalendarEventEntity>[];
-    for (final ev in uniqueEvents) {
-      if (isAllDayEvent(ev)) {
-        allDayEvents.add(ev);
+    final allDayOccurrences = <CalendarEventOccurrence>[];
+    final timedOccurrences = <CalendarEventOccurrence>[];
+    for (final occ in uniqueOccurrences) {
+      if (isAllDayEvent(occ.event)) {
+        allDayOccurrences.add(occ);
       } else {
-        timedEvents.add(ev);
+        timedOccurrences.add(occ);
       }
     }
 
@@ -261,14 +274,16 @@ class CalendarMonthActivityHelper {
     }
 
     final items = <CalendarMonthPillItem>[];
-    for (final ev in uniqueEvents) {
+    for (final occ in uniqueOccurrences) {
+      final ev = occ.event;
       final multi = CalendarViewHelpers.describeMultiDayEvent(
         ev,
         targetDate: date,
+        occurrenceRange: occ.range,
       );
       items.add(
         CalendarMonthPillItem(
-          id: 'evt:${ev.id}',
+          id: 'evt:${occ.occurrenceKey}',
           title: ev.title,
           isEvent: true,
           isAllDay: isAllDayEvent(ev),
@@ -278,6 +293,7 @@ class CalendarMonthActivityHelper {
           category: ev.category,
           timeLabel: multi.contextTimeLabel,
           event: ev,
+          eventOccurrence: occ,
         ),
       );
     }
@@ -312,9 +328,19 @@ class CalendarMonthActivityHelper {
       );
     }
 
+    final uniqueEvents =
+        uniqueOccurrences.map((occ) => occ.event).toList(growable: false);
+    final allDayEvents =
+        allDayOccurrences.map((occ) => occ.event).toList(growable: false);
+    final timedEvents =
+        timedOccurrences.map((occ) => occ.event).toList(growable: false);
+
     final indicators = MonthCellEventIndicators(
       events: List<CalendarEventEntity>.unmodifiable(uniqueEvents),
-      hasEvents: uniqueEvents.isNotEmpty,
+      occurrences: List<CalendarEventOccurrence>.unmodifiable(
+        uniqueOccurrences,
+      ),
+      hasEvents: uniqueOccurrences.isNotEmpty,
       hasSingleDayEvents: hasSingleDayEvents,
       hasMultiDayEvents: hasMultiDayEvents,
       multiDayContinuesFromPrev: multiDayContinuesFromPrev,
@@ -322,13 +348,17 @@ class CalendarMonthActivityHelper {
     );
 
     final total =
-        uniqueEvents.length + storedTasks.length + projectedTasks.length;
+        uniqueOccurrences.length + storedTasks.length + projectedTasks.length;
 
     return CalendarDayActivity(
       date: date,
       eventIndicators: indicators,
       allDayEvents: List<CalendarEventEntity>.unmodifiable(allDayEvents),
       timedEvents: List<CalendarEventEntity>.unmodifiable(timedEvents),
+      allDayEventOccurrences:
+          List<CalendarEventOccurrence>.unmodifiable(allDayOccurrences),
+      timedEventOccurrences:
+          List<CalendarEventOccurrence>.unmodifiable(timedOccurrences),
       storedTasks: List<TaskCalendarOccurrence>.unmodifiable(storedTasks),
       projectedTasks: List<TaskCalendarOccurrence>.unmodifiable(projectedTasks),
       items: List<CalendarMonthPillItem>.unmodifiable(items),

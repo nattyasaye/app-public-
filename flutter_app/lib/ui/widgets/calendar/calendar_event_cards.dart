@@ -16,6 +16,7 @@ import 'calendar_style_helpers.dart';
 /// metadata, category badge, reminder indicator, and linked Notes count.
 class CalendarEventCard extends StatelessWidget {
   final CalendarEventEntity event;
+  final CalendarEventOccurrence? occurrence;
   final List<NoteEntity>? notes;
   final bool showDateChip;
   final CalendarDate? forDate;
@@ -25,6 +26,7 @@ class CalendarEventCard extends StatelessWidget {
   const CalendarEventCard({
     super.key,
     required this.event,
+    this.occurrence,
     this.notes,
     this.showDateChip = false,
     this.forDate,
@@ -41,6 +43,7 @@ class CalendarEventCard extends StatelessWidget {
     final multiDay = CalendarViewHelpers.describeMultiDayEvent(
       event,
       targetDate: forDate,
+      occurrenceRange: occurrence?.range,
     );
 
     final linkedNotesCount = notes != null
@@ -73,14 +76,14 @@ class CalendarEventCard extends StatelessWidget {
                 child: Column(
                   children: [
                     Text(
-                      event.startDate.gregorianShortMonthName.toUpperCase(),
+                      multiDay.startDate.gregorianShortMonthName.toUpperCase(),
                       style: textTheme.labelSmall?.copyWith(
                         color: semantic.textMuted,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                     Text(
-                      '${event.startDate.day}',
+                      '${multiDay.startDate.day}',
                       style: textTheme.titleSmall?.copyWith(
                         color: semantic.textPrimary,
                         fontWeight: FontWeight.w700,
@@ -88,8 +91,8 @@ class CalendarEventCard extends StatelessWidget {
                     ),
                     if (multiDay.isMultiDay)
                       Text(
-                        event.startDate.month == multiDay.endDate.month &&
-                                event.startDate.year == multiDay.endDate.year
+                        multiDay.startDate.month == multiDay.endDate.month &&
+                                multiDay.startDate.year == multiDay.endDate.year
                             ? '→ ${multiDay.endDate.day}'
                             : '→ ${multiDay.endDate.gregorianShortMonthName} ${multiDay.endDate.day}',
                         maxLines: 1,
@@ -557,15 +560,15 @@ class CalendarSplitDaySchedule extends StatelessWidget {
   Widget build(BuildContext context) {
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
-    final split = CalendarViewHelpers.groupEventsForDaySplit(
+    final split = CalendarViewHelpers.groupEventOccurrencesForDaySplit(
       events,
       date,
       categoryFilter: categoryFilter,
       searchQuery: searchQuery,
     );
 
-    if (split.allDayEvents.isEmpty &&
-        split.timedEvents.isEmpty &&
+    if (split.allDayOccurrences.isEmpty &&
+        split.timedOccurrences.isEmpty &&
         dayTasks.isEmpty) {
       return DaywellContentState(
         status: DaywellContentStatus.empty,
@@ -581,7 +584,7 @@ class CalendarSplitDaySchedule extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (split.allDayEvents.isNotEmpty) ...[
+        if (split.allDayOccurrences.isNotEmpty) ...[
           Padding(
             padding: const EdgeInsets.only(
               bottom: SharedDesignTokens.spacingXs,
@@ -592,15 +595,16 @@ class CalendarSplitDaySchedule extends StatelessWidget {
                   .copyWith(fontWeight: FontWeight.w700, letterSpacing: 0.6),
             ),
           ),
-          for (final ev in split.allDayEvents)
+          for (final occ in split.allDayOccurrences)
             CalendarEventCard(
-              event: ev,
+              event: occ.event,
+              occurrence: occ,
               notes: notes,
               forDate: date,
-              onTap: () => onEditEvent(ev),
+              onTap: () => onEditEvent(occ.event),
             ),
         ],
-        if (split.timedEvents.isNotEmpty) ...[
+        if (split.timedOccurrences.isNotEmpty) ...[
           Padding(
             padding: const EdgeInsets.only(
               top: SharedDesignTokens.spacingXs,
@@ -612,12 +616,13 @@ class CalendarSplitDaySchedule extends StatelessWidget {
                   .copyWith(fontWeight: FontWeight.w700, letterSpacing: 0.6),
             ),
           ),
-          for (final ev in split.timedEvents)
+          for (final occ in split.timedOccurrences)
             CalendarEventCard(
-              event: ev,
+              event: occ.event,
+              occurrence: occ,
               notes: notes,
               forDate: date,
-              onTap: () => onEditEvent(ev),
+              onTap: () => onEditEvent(occ.event),
             ),
         ],
         if (dayTasks.isNotEmpty) ...[

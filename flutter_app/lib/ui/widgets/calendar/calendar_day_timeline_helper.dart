@@ -8,6 +8,7 @@ import '../../../domain/tasks/task_calendar_engine.dart';
 /// Positioned timed event block inside a single Day view timeline cluster.
 class CalendarTimelineBlock {
   final CalendarEventEntity event;
+  final CalendarEventOccurrence? occurrence;
   final MultiDayEventInfo multiDay;
   final int startMinutes;
   final int endMinutes;
@@ -19,6 +20,7 @@ class CalendarTimelineBlock {
 
   const CalendarTimelineBlock({
     required this.event,
+    this.occurrence,
     required this.multiDay,
     required this.startMinutes,
     required this.endMinutes,
@@ -53,11 +55,13 @@ class CalendarTimelineCluster {
 /// Deduplicated, Day-timeline-ready split of a single civil day's events.
 class CalendarDayTimelineData {
   final List<CalendarEventEntity> allDayEvents;
+  final List<CalendarEventOccurrence> allDayOccurrences;
   final List<CalendarTimelineCluster> timedClusters;
   final int totalEventCount;
 
   const CalendarDayTimelineData({
     required this.allDayEvents,
+    this.allDayOccurrences = const <CalendarEventOccurrence>[],
     required this.timedClusters,
     required this.totalEventCount,
   });
@@ -92,7 +96,9 @@ class CalendarDayTimelineHelper {
     return parts.join(' · ');
   }
 
-  /// Deduplicates events by non-empty id while preserving canonical ordering.
+  /// Deduplicates stored series events by non-empty id while preserving
+  /// canonical ordering. For projected per-day occurrences (including
+  /// overlapping multi-day recurrences), use [deduplicateEventOccurrences].
   static List<CalendarEventEntity> deduplicateEvents(
     Iterable<CalendarEventEntity> events,
   ) {
@@ -102,6 +108,22 @@ class CalendarDayTimelineHelper {
       final id = ev.id.trim();
       if (id.isNotEmpty && !seenIds.add(id)) continue;
       unique.add(ev);
+    }
+    return unique;
+  }
+
+  /// Deduplicates projected [CalendarEventOccurrence]s by
+  /// `(event.id, startDate)` so true duplicates are suppressed while
+  /// legitimate overlapping multi-day recurring occurrences stay distinct.
+  static List<CalendarEventOccurrence> deduplicateEventOccurrences(
+    Iterable<CalendarEventOccurrence> occurrences,
+  ) {
+    final seenIdentities = <(String, CalendarDate)>{};
+    final unique = <CalendarEventOccurrence>[];
+    for (final occ in occurrences) {
+      final id = occ.event.id.trim();
+      if (id.isNotEmpty && !seenIdentities.add(occ.identity)) continue;
+      unique.add(occ);
     }
     return unique;
   }
@@ -147,14 +169,44 @@ class CalendarDayTimelineHelper {
     required Iterable<CalendarEventEntity> dayEvents,
     required CalendarDate date,
   }) {
-    final uniqueEvents = deduplicateEvents(dayEvents);
-    final allDayEvents = <CalendarEventEntity>[];
+    final expanded = <CalendarEventOccurrence>[];
+    for (final ev in dayEvents) {
+      final onDay = ev.occurrencesOn(date);
+      if (onDay.isNotEmpty) {
+        expanded.addAll(onDay);
+      } else {
+        expanded.add(
+          CalendarEventOccurrence(
+            event: ev,
+            startDate: ev.startDate,
+            endDate: ev.endDate ?? ev.startDate,
+          ),
+        );
+      }
+    }
+    return buildDayTimelineForOccurrences(
+      dayOccurrences: expanded,
+      date: date,
+    );
+  }
+
+  /// Occurrence-aware timeline builder preserving overlapping multi-day
+  /// recurring occurrences while suppressing duplicate `(event.id, startDate)`
+  /// entries.
+  static CalendarDayTimelineData buildDayTimelineForOccurrences({
+    required Iterable<CalendarEventOccurrence> dayOccurrences,
+    required CalendarDate date,
+  }) {
+    final uniqueOccurrences = deduplicateEventOccurrences(dayOccurrences);
+    final allDayOccurrences = <CalendarEventOccurrence>[];
     final timedCandidates = <_RawTimedBlock>[];
 
-    for (final ev in uniqueEvents) {
+    for (final occ in uniqueOccurrences) {
+      final ev = occ.event;
       final multi = CalendarViewHelpers.describeMultiDayEvent(
         ev,
         targetDate: date,
+        occurrenceRange: occ.range,
       );
       final startTod = DayTimeOfDay.tryParse(ev.startTime);
       final endTod = DayTimeOfDay.tryParse(ev.endTime);
@@ -171,7 +223,7 @@ class CalendarDayTimelineHelper {
               startTod == null);
 
       if (treatAsAllDay) {
-        allDayEvents.add(ev);
+        allDayOccurrences.add(occ);
         continue;
       }
 
@@ -214,6 +266,7 @@ class CalendarDayTimelineHelper {
       timedCandidates.add(
         _RawTimedBlock(
           event: ev,
+          occurrence: occ,
           multiDay: multi,
           startMinutes: startMinutes,
           endMinutes: endMinutes,
@@ -234,15 +287,21 @@ class CalendarDayTimelineHelper {
             b.event.title.toLowerCase(),
           );
       if (titleCmp != 0) return titleCmp;
+      final occStartCmp = a.occurrence.startDate.compareTo(b.occurrence.startDate);
+      if (occStartCmp != 0) return occStartCmp;
       return a.event.id.compareTo(b.event.id);
     });
 
     final clusters = _buildClusters(timedCandidates);
+    final allDayEvents =
+        allDayOccurrences.map((occ) => occ.event).toList(growable: false);
 
     return CalendarDayTimelineData(
       allDayEvents: List<CalendarEventEntity>.unmodifiable(allDayEvents),
+      allDayOccurrences:
+          List<CalendarEventOccurrence>.unmodifiable(allDayOccurrences),
       timedClusters: List<CalendarTimelineCluster>.unmodifiable(clusters),
-      totalEventCount: allDayEvents.length + timedCandidates.length,
+      totalEventCount: allDayOccurrences.length + timedCandidates.length,
     );
   }
 
@@ -284,6 +343,7 @@ class CalendarDayTimelineHelper {
         for (var i = 0; i < clusterItems.length; i++)
           CalendarTimelineBlock(
             event: clusterItems[i].event,
+            occurrence: clusterItems[i].occurrence,
             multiDay: clusterItems[i].multiDay,
             startMinutes: clusterItems[i].startMinutes,
             endMinutes: clusterItems[i].endMinutes,
@@ -334,6 +394,7 @@ class CalendarDayTimelineHelper {
 
 class _RawTimedBlock {
   final CalendarEventEntity event;
+  final CalendarEventOccurrence occurrence;
   final MultiDayEventInfo multiDay;
   final int startMinutes;
   final int endMinutes;
@@ -344,6 +405,7 @@ class _RawTimedBlock {
 
   const _RawTimedBlock({
     required this.event,
+    required this.occurrence,
     required this.multiDay,
     required this.startMinutes,
     required this.endMinutes,

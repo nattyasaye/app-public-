@@ -779,25 +779,27 @@ class _AgendaDaySectionWidget extends StatelessWidget {
               ],
             )
           else ...[
-            for (final ev in section.allDayEvents)
+            for (final occ in section.allDayEventOccurrences)
               CalendarEventCard(
-                event: ev,
+                event: occ.event,
+                occurrence: occ,
                 notes: notes,
                 forDate: section.date,
                 showDateChip: false,
-                isOngoingBeforeWindow:
-                    section.ongoingBeforeRangeEventIds.contains(ev.id),
-                onTap: () => onEditEvent(ev),
+                isOngoingBeforeWindow: section.ongoingBeforeRangeOccurrenceKeys
+                    .contains(occ.occurrenceKey),
+                onTap: () => onEditEvent(occ.event),
               ),
-            for (final ev in section.timedEvents)
+            for (final occ in section.timedEventOccurrences)
               CalendarEventCard(
-                event: ev,
+                event: occ.event,
+                occurrence: occ,
                 notes: notes,
                 forDate: section.date,
                 showDateChip: false,
-                isOngoingBeforeWindow:
-                    section.ongoingBeforeRangeEventIds.contains(ev.id),
-                onTap: () => onEditEvent(ev),
+                isOngoingBeforeWindow: section.ongoingBeforeRangeOccurrenceKeys
+                    .contains(occ.occurrenceKey),
+                onTap: () => onEditEvent(occ.event),
               ),
             for (final occ in section.tasks)
               CalendarTaskOccurrenceCard(
