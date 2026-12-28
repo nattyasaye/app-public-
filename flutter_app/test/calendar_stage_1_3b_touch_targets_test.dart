@@ -629,7 +629,7 @@ void main() {
     );
 
     testWidgets(
-      '5. Wide Week board Daily Rhythm marker, day header, and add button meet 48x48 at 840dp and 1000dp',
+      '5. Wide Week board Daily Rhythm marker, day header, and add button meet 48x48 at 872dp (840dp board) and 1000dp',
       (WidgetTester tester) async {
         final selected = CalendarDate(year: 2026, month: 5, day: 12);
         final rhythmDate = CalendarDate(year: 2026, month: 5, day: 14);
@@ -667,7 +667,7 @@ void main() {
         addTearDown(rhythmCtrl.dispose);
         addTearDown(() => tester.binding.setSurfaceSize(null));
 
-        for (final width in <double>[840, 1000]) {
+        for (final width in <double>[872, 1000]) {
           await tester.binding.setSurfaceSize(Size(width, 900));
           await tester.pumpWidget(
             MaterialApp(
@@ -682,6 +682,8 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
+
+          expect(find.byKey(CalendarWeekView.wideBoardKey), findsOneWidget);
 
           final rhythmButton = find.byTooltip('View Daily Rhythm');
           _expectMinTouchTarget(
@@ -700,6 +702,8 @@ void main() {
             'weekAddEvent@$width',
           );
 
+          await tester.ensureVisible(rhythmButton);
+          await tester.pumpAndSettle();
           await tester.tap(rhythmButton);
           await tester.pumpAndSettle();
           expect(
