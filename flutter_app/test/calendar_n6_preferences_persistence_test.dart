@@ -12,8 +12,6 @@ import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/database/app_settings_policy.dart';
 import 'package:personal_management_app/data/database/database_persistence_coordinator.dart';
 import 'package:personal_management_app/data/repositories/calendar_repository.dart';
-import 'package:personal_management_app/domain/calendar/calendar_contracts.dart';
-import 'package:personal_management_app/domain/calendar/calendar_models.dart';
 import 'package:personal_management_app/ui/screens/calendar_view.dart';
 import 'package:personal_management_app/ui/widgets/calendar/calendar_month_grid.dart';
 

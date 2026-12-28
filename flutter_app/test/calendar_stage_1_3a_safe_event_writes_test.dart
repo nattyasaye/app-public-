@@ -10,8 +10,6 @@ import 'package:personal_management_app/core/interfaces/platform_service_interfa
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/calendar_repository.dart';
-import 'package:personal_management_app/domain/calendar/calendar_contracts.dart';
-import 'package:personal_management_app/domain/calendar/calendar_models.dart';
 import 'package:personal_management_app/ui/widgets/calendar/calendar_event_form_sheet.dart';
 
 import 'support/sqlite_test_helper.dart';
@@ -154,23 +152,23 @@ void main() {
       (WidgetTester tester) async {
         var shouldFail = true;
         final attemptedIds = <String>[];
-        final initialDate = CalendarDate.fromGregorian(2026, 12, 15);
-        final expectedDate = CalendarDate.fromGregorian(2026, 12, 17);
-        final expectedEndDate = CalendarDate.fromGregorian(2026, 12, 19);
-        final repo = _ControllableCalendarRepository()
-          ..onCreate = (event) async {
-            attemptedIds.add(event.id);
-            if (shouldFail) {
-              throw Exception('SQLite write busy');
-            }
-            repo.events.add(event);
-            return event;
-          };
+        final initialDate = CalendarDate(year: 2026, month: 12, day: 15);
+        final expectedDate = CalendarDate(year: 2026, month: 12, day: 17);
+        final expectedEndDate = CalendarDate(year: 2026, month: 12, day: 19);
+        final repo = _ControllableCalendarRepository();
+        repo.onCreate = (event) async {
+          attemptedIds.add(event.id);
+          if (shouldFail) {
+            throw Exception('SQLite write busy');
+          }
+          repo.events.add(event);
+          return event;
+        };
 
         final ctrl = CalendarController(
           repository: repo,
           initialState: CalendarModuleState(
-            selectedCalendarDate: CalendarDate.fromGregorian(2026, 12, 1),
+            selectedCalendarDate: CalendarDate(year: 2026, month: 12, day: 1),
           ),
         );
         addTearDown(ctrl.dispose);
@@ -235,7 +233,7 @@ void main() {
         expect(ctrl.lastWriteErrorMessage, isNotNull);
         expect(
           ctrl.state.selectedCalendarDate,
-          CalendarDate.fromGregorian(2026, 12, 1),
+          CalendarDate(year: 2026, month: 12, day: 1),
         );
 
         // Retry after clearing failure reuses the exact same pendingCreateId.
@@ -281,15 +279,15 @@ void main() {
         );
         final repo = _ControllableCalendarRepository(<CalendarEventEntity>[
           original,
-        ])
-          ..onUpdate = (event) async {
-            if (shouldFail) {
-              throw Exception('Disk full');
-            }
-            final idx = repo.events.indexWhere((e) => e.id == event.id);
-            repo.events[idx] = event;
-            return event;
-          };
+        ]);
+        repo.onUpdate = (event) async {
+          if (shouldFail) {
+            throw Exception('Disk full');
+          }
+          final idx = repo.events.indexWhere((e) => e.id == event.id);
+          repo.events[idx] = event;
+          return event;
+        };
         final ctrl = CalendarController(repository: repo);
         addTearDown(ctrl.dispose);
         await ctrl.loadAll();
@@ -364,12 +362,12 @@ void main() {
       '4a. Repeated submission while a save is in progress cannot create duplicate events',
       (WidgetTester tester) async {
         final saveCompleter = Completer<CalendarEventEntity>();
-        final repo = _ControllableCalendarRepository()
-          ..onCreate = (event) async {
-            await saveCompleter.future;
-            repo.events.add(event);
-            return event;
-          };
+        final repo = _ControllableCalendarRepository();
+        repo.onCreate = (event) async {
+          await saveCompleter.future;
+          repo.events.add(event);
+          return event;
+        };
         final ctrl = CalendarController(repository: repo);
         addTearDown(ctrl.dispose);
 
@@ -414,18 +412,18 @@ void main() {
         );
         final repo = _ControllableCalendarRepository(<CalendarEventEntity>[
           existing,
-        ])
-          ..onCreate = (event) async {
-            await createCompleter.future;
-            repo.events.add(event);
-            return event;
-          }
-          ..onUpdate = (event) async {
-            await updateCompleter.future;
-            final idx = repo.events.indexWhere((e) => e.id == event.id);
-            repo.events[idx] = event;
-            return event;
-          };
+        ]);
+        repo.onCreate = (event) async {
+          await createCompleter.future;
+          repo.events.add(event);
+          return event;
+        };
+        repo.onUpdate = (event) async {
+          await updateCompleter.future;
+          final idx = repo.events.indexWhere((e) => e.id == event.id);
+          repo.events[idx] = event;
+          return event;
+        };
         final ctrl = CalendarController(repository: repo);
         addTearDown(ctrl.dispose);
         await ctrl.loadAll();
@@ -478,17 +476,17 @@ void main() {
         final repo = _ControllableCalendarRepository(<CalendarEventEntity>[
           target,
           other,
-        ])
-          ..onUpdate = (event) async {
-            await updateCompleter.future;
-            final idx = repo.events.indexWhere((e) => e.id == event.id);
-            if (idx >= 0) repo.events[idx] = event;
-            return event;
-          }
-          ..onDelete = (id) async {
-            await deleteCompleter.future;
-            repo.events.removeWhere((e) => e.id == id);
-          };
+        ]);
+        repo.onUpdate = (event) async {
+          await updateCompleter.future;
+          final idx = repo.events.indexWhere((e) => e.id == event.id);
+          if (idx >= 0) repo.events[idx] = event;
+          return event;
+        };
+        repo.onDelete = (id) async {
+          await deleteCompleter.future;
+          repo.events.removeWhere((e) => e.id == id);
+        };
         final ctrl = CalendarController(repository: repo);
         addTearDown(ctrl.dispose);
         await ctrl.loadAll();
@@ -664,22 +662,22 @@ void main() {
         var failCreate = true;
         var failUpdate = true;
         var failDelete = true;
-        final repo = _ControllableCalendarRepository()
-          ..onCreate = (event) async {
-            if (failCreate) throw Exception('Create failed');
-            repo.events.add(event);
-            return event;
-          }
-          ..onUpdate = (event) async {
-            if (failUpdate) throw Exception('Update failed');
-            final idx = repo.events.indexWhere((e) => e.id == event.id);
-            repo.events[idx] = event;
-            return event;
-          }
-          ..onDelete = (id) async {
-            if (failDelete) throw Exception('Delete failed');
-            repo.events.removeWhere((e) => e.id == id);
-          };
+        final repo = _ControllableCalendarRepository();
+        repo.onCreate = (event) async {
+          if (failCreate) throw Exception('Create failed');
+          repo.events.add(event);
+          return event;
+        };
+        repo.onUpdate = (event) async {
+          if (failUpdate) throw Exception('Update failed');
+          final idx = repo.events.indexWhere((e) => e.id == event.id);
+          repo.events[idx] = event;
+          return event;
+        };
+        repo.onDelete = (id) async {
+          if (failDelete) throw Exception('Delete failed');
+          repo.events.removeWhere((e) => e.id == id);
+        };
         final ctrl = CalendarController(repository: repo);
         addTearDown(ctrl.dispose);
 
@@ -738,7 +736,12 @@ void main() {
 
         // Missing-row update fails and preserves existing SQLite row.
         final missingOk = await ctrl.updateEvent(
-          existing.copyWith(id: 'evt-missing-id', title: 'Ghost Edit'),
+          CalendarEventEntity(
+            id: 'evt-missing-id',
+            title: 'Ghost Edit',
+            dateIso: existing.dateIso,
+            notes: existing.notes,
+          ),
         );
         expect(missingOk, isFalse);
         expect(ctrl.lastWriteErrorMessage, isNotNull);

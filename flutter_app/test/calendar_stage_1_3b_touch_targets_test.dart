@@ -521,7 +521,7 @@ void main() {
         await tester.pumpAndSettle();
 
         final compactDay = find.descendant(
-          of: find.byType(CalendarMonthGrid),
+          of: find.byType(CalendarMonthGridCard),
           matching: _inkWellWrappingText('12'),
         );
         _expectMinTouchTarget(tester, compactDay, 'compactDay@390');
@@ -646,19 +646,17 @@ void main() {
           repository: _InMemoryTasksRepository(),
         );
         final rhythmCtrl = DailyRhythmController(
-          repository: _InMemoryDailyRhythmRepository(
-            seed: [
-              DailyRhythmDayEntity(
-                dateIso: rhythmDate.toIsoString(),
-                bibleStudyDone: true,
-                prayerDone: true,
-                taskReviewConfirmed: true,
-                financeCloseStatus:
-                    DailyRhythmFinanceCloseStatuses.closedNoTransactions,
-                updatedAt: '2026-05-14T18:00:00.000Z',
-              ),
-            ],
-          ),
+          repository: _InMemoryDailyRhythmRepository([
+            DailyRhythmDayEntity(
+              dateIso: rhythmDate.toIsoString(),
+              bibleStudyDone: true,
+              prayerDone: true,
+              taskReviewConfirmed: true,
+              financeCloseStatus:
+                  DailyRhythmFinanceCloseStatuses.closedNoTransactions,
+              updatedAt: '2026-05-14T18:00:00.000Z',
+            ),
+          ]),
         );
         await Future.wait([
           ctrl.loadAll(),

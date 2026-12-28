@@ -6,7 +6,6 @@ import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/calendar_repository.dart';
-import 'package:personal_management_app/domain/calendar/calendar_models.dart';
 import 'package:personal_management_app/domain/calendar/calendar_reminder_engine.dart';
 import 'package:personal_management_app/domain/calendar/calendar_view_helpers.dart';
 import 'package:personal_management_app/domain/tasks/task_calendar_engine.dart';
