@@ -685,7 +685,8 @@ void main() {
 
         const id = 'evt-guard-release';
         expect(
-          await ctrl.createEvent(id: id, title: 'Retry Me', dateIso: '2026-12-20'),
+          await ctrl.createEvent(
+              id: id, title: 'Retry Me', dateIso: '2026-12-20'),
           isNull,
         );
         failCreate = false;
@@ -741,7 +742,8 @@ void main() {
         );
         expect(missingOk, isFalse);
         expect(ctrl.lastWriteErrorMessage, isNotNull);
-        expect((await repo.getEventById('evt-sqlite-1'))?.title, 'Stored Event');
+        expect(
+            (await repo.getEventById('evt-sqlite-1'))?.title, 'Stored Event');
         expect((await repo.getEventById('evt-sqlite-1'))?.notes, 'Keep intact');
 
         // Duplicate-ID create with matching payload recovers cleanly with 1 row.
@@ -764,7 +766,8 @@ void main() {
         expect(conflicting, isNull);
         expect(ctrl.lastCreateConflictEvent?.title, 'Stored Event');
         expect((await repo.getEvents()).length, 1);
-        expect((await repo.getEventById('evt-sqlite-1'))?.title, 'Stored Event');
+        expect(
+            (await repo.getEventById('evt-sqlite-1'))?.title, 'Stored Event');
       },
     );
 

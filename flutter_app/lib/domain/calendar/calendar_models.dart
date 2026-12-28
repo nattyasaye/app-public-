@@ -407,8 +407,7 @@ class CalendarEventRecurrence {
     void addIfValid(CalendarDate occStart) {
       final endJdn = occStart.jdn + spanOffset;
       if (endJdn > _maxGregorianJdn) return;
-      final occEnd =
-          spanOffset == 0 ? occStart : CalendarDate.fromJdn(endJdn);
+      final occEnd = spanOffset == 0 ? occStart : CalendarDate.fromJdn(endJdn);
       if (occEnd.isBefore(range.start)) return;
       results.add(DateRange(start: occStart, end: occEnd));
     }

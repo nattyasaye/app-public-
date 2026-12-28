@@ -851,7 +851,8 @@ class CalendarController extends ChangeNotifier {
       _recentlyDeletedEventIds.add(eventId);
       _lastWriteErrorMessage = null;
       final remaining = _state.events
-          .where((e) => e.id != eventId && !_recentlyDeletedEventIds.contains(e.id))
+          .where((e) =>
+              e.id != eventId && !_recentlyDeletedEventIds.contains(e.id))
           .toList();
       if (!_isDisposed) {
         _state = _state.copyWith(

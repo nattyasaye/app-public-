@@ -590,9 +590,11 @@ void main() {
         expect(
           tester.getCenter(prev360).dy,
           lessThan(
-            tester.getCenter(
-              find.byKey(CalendarDayTicker.dayCellKey(selected)),
-            ).dy,
+            tester
+                .getCenter(
+                  find.byKey(CalendarDayTicker.dayCellKey(selected)),
+                )
+                .dy,
           ),
         );
 
@@ -926,7 +928,8 @@ void main() {
           expect(
             size.height,
             greaterThanOrEqualTo(48.0),
-            reason: 'Options segment $seg height (${size.height}) must be >= 48dp',
+            reason:
+                'Options segment $seg height (${size.height}) must be >= 48dp',
           );
         }
         await tester.tap(find.byTooltip('Close options'));

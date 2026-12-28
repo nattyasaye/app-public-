@@ -287,7 +287,8 @@ class CalendarDayTimelineHelper {
             b.event.title.toLowerCase(),
           );
       if (titleCmp != 0) return titleCmp;
-      final occStartCmp = a.occurrence.startDate.compareTo(b.occurrence.startDate);
+      final occStartCmp =
+          a.occurrence.startDate.compareTo(b.occurrence.startDate);
       if (occStartCmp != 0) return occStartCmp;
       return a.event.id.compareTo(b.event.id);
     });

@@ -458,9 +458,10 @@ void main() {
         final exportedSettings = (snapshot['appSettings'] as List)
             .cast<Map<String, dynamic>>()
             .fold<Map<String, String>>(
-              <String, String>{},
-              (acc, entry) => acc..[entry['key'] as String] = entry['value'] as String,
-            );
+          <String, String>{},
+          (acc, entry) =>
+              acc..[entry['key'] as String] = entry['value'] as String,
+        );
         expect(
           exportedSettings[CalendarController.preferencesSettingKey],
           isNotNull,
@@ -483,7 +484,8 @@ void main() {
 
         await targetCtrl.loadAll(fromRestore: true);
 
-        expect(targetCtrl.state.primaryCalendarSystem, CalendarSystem.ethiopian);
+        expect(
+            targetCtrl.state.primaryCalendarSystem, CalendarSystem.ethiopian);
         expect(
           targetCtrl.state.monthDensityMode,
           CalendarMonthDensityMode.stacked,

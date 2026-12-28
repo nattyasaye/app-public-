@@ -37,8 +37,8 @@ void main() {
             isFalse);
         expect(daily.occursOn(CalendarDate(year: 2026, month: 12, day: 28)),
             isTrue);
-        expect(daily.occursOn(CalendarDate(year: 2027, month: 1, day: 2)),
-            isTrue);
+        expect(
+            daily.occursOn(CalendarDate(year: 2027, month: 1, day: 2)), isTrue);
 
         final dailyRange = daily.occurrenceRangesInRange(
           DateRange(
@@ -345,8 +345,7 @@ void main() {
         expect(
           agendaRes.inRange
               .map(
-                (e) =>
-                    '${e.resolvedOccurrenceStart.toIsoString()}..'
+                (e) => '${e.resolvedOccurrenceStart.toIsoString()}..'
                     '${e.resolvedOccurrenceEnd.toIsoString()}',
               )
               .toList(),
@@ -363,8 +362,7 @@ void main() {
           <bool>[true, true, false, false, false],
         );
         expect(
-          agendaRes.inRange
-              .every((e) => identical(e.event, overlappingDaily)),
+          agendaRes.inRange.every((e) => identical(e.event, overlappingDaily)),
           isTrue,
         );
       },
@@ -575,7 +573,8 @@ void main() {
       (WidgetTester tester) async {
         await tester.binding.setSurfaceSize(const Size(412, 915));
         final today = CalendarDate.today();
-        final anchorDate = today.subtractDays(7); // Weekly occurrence lands today
+        final anchorDate =
+            today.subtractDays(7); // Weekly occurrence lands today
 
         final fixture = await tester.runAsync(() async {
           final db = AppDatabase(NativeDatabase.memory());
@@ -743,7 +742,8 @@ void main() {
         );
         expect(
           monthActivity.allDayEventOccurrences
-              .map((o) => '${o.startDate.toIsoString()}..${o.endDate.toIsoString()}')
+              .map((o) =>
+                  '${o.startDate.toIsoString()}..${o.endDate.toIsoString()}')
               .toList(),
           expectedRanges,
         );
@@ -870,7 +870,8 @@ void main() {
         );
         expect(
           wedSection.allDayEventOccurrences
-              .map((o) => '${o.startDate.toIsoString()}..${o.endDate.toIsoString()}')
+              .map((o) =>
+                  '${o.startDate.toIsoString()}..${o.endDate.toIsoString()}')
               .toList(),
           expectedRanges,
         );
@@ -987,7 +988,8 @@ void main() {
         );
         expect(
           sec16.allDayEventOccurrences
-              .map((o) => '${o.startDate.toIsoString()}..${o.endDate.toIsoString()}')
+              .map((o) =>
+                  '${o.startDate.toIsoString()}..${o.endDate.toIsoString()}')
               .toList(),
           <String>[
             '2026-01-08..2026-01-17',
