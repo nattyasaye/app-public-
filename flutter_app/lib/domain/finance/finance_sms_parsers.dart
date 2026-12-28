@@ -1530,7 +1530,7 @@ class FinanceSmsParsers {
             isNonLedgerNotice: true,
             parseNotes:
                 'Telebirr outgoing message could not parse a positive principal ETB amount.',
-            rawSmsText: trimmed,
+            rawSmsText: rawSmsText,
             createdAt: nowUtc,
             updatedAt: nowUtc,
           ),
@@ -1586,7 +1586,7 @@ class FinanceSmsParsers {
             SmsSuggestedTransactionType.expense,
             categories,
           ),
-          rawSmsText: trimmed,
+          rawSmsText: rawSmsText,
           createdAt: nowUtc,
           updatedAt: nowUtc,
         ),
@@ -1595,14 +1595,21 @@ class FinanceSmsParsers {
     }
 
     // Telebirr Purchase (sender 127): anchored "You have paid ETB <amt> for ..."
+    // with optional leading "Dear ..." greeting (e.g. "Dear Name\n\n...").
     // Excludes recipient phone numbers from extracted fields and learning.
+    const leadingGreeting =
+        r'(?:dear\s+[^\r\n.!?:,]+(?:[,:]\s*|\s*\r?\n\s*))?';
     final purchaseMatch = RegExp(
-          r'^you\s+have\s+paid\s+ETB\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+for\s+(?:package\s+)?(.+?)\s+purchase\s+made\s+for\s+(?:(?:\+?251|0)?\s*[\d*][\d*\s-]{5,}|\[[^\]]+\])\s+on\s+((?:\d{2}[/-]\d{2}[/-]\d{4}|\d{4}[/-]\d{2}[/-]\d{2})(?:[T\s]+\d{2}:\d{2}(?::\d{2})?)?)',
+          r'^'
+          '$leadingGreeting'
+          r'you\s+have\s+paid\s+ETB\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+for\s+(?:package\s+)?(.+?)\s+purchase\s+made\s+for\s+(?:(?:\+?251|0)?\s*[\d*][\d*\s-]{5,}|\[[^\]]+\])\s+on\s+((?:\d{2}[/-]\d{2}[/-]\d{4}|\d{4}[/-]\d{2}[/-]\d{2})(?:[T\s]+\d{2}:\d{2}(?::\d{2})?)?)',
           caseSensitive: false,
           dotAll: true,
         ).firstMatch(trimmed) ??
         RegExp(
-          r'^you\s+have\s+paid\s+ETB\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+for\s+(?:package\s+)?(.+?)\s+purchase\s+on\s+((?:\d{2}[/-]\d{2}[/-]\d{4}|\d{4}[/-]\d{2}[/-]\d{2})(?:[T\s]+\d{2}:\d{2}(?::\d{2})?)?)',
+          r'^'
+          '$leadingGreeting'
+          r'you\s+have\s+paid\s+ETB\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+for\s+(?:package\s+)?(.+?)\s+purchase\s+on\s+((?:\d{2}[/-]\d{2}[/-]\d{4}|\d{4}[/-]\d{2}[/-]\d{2})(?:[T\s]+\d{2}:\d{2}(?::\d{2})?)?)',
           caseSensitive: false,
           dotAll: true,
         ).firstMatch(trimmed);
@@ -1639,7 +1646,7 @@ class FinanceSmsParsers {
             isNonLedgerNotice: true,
             parseNotes:
                 'Telebirr outgoing message could not parse a positive principal ETB amount.',
-            rawSmsText: trimmed,
+            rawSmsText: rawSmsText,
             createdAt: nowUtc,
             updatedAt: nowUtc,
           ),
@@ -1699,7 +1706,7 @@ class FinanceSmsParsers {
               SmsSuggestedTransactionType.expense,
               categories,
             ),
-            rawSmsText: trimmed,
+            rawSmsText: rawSmsText,
             createdAt: nowUtc,
             updatedAt: nowUtc,
           ),
@@ -1756,7 +1763,7 @@ class FinanceSmsParsers {
             isNonLedgerNotice: true,
             parseNotes:
                 'Telebirr incoming message could not parse a positive ETB amount.',
-            rawSmsText: trimmed,
+            rawSmsText: rawSmsText,
             createdAt: nowUtc,
             updatedAt: nowUtc,
           ),
@@ -1797,7 +1804,7 @@ class FinanceSmsParsers {
             SmsSuggestedTransactionType.income,
             categories,
           ),
-          rawSmsText: trimmed,
+          rawSmsText: rawSmsText,
           createdAt: nowUtc,
           updatedAt: nowUtc,
         ),
@@ -1830,7 +1837,7 @@ class FinanceSmsParsers {
         isNonLedgerNotice: true,
         parseNotes:
             'Unrecognized Telebirr message format; saved for review without posting.',
-        rawSmsText: trimmed,
+        rawSmsText: rawSmsText,
         createdAt: nowUtc,
         updatedAt: nowUtc,
       ),
@@ -1919,7 +1926,7 @@ class FinanceSmsParsers {
         );
       case SmsProvider.telebirr:
         return parseTelebirrSms(
-          trimmed,
+          rawSmsText,
           receivedAtUtc: effectiveReceivedAt,
           isReceivedAtEstimated: effectiveEstimated,
           accounts: accounts,
@@ -1966,7 +1973,8 @@ class FinanceSmsParsers {
 
   static String buildDefaultDraftDescription(FinanceSmsDraftModel draft) {
     final providerLabel = draft.provider.displayName;
-    final refPart = draft.transactionReference != null &&
+    final refPart = draft.provider != SmsProvider.telebirr &&
+            draft.transactionReference != null &&
             draft.transactionReference!.isNotEmpty
         ? ' (${draft.transactionReference})'
         : '';

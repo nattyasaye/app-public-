@@ -1,8 +1,10 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/finance/finance_controller.dart';
+import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
+import 'package:personal_management_app/domain/finance/learning/canonical_training_extractor.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -340,6 +342,303 @@ void main() {
         );
         expect(reimport!.importedCount, 0);
         expect(reimport.duplicateCount, 1);
+      },
+    );
+
+    test(
+      'parses greeted sender 127 package purchase as needsReview expense',
+      () {
+        const syntheticName = 'Abebe Kebede';
+        const syntheticPhone = '251900000011';
+        const syntheticRef = 'TB26362SYN1';
+        const syntheticUrl =
+            'https://transactioninfo.ethiotelecom.et/receipt/$syntheticRef';
+        const body = '  \nDear $syntheticName\n\n'
+            'You have paid ETB 13.00 for package Weekly SMS Package 220 SMS '
+            'purchase made for $syntheticPhone on 28/12/2026 17:53:25. '
+            'Your transaction number is $syntheticRef. '
+            'Your current balance is ETB 233.64. '
+            'To download your payment information please click this link: '
+            '$syntheticUrl\n\n'
+            'Thank you for using telebirr\n'
+            'Ethio telecom\n  ';
+
+        final outcome = evaluateFrom127(body);
+
+        expect(outcome.isIgnoredNonTransactional, isFalse);
+        final draft = outcome.draft!;
+        expect(draft.provider, SmsProvider.telebirr);
+        expect(draft.status, SmsDraftStatus.needsReview);
+        expect(draft.isNonLedgerNotice, isFalse);
+        expect(draft.suggestedType, SmsSuggestedTransactionType.expense);
+        expect(draft.direction, SmsDirection.outgoing);
+        expect(draft.principalCents, 1300);
+        expect(draft.totalAmountCents, 1300);
+        expect(draft.reportedBalanceCents, 23364);
+        expect(draft.counterpartyName, 'Weekly SMS Package 220 SMS');
+        expect(draft.counterpartyHint, isNull);
+        expect(draft.parseNotes, isNull);
+        expect(draft.transactionDateIso, '2026-12-28');
+        expect(
+          draft.transactionTimestampUtc,
+          DateTime.utc(2026, 12, 28, 14, 53, 25),
+        );
+        expect(draft.suggestedAccountId, 'acc-tb');
+        expect(draft.suggestedCategoryId, 'cat-other-exp');
+        expect(draft.confidence, SmsParseConfidence.high);
+        expect(draft.rawSmsText, body);
+
+        // Existing metadata fields remain populated for dedup/receipt display,
+        // but stay out of description and counterparty fields.
+        expect(draft.transactionReference, syntheticRef);
+        expect(draft.receiptUrl, syntheticUrl);
+        final defaultDesc =
+            FinanceSmsParsers.buildDefaultDraftDescription(draft);
+        expect(defaultDesc, 'Telebirr to Weekly SMS Package 220 SMS');
+        expect(defaultDesc, isNot(contains(syntheticName)));
+        expect(defaultDesc, isNot(contains(syntheticPhone)));
+        expect(defaultDesc, isNot(contains(syntheticRef)));
+        expect(defaultDesc, isNot(contains(syntheticUrl)));
+        expect(defaultDesc, isNot(contains('233.64')));
+
+        expect(draft.counterpartyName, isNot(contains(syntheticName)));
+        expect(draft.counterpartyName, isNot(contains(syntheticPhone)));
+        expect(draft.counterpartyName, isNot(contains(syntheticRef)));
+        expect(draft.counterpartyName, isNot(contains(syntheticUrl)));
+        expect(draft.counterpartyName, isNot(contains('purchase made for')));
+        expect(draft.counterpartyName, isNot(contains('transaction number')));
+        expect(draft.counterpartyName, isNot(contains('current balance')));
+        expect(draft.counterpartyName, isNot(contains('download')));
+        expect(draft.counterpartyName, isNot(contains('telebirr')));
+        expect(draft.counterpartyName, isNot(contains('Ethio telecom')));
+
+        final reevaluated = evaluateFrom127(body.trim()).draft!;
+        expect(
+          FinanceSmsParsers.findDuplicateDraft(
+            reevaluated,
+            [draft],
+          ).isDuplicate,
+          isTrue,
+        );
+        expect(
+          FinanceSmsParsers.findDuplicateDraft(
+            reevaluated,
+            [draft],
+          ).matchedBy,
+          'provider_reference',
+        );
+      },
+    );
+
+    test(
+      'supports greeting variants and rejects incomplete or notice formats',
+      () {
+        const greetings = <String>[
+          'Dear [recipient name]\n\n',
+          'Dear [recipient name],\n',
+          'Dear Customer, ',
+          'Dear Customer:\n\n',
+          'Dear Abebe Kebede\r\n\r\n',
+        ];
+        for (final greeting in greetings) {
+          final outcome = evaluateFrom127(
+            '${greeting}You have paid ETB 13.00 for package Weekly SMS Package '
+            '220 SMS purchase made for [recipient phone] on '
+            '28/12/2026 17:53:25. Your transaction number is TB26362VAR1. '
+            'Your current balance is ETB 233.64.',
+          );
+          final draft = outcome.draft!;
+          expect(draft.status, SmsDraftStatus.needsReview);
+          expect(draft.isNonLedgerNotice, isFalse);
+          expect(draft.suggestedType, SmsSuggestedTransactionType.expense);
+          expect(draft.principalCents, 1300);
+          expect(draft.counterpartyName, 'Weekly SMS Package 220 SMS');
+          expect(draft.counterpartyHint, isNull);
+          expect(draft.transactionDateIso, '2026-12-28');
+        }
+
+        final greetedIncomplete = evaluateFrom127(
+          'Dear Abebe Kebede\n\nYou have paid ETB 13.00 for an unformatted '
+          'package message.',
+        );
+        expect(greetedIncomplete.draft?.status, SmsDraftStatus.unrecognized);
+        expect(greetedIncomplete.draft?.isNonLedgerNotice, isTrue);
+
+        final greetedZero = evaluateFrom127(
+          'Dear Abebe Kebede\n\nYou have paid ETB 0.00 for package Zero Pack '
+          'purchase made for 0900000011 on 28/12/2026 17:53:25.',
+        );
+        expect(greetedZero.draft?.status, SmsDraftStatus.unrecognized);
+        expect(greetedZero.draft?.isNonLedgerNotice, isTrue);
+
+        final greetedPromo = evaluateFrom127(
+          'Dear Customer\n\nSpecial offer: Win a bonus package today.',
+        );
+        expect(greetedPromo.isIgnoredNonTransactional, isTrue);
+
+        final greetedDeclined = evaluateFrom127(
+          'Dear Abebe Kebede\n\nYou have paid ETB 13.00 for package Test '
+          'purchase made for 0900000011 on 28/12/2026 17:53:25. '
+          'Transaction declined due to insufficient balance.',
+        );
+        expect(greetedDeclined.isIgnoredNonTransactional, isTrue);
+      },
+    );
+
+    test(
+      'imports greeted sender 127 draft into Needs Review without posting',
+      () async {
+        final db = AppDatabase(NativeDatabase.memory());
+        await db.ensureInitialized();
+        final repo = DriftFinanceRepository(db);
+        final controller = FinanceController(repository: repo);
+        await controller.loadAll();
+
+        addTearDown(() async {
+          controller.dispose();
+          await db.close();
+        });
+
+        await controller.completeSetup(accounts);
+        final beforeLiquid = controller.state.liquidCashCents;
+        final beforeEntries = controller.state.journalEntries.length;
+        final beforePostings = controller.state.postings.length;
+        const body = 'Dear Abebe Kebede\n\n'
+            'You have paid ETB 13.00 for package Weekly SMS Package 220 SMS '
+            'purchase made for 251900000011 on 28/12/2026 17:53:25. '
+            'Your transaction number is TB26362IMP1. '
+            'Your current balance is ETB 233.64. '
+            'To download your payment information please click this link: '
+            'https://transactioninfo.ethiotelecom.et/receipt/TB26362IMP1\n\n'
+            'Thank you for using telebirr\n'
+            'Ethio telecom';
+
+        final batch = await controller.importSmsMessages(
+          rawMessages: const <String>[body],
+          providerHint: SmsProvider.telebirr,
+          receivedAtUtc: receivedAt,
+        );
+
+        expect(batch, isNotNull);
+        expect(batch!.importedCount, 1);
+        final stored = controller.state.smsDrafts.single;
+        expect(stored.provider, SmsProvider.telebirr);
+        expect(stored.status, SmsDraftStatus.needsReview);
+        expect(stored.isNonLedgerNotice, isFalse);
+        expect(stored.suggestedType, SmsSuggestedTransactionType.expense);
+        expect(stored.principalCents, 1300);
+        expect(stored.totalAmountCents, 1300);
+        expect(stored.reportedBalanceCents, 23364);
+        expect(stored.counterpartyName, 'Weekly SMS Package 220 SMS');
+        expect(stored.counterpartyHint, isNull);
+        expect(stored.transactionDateIso, '2026-12-28');
+        expect(stored.rawSmsText, body);
+        expect(controller.state.liquidCashCents, beforeLiquid);
+        expect(controller.state.journalEntries.length, beforeEntries);
+        expect(controller.state.postings.length, beforePostings);
+
+        final reimport = await controller.importSmsMessages(
+          rawMessages: const <String>[body],
+          providerHint: SmsProvider.telebirr,
+          receivedAtUtc: receivedAt,
+        );
+        expect(reimport!.importedCount, 0);
+        expect(reimport.duplicateCount, 1);
+      },
+    );
+
+    test(
+      'keeps raw SMS exact and excludes metadata from learning on approval',
+      () async {
+        final db = AppDatabase(NativeDatabase.memory());
+        await db.ensureInitialized();
+        final repo = DriftFinanceRepository(db);
+        final controller = FinanceController(repository: repo);
+        await controller.loadAll();
+
+        addTearDown(() async {
+          controller.dispose();
+          await db.close();
+        });
+
+        await controller.completeSetup(accounts);
+        // Short alphabetic ref ensures exclusion comes from description, not
+        // only from the tokenizer's alphanumeric reference regex.
+        const syntheticName = 'Abebe Kebede';
+        const syntheticPhone = '251900000011';
+        const syntheticRef = 'TBREF';
+        const syntheticUrl =
+            'https://transactioninfo.ethiotelecom.et/receipt/$syntheticRef';
+        const body = '  \nDear $syntheticName\n\n'
+            'You have paid ETB 13.00 for package Weekly SMS Package 220 SMS '
+            'purchase made for $syntheticPhone on 28/12/2026 17:53:25. '
+            'Your transaction number is $syntheticRef. '
+            'Your current balance is ETB 233.64. '
+            'To download your payment information please click this link: '
+            '$syntheticUrl\n\n'
+            'Thank you for using telebirr\n'
+            'Ethio telecom\n  ';
+
+        final batch = await controller.importSmsMessages(
+          rawMessages: const <String>[body],
+          providerHint: SmsProvider.telebirr,
+          receivedAtUtc: receivedAt,
+        );
+        expect(batch?.importedCount, 1);
+
+        final draft = controller.state.smsDrafts.single;
+        expect(draft.rawSmsText, body);
+        expect(draft.transactionReference, syntheticRef);
+        expect(draft.receiptUrl, syntheticUrl);
+        expect(draft.reportedBalanceCents, 23364);
+        expect(draft.counterpartyHint, isNull);
+
+        // Preserve non-Telebirr default description contract unchanged.
+        final cbeDraft = draft.copyWith(
+          provider: SmsProvider.cbe,
+          transactionReference: 'FT26362SYN9',
+        );
+        expect(
+          FinanceSmsParsers.buildDefaultDraftDescription(cbeDraft),
+          'CBE to Weekly SMS Package 220 SMS (FT26362SYN9)',
+        );
+
+        final entry = await controller.approveSmsDraft(
+          draftId: draft.id,
+          finalType: SmsSuggestedTransactionType.expense,
+          accountId: 'acc-tb',
+          categoryId: 'cat-other-exp',
+          occurrenceDate: CalendarDate(year: 2026, month: 12, day: 28),
+          description: '',
+        );
+        expect(entry, isNotNull);
+        expect(entry!.description, 'Telebirr to Weekly SMS Package 220 SMS');
+        expect(entry.description, isNot(contains(syntheticRef)));
+        expect(entry.description, isNot(contains(syntheticUrl)));
+        expect(entry.description, isNot(contains(syntheticPhone)));
+        expect(entry.description, isNot(contains(syntheticName)));
+        expect(entry.description, isNot(contains('233.64')));
+
+        final approvedDraft = controller.state.smsDrafts.single;
+        expect(approvedDraft.rawSmsText, body);
+
+        final extraction = FinanceCanonicalTrainingExtractor.extract(
+          entries: controller.state.journalEntries,
+          postings: controller.state.postings,
+          accounts: controller.state.accounts,
+          smsDrafts: controller.state.smsDrafts,
+        );
+        expect(extraction.trainingRecords.length, 1);
+        final keys =
+            extraction.trainingRecords.single.featureVector.weights.keys;
+        expect(keys, contains('w:weekly'));
+        expect(keys, contains('w:package'));
+        expect(keys, isNot(contains('w:tbref')));
+        expect(keys, isNot(contains('w:abebe')));
+        expect(keys, isNot(contains('w:kebede')));
+        expect(keys, isNot(contains('w:transactioninfo')));
+        expect(keys, isNot(contains('w:233')));
+        expect(keys, isNot(contains('w:251900000011')));
       },
     );
   });

@@ -565,7 +565,7 @@ class FinanceSmsInboxScanner {
     }
 
     return FinanceSmsParsers.parseFinancialSmsMessage(
-      trimmedBody,
+      message.body,
       providerHint: identification.provider,
       receivedAtUtc: message.receivedAtUtc,
       isReceivedAtEstimated: false,
