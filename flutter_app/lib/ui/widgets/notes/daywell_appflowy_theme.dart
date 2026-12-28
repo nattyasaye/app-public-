@@ -1735,8 +1735,10 @@ class _DaywellCodeBlockComponentWidgetState
         textSpanDecorator: (TextSpan textSpan) =>
             _applyTextStylePreservingWidgets(textSpan, widget.textStyle),
         placeholderTextSpanDecorator: (TextSpan textSpan) {
-          final style = placeholderTextStyleWithTextSpan(textSpan: textSpan);
-          return textSpan.updateTextStyle(style);
+          final style = widget.textStyle.copyWith(
+            color: context.daywellColors.textMuted,
+          );
+          return _applyTextStylePreservingWidgets(textSpan, style);
         },
         textDirection: textDirection,
         cursorColor: editorState.editorStyle.cursorColor,
