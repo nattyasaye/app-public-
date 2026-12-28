@@ -1597,8 +1597,7 @@ class FinanceSmsParsers {
     // Telebirr Purchase (sender 127): anchored "You have paid ETB <amt> for ..."
     // with optional leading "Dear ..." greeting (e.g. "Dear Name\n\n...").
     // Excludes recipient phone numbers from extracted fields and learning.
-    const leadingGreeting =
-        r'(?:dear\s+[^\r\n.!?:,]+(?:[,:]\s*|\s*\r?\n\s*))?';
+    const leadingGreeting = r'(?:dear\s+[^\r\n.!?:,]+(?:[,:]\s*|\s*\r?\n\s*))?';
     final purchaseMatch = RegExp(
           r'^'
           '$leadingGreeting'
