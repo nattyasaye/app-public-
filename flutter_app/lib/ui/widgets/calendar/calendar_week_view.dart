@@ -552,8 +552,8 @@ class CalendarWeekView extends StatelessWidget {
                                       ),
                                       child: ConstrainedBox(
                                         constraints: const BoxConstraints(
-                                          minWidth: 28,
-                                          minHeight: 28,
+                                          minWidth: 48,
+                                          minHeight: 48,
                                         ),
                                         child: Center(
                                           child: DailyRhythmCalendarCellMarker(

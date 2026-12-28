@@ -77,7 +77,7 @@ class CalendarDayTicker extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 760),
           child: LayoutBuilder(
             builder: (BuildContext context, BoxConstraints constraints) {
-              final showInlineChevrons = constraints.maxWidth >= 360.0;
+              final showInlineChevrons = constraints.maxWidth >= 368.0;
               final dayRow = GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onHorizontalDragEnd: (DragEndDetails details) {
@@ -154,9 +154,9 @@ class CalendarDayTicker extends StatelessWidget {
                 );
               }
 
-              // On very narrow screens (<360dp), give the 5 day cells full
-              // width so every date remains >=48dp wide while keeping 48dp
-              // previous/next controls accessible right above.
+              // On narrow screens (<368dp), give the 5 day cells full width so
+              // every date remains >=48dp wide while keeping 48dp previous/next
+              // controls accessible right above.
               return Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: SharedDesignTokens.spacingXs,

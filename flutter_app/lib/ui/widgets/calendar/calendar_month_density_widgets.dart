@@ -868,7 +868,7 @@ class _MonthListEventTile extends StatelessWidget {
       borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
       onTap: onTap,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 40),
+        constraints: const BoxConstraints(minHeight: 48),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
           child: Row(
@@ -988,7 +988,7 @@ class _MonthListTaskTile extends StatelessWidget {
             borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
             onTap: onTap,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 40),
+              constraints: const BoxConstraints(minHeight: 48),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
                 child: Column(

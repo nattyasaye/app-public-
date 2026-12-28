@@ -58,9 +58,11 @@ class CalendarEventCard extends StatelessWidget {
             : null,
         onTap: onTap,
         padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 24),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
             if (showDateChip) ...[
               Container(
                 width: 48,
@@ -334,6 +336,7 @@ class CalendarEventCard extends StatelessWidget {
               ),
             ),
           ],
+          ),
         ),
       ),
     );
@@ -414,9 +417,11 @@ class CalendarTaskOccurrenceCard extends StatelessWidget {
                 ? () => onToggleTask!(occurrence.task)
                 : null,
         padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 24),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
             if (showDateChip) ...[
               Container(
                 width: 44,
@@ -523,6 +528,7 @@ class CalendarTaskOccurrenceCard extends StatelessWidget {
               ),
             ),
           ],
+          ),
         ),
       ),
     );
