@@ -212,7 +212,10 @@ void main() {
           'Bring lab results and ID',
         );
 
-        await tester.tap(find.widgetWithText(FilledButton, 'Add Event'));
+        final addEventButton = find.widgetWithText(FilledButton, 'Add Event');
+        await tester.ensureVisible(addEventButton);
+        await tester.pumpAndSettle();
+        await tester.tap(addEventButton);
         await tester.pumpAndSettle();
 
         // Error banner renders above the title field with entered data intact.
@@ -313,7 +316,10 @@ void main() {
           'Updated notes draft',
         );
 
-        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        final saveButton = find.widgetWithText(FilledButton, 'Save');
+        await tester.ensureVisible(saveButton);
+        await tester.pumpAndSettle();
+        await tester.tap(saveButton);
         await tester.pumpAndSettle();
 
         // Form stays open with error banner at top and edits preserved.
@@ -585,7 +591,10 @@ void main() {
 
         // Reverting to exact Draft A payload recovers idempotently with 1 row.
         await tester.enterText(find.byType(TextField).first, 'Draft A');
-        await tester.tap(find.widgetWithText(FilledButton, 'Add Event'));
+        final addEventButton = find.widgetWithText(FilledButton, 'Add Event');
+        await tester.ensureVisible(addEventButton);
+        await tester.pumpAndSettle();
+        await tester.tap(addEventButton);
         await tester.pumpAndSettle();
 
         expect(find.text('Add Event'), findsNothing);
@@ -793,7 +802,10 @@ void main() {
 
         // Clear title and submit -> validation error replaces stale save error.
         await tester.enterText(find.byType(TextField).first, '');
-        await tester.tap(find.widgetWithText(FilledButton, 'Add Event'));
+        final addEventButton = find.widgetWithText(FilledButton, 'Add Event');
+        await tester.ensureVisible(addEventButton);
+        await tester.pumpAndSettle();
+        await tester.tap(addEventButton);
         await tester.pumpAndSettle();
 
         expect(find.text('Could not add event'), findsNothing);
@@ -837,6 +849,10 @@ void main() {
           ),
         );
         await tester.pump();
+        // Let the confirmation dialog finish popping without pumpAndSettle
+        // (the Save button renders an active CircularProgressIndicator).
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump();
 
         // While deletion is pending, Save/Cancel/Delete cannot fire again.
         await tester.tap(find.widgetWithText(FilledButton, 'Save'),
@@ -860,7 +876,10 @@ void main() {
         expect(ctrl.lastWriteErrorMessage, isNotNull);
 
         // After lock release, Cancel can close the clean form.
-        await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+        final cancelButton = find.widgetWithText(TextButton, 'Cancel');
+        await tester.ensureVisible(cancelButton);
+        await tester.pumpAndSettle();
+        await tester.tap(cancelButton);
         await tester.pumpAndSettle();
         expect(find.text('Edit Event'), findsNothing);
       },
@@ -894,7 +913,10 @@ void main() {
 
         expect(find.text('Could not save changes'), findsOneWidget);
 
-        await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+        final cancelButton = find.widgetWithText(TextButton, 'Cancel');
+        await tester.ensureVisible(cancelButton);
+        await tester.pumpAndSettle();
+        await tester.tap(cancelButton);
         await tester.pumpAndSettle();
         expect(find.text('Unsaved Changes'), findsOneWidget);
 
@@ -909,7 +931,9 @@ void main() {
         expect(find.text('Edited Draft'), findsOneWidget);
         expect(repo.events.single.title, 'Initial Title');
 
-        await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+        await tester.ensureVisible(cancelButton);
+        await tester.pumpAndSettle();
+        await tester.tap(cancelButton);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Discard'));
         await tester.pumpAndSettle();

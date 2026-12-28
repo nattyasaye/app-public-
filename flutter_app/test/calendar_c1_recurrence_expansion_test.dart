@@ -629,7 +629,10 @@ void main() {
         expect(find.text('Weekly Planning'), findsWidgets);
 
         // Tapping the occurrence opens Edit Event with original stored dateIso.
-        await tester.tap(find.text('Weekly Planning').first);
+        final occurrenceFinder = find.text('Weekly Planning').first;
+        await tester.ensureVisible(occurrenceFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(occurrenceFinder);
         await tester.pumpAndSettle();
         expect(find.text('Edit Event'), findsOneWidget);
         expect(
@@ -1074,7 +1077,10 @@ void main() {
         expect(find.text('Rolling Three-Day'), findsAtLeastNWidgets(3));
 
         // Tapping an occurrence opens Edit Event with original stored dateIso.
-        await tester.tap(find.text('Rolling Three-Day').first);
+        final occurrenceFinder = find.text('Rolling Three-Day').first;
+        await tester.ensureVisible(occurrenceFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(occurrenceFinder);
         await tester.pumpAndSettle();
         expect(find.text('Edit Event'), findsOneWidget);
         expect(
