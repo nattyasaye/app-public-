@@ -18,7 +18,6 @@ import 'package:personal_management_app/ui/widgets/calendar/calendar_day_ticker.
 import 'package:personal_management_app/ui/widgets/calendar/calendar_event_cards.dart';
 import 'package:personal_management_app/ui/widgets/calendar/calendar_event_form_sheet.dart';
 import 'package:personal_management_app/ui/widgets/calendar/calendar_header_controls.dart';
-import 'package:personal_management_app/ui/widgets/calendar/calendar_month_density_widgets.dart';
 import 'package:personal_management_app/ui/widgets/calendar/calendar_month_grid.dart';
 import 'package:personal_management_app/ui/widgets/calendar/calendar_month_year_jump_dialog.dart';
 import 'package:personal_management_app/ui/widgets/calendar/calendar_options_sheet.dart';
