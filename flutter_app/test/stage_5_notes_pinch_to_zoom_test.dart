@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/notes/notes_controller.dart';
+import 'package:personal_management_app/core/shared_foundation.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/domain/notes/note_document_codec.dart';
 import 'package:personal_management_app/domain/notes/note_models.dart';
 import 'package:personal_management_app/ui/widgets/notes/appflowy_markdown_codec.dart';
 import 'package:personal_management_app/ui/widgets/notes/daywell_appflowy_note_editor.dart';
+import 'package:personal_management_app/ui/widgets/notes/daywell_appflowy_theme.dart';
 import 'package:personal_management_app/ui/widgets/notes/daywell_notes_formatting_toolbar.dart';
 import 'package:personal_management_app/ui/widgets/notes/notes_editor_surface.dart';
 
@@ -622,14 +624,54 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
+          final bulletRowLeft =
+              tester.getRect(listRowFinderContaining('Bullet row').first).left;
+          final numberedRowLeft = tester
+              .getRect(listRowFinderContaining('Numbered row').first)
+              .left;
+          final todoRowLeft =
+              tester.getRect(listRowFinderContaining('Todo row').first).left;
           final bulletLeft =
               tester.getRect(richTextFinderContaining('Bullet row')).left;
           final numberedLeft =
               tester.getRect(richTextFinderContaining('Numbered row')).left;
           final todoLeft =
               tester.getRect(richTextFinderContaining('Todo row')).left;
-          expect(numberedLeft, closeTo(bulletLeft, 0.5));
+          final markerFinder = find.text('1.');
+          final markerWidget = tester.widget<Text>(markerFinder);
+          final markerRect = tester.getRect(markerFinder);
+          final markerContext = tester.element(markerFinder);
+          final baseStyle = listState.editorStyle.textStyleConfiguration.text;
+          final expectedListLeading = DaywellNoteBlockMetrics.listLeadingWidth(
+            markerContext,
+            baseStyle,
+          );
+          final expectedNumberedLeading =
+              DaywellNoteBlockMetrics.numberedListLeadingWidth(
+            markerContext,
+            baseStyle,
+            maxNumber: 1,
+            numberTextStyle: markerWidget.style!,
+          );
           expect(todoLeft, closeTo(bulletLeft, 0.5));
+          expect(
+            bulletLeft - bulletRowLeft,
+            closeTo(expectedListLeading, 0.5),
+          );
+          expect(
+            todoLeft - todoRowLeft,
+            closeTo(expectedListLeading, 0.5),
+          );
+          expect(
+            numberedLeft - numberedRowLeft,
+            closeTo(expectedNumberedLeading, 0.5),
+          );
+          expect(numberedLeft, greaterThanOrEqualTo(bulletLeft - 0.5));
+          expect(
+            (numberedLeft - markerRect.right - SharedDesignTokens.spacingSm)
+                .abs(),
+            lessThanOrEqualTo(1.5),
+          );
         }
       },
     );

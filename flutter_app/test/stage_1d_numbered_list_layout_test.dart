@@ -617,14 +617,14 @@ void main() {
           ..insert(
             <int>[0],
             <Node>[
-              bulletedListNode(delta: Delta()..insert('Scaled bullet item')),
+              bulletedListNode(delta: Delta()..insert('Bullet item')),
               todoListNode(
                 checked: false,
-                delta: Delta()..insert('Scaled checklist item'),
+                delta: Delta()..insert('Todo item'),
               ),
               numberedListNode(
                 number: 1,
-                delta: Delta()..insert('Scaled numbered item'),
+                delta: Delta()..insert('Number item'),
               ),
             ],
           );
@@ -654,24 +654,24 @@ void main() {
         );
 
         final bulletRowRect =
-            tester.getRect(listRowFinderContaining('Scaled bullet item').first);
+            tester.getRect(listRowFinderContaining('Bullet item').first);
         final bulletTextRect =
-            tester.getRect(richTextFinderContaining('Scaled bullet item'));
-        final todoRowRect = tester
-            .getRect(listRowFinderContaining('Scaled checklist item').first);
+            tester.getRect(richTextFinderContaining('Bullet item'));
+        final todoRowRect =
+            tester.getRect(listRowFinderContaining('Todo item').first);
         final todoTextRect =
-            tester.getRect(richTextFinderContaining('Scaled checklist item'));
+            tester.getRect(richTextFinderContaining('Todo item'));
         final todoIconRect =
             tester.getRect(find.byIcon(Icons.check_box_outline_blank_rounded));
         final bulletDotRect = tester.getRect(
           find.descendant(
-            of: listRowFinderContaining('Scaled bullet item').first,
+            of: listRowFinderContaining('Bullet item').first,
             matching: bulletMarkerFinder(),
           ),
         );
         final m1Rect = tester.getRect(find.text('1.'));
         final numTextRect =
-            tester.getRect(richTextFinderContaining('Scaled numbered item'));
+            tester.getRect(richTextFinderContaining('Number item'));
 
         expect(
           (bulletTextRect.left - bulletRowRect.left),
@@ -707,9 +707,9 @@ void main() {
         expect(tester.takeException(), isNull);
 
         final readBulletText =
-            tester.getRect(richTextFinderContaining('Scaled bullet item'));
+            tester.getRect(richTextFinderContaining('Bullet item'));
         final readTodoText =
-            tester.getRect(richTextFinderContaining('Scaled checklist item'));
+            tester.getRect(richTextFinderContaining('Todo item'));
         expect((readBulletText.left - bulletTextRect.left).abs(),
             lessThanOrEqualTo(1.0));
         expect(
@@ -731,7 +731,7 @@ void main() {
             ..insert(
               <int>[0],
               <Node>[
-                bulletedListNode(delta: Delta()..insert('Single bullet')),
+                bulletedListNode(delta: Delta()..insert('Bullet')),
                 bulletedListNode(
                   delta: Delta()
                     ..insert(
@@ -740,7 +740,7 @@ void main() {
                 ),
                 todoListNode(
                   checked: false,
-                  delta: Delta()..insert('Single todo'),
+                  delta: Delta()..insert('Todo'),
                 ),
                 todoListNode(
                   checked: false,
@@ -769,10 +769,10 @@ void main() {
           );
 
           final singleBulletText =
-              tester.getRect(richTextFinderContaining('Single bullet'));
+              tester.getRect(richTextFinderContaining('Bullet'));
           final singleBulletDot = tester.getRect(
             find.descendant(
-              of: listRowFinderContaining('Single bullet').first,
+              of: listRowFinderContaining('Bullet').first,
               matching: bulletMarkerFinder(),
             ),
           );
@@ -788,10 +788,10 @@ void main() {
           );
 
           final singleTodoText =
-              tester.getRect(richTextFinderContaining('Single todo'));
+              tester.getRect(richTextFinderContaining('Todo'));
           final singleTodoBox = tester.getRect(
             find.descendant(
-              of: listRowFinderContaining('Single todo').first,
+              of: listRowFinderContaining('Todo').first,
               matching: find.byIcon(Icons.check_box_outline_blank_rounded),
             ),
           );

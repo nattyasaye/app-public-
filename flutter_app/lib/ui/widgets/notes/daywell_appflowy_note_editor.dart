@@ -1653,8 +1653,29 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     TextSpan before,
     TextSpan after,
   ) {
-    if (node.type == DaywellAppFlowyMarkdownCodec.codeBlockType ||
-        text.attributes?[BuiltInAttributeKey.code] == true) {
+    if (node.type == DaywellAppFlowyMarkdownCodec.codeBlockType) {
+      final editorStyle = _cachedEditorStyle ?? widget.editorState.editorStyle;
+      final codeStyle = editorStyle.textStyleConfiguration.code;
+      final resolvedCodeStyle = TextStyle(
+        color: codeStyle.color,
+        fontSize: codeStyle.fontSize,
+        fontWeight: codeStyle.fontWeight,
+        fontFamily: codeStyle.fontFamily,
+        fontFamilyFallback: codeStyle.fontFamilyFallback,
+        letterSpacing: codeStyle.letterSpacing,
+        fontFeatures: codeStyle.fontFeatures,
+        height: codeStyle.height,
+      );
+      final mergedStyle = after.style == null
+          ? resolvedCodeStyle
+          : after.style!.merge(resolvedCodeStyle);
+      return TextSpan(
+        text: after.text,
+        children: after.children,
+        style: mergedStyle,
+      );
+    }
+    if (text.attributes?[BuiltInAttributeKey.code] == true) {
       if (after.recognizer != null) {
         return TextSpan(
           text: after.text,
