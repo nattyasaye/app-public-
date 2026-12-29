@@ -471,7 +471,8 @@ void main() {
     );
   });
 
-  group('Stage 2A.3.2 — Receivable-Funded Expense Persistence & Controller', () {
+  group('Stage 2A.3.2 — Receivable-Funded Expense Persistence & Controller',
+      () {
     test(
       'Offsets a single receivable partially and fully without touching cash, '
       'income, equity, or payable accounts',
@@ -513,15 +514,19 @@ void main() {
         expect(p1Postings.length, 2);
         DoubleEntryEngine.validateBalancedEntry(p1Postings);
         expect(
-          p1Postings.singleWhere(
-            (p) => p.accountId == SystemControlAccounts.expense,
-          ).direction,
+          p1Postings
+              .singleWhere(
+                (p) => p.accountId == SystemControlAccounts.expense,
+              )
+              .direction,
           PostingDirection.debit,
         );
         expect(
-          p1Postings.singleWhere(
-            (p) => p.accountId == SystemControlAccounts.receivable,
-          ).direction,
+          p1Postings
+              .singleWhere(
+                (p) => p.accountId == SystemControlAccounts.receivable,
+              )
+              .direction,
           PostingDirection.credit,
         );
 
@@ -954,7 +959,8 @@ void main() {
         expect(valid.allocations.length, 1);
 
         final entriesBeforeDup = (await f.repo.getJournalEntries()).length;
-        final allocsBeforeDup = (await f.repo.getSettlementAllocations()).length;
+        final allocsBeforeDup =
+            (await f.repo.getSettlementAllocations()).length;
         await expectLater(
           f.repo.recordReceivableFundedExpense(
             settlementEntryId: 'e-offset-valid-dup',
@@ -1116,7 +1122,8 @@ void main() {
         expect(finalDebt.status, DebtStatus.active);
 
         // Debt history distinguishes all three settlement kinds cleanly.
-        final history = UnifiedTransactionPresenter.resolveDebtHistoryTransactions(
+        final history =
+            UnifiedTransactionPresenter.resolveDebtHistoryTransactions(
           debt: finalDebt,
           accounts: f.controller.state.accounts,
           entries: f.controller.state.journalEntries,
@@ -1257,10 +1264,8 @@ void main() {
         expect(pnl1.expenseCents, 2500);
         expect(pnl1.incomeCents, 0);
         expect(
-          f.controller.state
-              .categorySpendForMonth('2026-11', rollupToParents: false)[
-            'cat-food-exp'
-          ],
+          f.controller.state.categorySpendForMonth('2026-11',
+              rollupToParents: false)['cat-food-exp'],
           2500,
         );
 

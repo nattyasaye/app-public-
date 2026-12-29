@@ -61,12 +61,13 @@ Widget _wrapHost(
   );
 }
 
-Future<({
-  AppDatabase db,
-  FinanceController controller,
-  String abebeId,
-  String dawitId,
-})> _createFixture(WidgetTester tester) async {
+Future<
+    ({
+      AppDatabase db,
+      FinanceController controller,
+      String abebeId,
+      String dawitId,
+    })> _createFixture(WidgetTester tester) async {
   configureSqliteForHostTests();
   final db = AppDatabase(NativeDatabase.memory());
   final controller = FinanceController(
@@ -177,31 +178,25 @@ Future<void> _selectFundingMethod(
 }
 
 int _totalExpenseControlDebitCents(FinanceModuleState state) {
-  return state.postings
-      .where((p) {
-        final entry = state.journalEntries
-            .where((e) => e.id == p.entryId)
-            .firstOrNull;
-        return entry != null &&
-            !entry.isVoided &&
-            p.accountId == SystemControlAccounts.expense &&
-            p.direction == PostingDirection.debit;
-      })
-      .fold<int>(0, (sum, p) => sum + p.amountCents);
+  return state.postings.where((p) {
+    final entry =
+        state.journalEntries.where((e) => e.id == p.entryId).firstOrNull;
+    return entry != null &&
+        !entry.isVoided &&
+        p.accountId == SystemControlAccounts.expense &&
+        p.direction == PostingDirection.debit;
+  }).fold<int>(0, (sum, p) => sum + p.amountCents);
 }
 
 int _totalIncomeControlCreditCents(FinanceModuleState state) {
-  return state.postings
-      .where((p) {
-        final entry = state.journalEntries
-            .where((e) => e.id == p.entryId)
-            .firstOrNull;
-        return entry != null &&
-            !entry.isVoided &&
-            p.accountId == SystemControlAccounts.income &&
-            p.direction == PostingDirection.credit;
-      })
-      .fold<int>(0, (sum, p) => sum + p.amountCents);
+  return state.postings.where((p) {
+    final entry =
+        state.journalEntries.where((e) => e.id == p.entryId).firstOrNull;
+    return entry != null &&
+        !entry.isVoided &&
+        p.accountId == SystemControlAccounts.income &&
+        p.direction == PostingDirection.credit;
+  }).fold<int>(0, (sum, p) => sum + p.amountCents);
 }
 
 void main() {
@@ -232,7 +227,8 @@ void main() {
           ))!;
         });
         final cbeBefore = fixture.controller.state.getAccountBalanceCents(
-          fixture.controller.state.accounts.firstWhere((a) => a.id == 'acc-cbe'),
+          fixture.controller.state.accounts
+              .firstWhere((a) => a.id == 'acc-cbe'),
         );
 
         await _openComposer(
@@ -313,7 +309,8 @@ void main() {
           ))!;
         });
         final cbeBefore = fixture.controller.state.getAccountBalanceCents(
-          fixture.controller.state.accounts.firstWhere((a) => a.id == 'acc-cbe'),
+          fixture.controller.state.accounts
+              .firstWhere((a) => a.id == 'acc-cbe'),
         );
 
         await _openComposer(
@@ -399,7 +396,8 @@ void main() {
           ))!;
         });
         final cbeBefore = fixture.controller.state.getAccountBalanceCents(
-          fixture.controller.state.accounts.firstWhere((a) => a.id == 'acc-cbe'),
+          fixture.controller.state.accounts
+              .firstWhere((a) => a.id == 'acc-cbe'),
         );
 
         await _openComposer(
@@ -474,7 +472,8 @@ void main() {
 
         final fixture = await _createFixture(tester);
         final cbeBefore = fixture.controller.state.getAccountBalanceCents(
-          fixture.controller.state.accounts.firstWhere((a) => a.id == 'acc-cbe'),
+          fixture.controller.state.accounts
+              .firstWhere((a) => a.id == 'acc-cbe'),
         );
 
         await _openComposer(
@@ -605,7 +604,8 @@ void main() {
         });
         await _settle(tester);
         expect(
-          find.textContaining('previously selected account is no longer available'),
+          find.textContaining(
+              'previously selected account is no longer available'),
           findsOneWidget,
         );
 

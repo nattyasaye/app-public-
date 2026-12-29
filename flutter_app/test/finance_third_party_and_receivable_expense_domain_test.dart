@@ -1830,7 +1830,8 @@ void main() {
             expect(
               classes[testCase.entryId]?.status,
               EntryCurrencyStatus.mixedOrAmbiguous,
-              reason: 'Currency classification should reject ${testCase.entryId}.',
+              reason:
+                  'Currency classification should reject ${testCase.entryId}.',
             );
 
             final vms = UnifiedTransactionPresenter.presentAll(
@@ -1843,7 +1844,9 @@ void main() {
               allocations: testCase.allocs,
             );
             expect(
-              vms.firstWhere((v) => v.entryId == testCase.entryId).transactionType,
+              vms
+                  .firstWhere((v) => v.entryId == testCase.entryId)
+                  .transactionType,
               isNot(UnifiedTransactionType.receivableSettledExpense),
               reason: 'Presenter should reject ${testCase.entryId}.',
             );
@@ -2448,7 +2451,10 @@ void main() {
           final eqCls = DoubleEntryEngine.classifyAllEntries(
             accounts: accounts,
             entries: <JournalEntryModel>[openRec.entry, eqForgive.entry],
-            postings: <PostingModel>[...openRec.postings, ...eqForgive.postings],
+            postings: <PostingModel>[
+              ...openRec.postings,
+              ...eqForgive.postings
+            ],
             debts: <DebtModel>[openRec.debt],
             allocations: <SettlementAllocationModel>[eqForgive.allocation],
           );

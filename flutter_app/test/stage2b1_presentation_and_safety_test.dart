@@ -399,8 +399,10 @@ void main() {
             repaymentPrincipalCents: 45000,
             strategy: DebtAllocationStrategy.manual,
             manualAllocations: [
-              ManualDebtAllocationInput(debtId: loan1.id, allocatedCents: 20000),
-              ManualDebtAllocationInput(debtId: loan2.id, allocatedCents: 25000),
+              ManualDebtAllocationInput(
+                  debtId: loan1.id, allocatedCents: 20000),
+              ManualDebtAllocationInput(
+                  debtId: loan2.id, allocatedCents: 25000),
             ],
             settlementDate: '2026-10-06',
             description: 'Combined repayment',
@@ -439,7 +441,8 @@ void main() {
 
         expect(find.text('Void Settlement?'), findsOneWidget);
         expect(
-          find.byKey(const ValueKey<String>('pb_void_multi_loan_warning_banner')),
+          find.byKey(
+              const ValueKey<String>('pb_void_multi_loan_warning_banner')),
           findsNothing,
         );
         expect(
@@ -473,7 +476,8 @@ void main() {
 
         expect(find.text('Void Entire Settlement?'), findsOneWidget);
         expect(
-          find.byKey(const ValueKey<String>('pb_void_multi_loan_warning_banner')),
+          find.byKey(
+              const ValueKey<String>('pb_void_multi_loan_warning_banner')),
           findsOneWidget,
         );
         expect(
@@ -601,7 +605,9 @@ void main() {
     );
   });
 
-  group('Stage 2B.1 — Manual Fill, strategy switching, live state, account fallback & fees', () {
+  group(
+      'Stage 2B.1 — Manual Fill, strategy switching, live state, account fallback & fees',
+      () {
     testWidgets(
       'Fill caps to remaining target/loan, disables when target exhausted, flags invalid manual input, and preserves manual edits across strategy switches',
       (WidgetTester tester) async {
@@ -654,8 +660,10 @@ void main() {
         await tester.pumpAndSettle();
 
         // Target (250) < Loan A outstanding (400): Fill caps to 250.00
-        final fillA = find.byKey(ValueKey<String>('pb_manual_fill_btn_$loanAId'));
-        final fillB = find.byKey(ValueKey<String>('pb_manual_fill_btn_$loanBId'));
+        final fillA =
+            find.byKey(ValueKey<String>('pb_manual_fill_btn_$loanAId'));
+        final fillB =
+            find.byKey(ValueKey<String>('pb_manual_fill_btn_$loanBId'));
         await tester.ensureVisible(fillA);
         await tester.tap(fillA);
         await tester.pumpAndSettle();
@@ -664,9 +672,12 @@ void main() {
           ValueKey<String>('pb_manual_alloc_field_$loanAId'),
         );
         expect(
-          tester.widget<TextField>(
-            find.descendant(of: fieldA, matching: find.byType(TextField)),
-          ).controller!.text,
+          tester
+              .widget<TextField>(
+                find.descendant(of: fieldA, matching: find.byType(TextField)),
+              )
+              .controller!
+              .text,
           '250.00',
         );
         // Remaining target is now 0 -> both Fill buttons disabled
@@ -680,7 +691,8 @@ void main() {
         expect(
           tester
               .widget<DaywellButton>(
-                find.byKey(const ValueKey<String>('pb_multi_settle_submit_btn')),
+                find.byKey(
+                    const ValueKey<String>('pb_multi_settle_submit_btn')),
               )
               .onPressed,
           isNull,
@@ -699,9 +711,12 @@ void main() {
         await tester.tap(manualChip);
         await tester.pumpAndSettle();
         expect(
-          tester.widget<TextField>(
-            find.descendant(of: fieldA, matching: find.byType(TextField)),
-          ).controller!.text,
+          tester
+              .widget<TextField>(
+                find.descendant(of: fieldA, matching: find.byType(TextField)),
+              )
+              .controller!
+              .text,
           '100',
         );
 
@@ -795,10 +810,12 @@ void main() {
         });
         await tester.pumpAndSettle();
         expect(
-          find.byKey(const ValueKey<String>('pb_multi_live_state_warning_banner')),
+          find.byKey(
+              const ValueKey<String>('pb_multi_live_state_warning_banner')),
           findsOneWidget,
         );
-        expect(find.textContaining('Exceeds 150.00 ETB remaining'), findsOneWidget);
+        expect(find.textContaining('Exceeds 150.00 ETB remaining'),
+            findsOneWidget);
 
         // Archive the initially selected account (acc-cbe) while sheet is open
         await tester.runAsync(() async {
@@ -815,7 +832,8 @@ void main() {
         expect(
           tester
               .widget<DaywellButton>(
-                find.byKey(const ValueKey<String>('pb_multi_settle_submit_btn')),
+                find.byKey(
+                    const ValueKey<String>('pb_multi_settle_submit_btn')),
               )
               .onPressed,
           isNull,
@@ -834,8 +852,11 @@ void main() {
           );
         });
         await tester.pumpAndSettle();
-        expect(find.textContaining('settled, voided, or became ineligible'), findsOneWidget);
-        expect(find.byKey(ValueKey<String>('pb_manual_alloc_field_${loan1.id}')), findsNothing);
+        expect(find.textContaining('settled, voided, or became ineligible'),
+            findsOneWidget);
+        expect(
+            find.byKey(ValueKey<String>('pb_manual_alloc_field_${loan1.id}')),
+            findsNothing);
       },
     );
 

@@ -567,7 +567,8 @@ void main() {
           ]),
         );
         expect(
-          expensesOnly.any((e) => e.transactionType == UnifiedTransactionType.lend),
+          expensesOnly
+              .any((e) => e.transactionType == UnifiedTransactionType.lend),
           isFalse,
         );
 

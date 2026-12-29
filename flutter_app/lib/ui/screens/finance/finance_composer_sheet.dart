@@ -197,8 +197,8 @@ _ComposerCashSettlementBreakdown _evaluateComposerCashSettlementBreakdown({
   final parsedInterest = trimmedInterest.isEmpty
       ? 0
       : FinanceUiFormatters.parseEtbToCents(trimmedInterest);
-  final hasInterestError =
-      trimmedInterest.isNotEmpty && (parsedInterest == null || parsedInterest < 0);
+  final hasInterestError = trimmedInterest.isNotEmpty &&
+      (parsedInterest == null || parsedInterest < 0);
   final interestErrorText =
       hasInterestError ? 'Enter valid non-negative interest.' : null;
 
@@ -539,9 +539,7 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     FinanceModuleState state,
     DebtType debtType,
   ) {
-    final activeParties = state.parties
-        .where((p) => !p.isArchived)
-        .toList()
+    final activeParties = state.parties.where((p) => !p.isArchived).toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     final options = <_ComposerEligiblePartyOption>[];
     for (final party in activeParties) {
@@ -1090,7 +1088,8 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
         if (_destinationAccountId == null ||
             !eligibleAccounts.any((a) => a.id == _destinationAccountId)) {
           setState(
-            () => _validationError = 'Select an active ETB destination account.',
+            () =>
+                _validationError = 'Select an active ETB destination account.',
           );
           return;
         }
@@ -1253,7 +1252,7 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
         setState(
           () => _validationError =
               'Allocation for "${row.debt.description ?? 'Loan'}" exceeds '
-              '${FinanceUiFormatters.formatEtbCents(row.outstandingCents)} remaining.',
+                  '${FinanceUiFormatters.formatEtbCents(row.outstandingCents)} remaining.',
         );
         return null;
       }
@@ -1347,8 +1346,8 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     }
     if (breakdown.hasInterestError) {
       setState(
-        () => _validationError = breakdown.interestErrorText ??
-            'Enter valid non-negative interest.',
+        () => _validationError =
+            breakdown.interestErrorText ?? 'Enter valid non-negative interest.',
       );
       return;
     }
@@ -1372,7 +1371,7 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
       setState(
         () => _validationError =
             'Repayment principal exceeds eligible outstanding balance '
-            '(${FinanceUiFormatters.formatEtbCents(liveEligible.totalEligibleCents)}).',
+                '(${FinanceUiFormatters.formatEtbCents(liveEligible.totalEligibleCents)}).',
       );
       return;
     }
@@ -1528,7 +1527,7 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
       setState(
         () => _validationError =
             'Expense amount exceeds eligible receivable balance '
-            '(${FinanceUiFormatters.formatEtbCents(liveEligible.totalEligibleCents)}).',
+                '(${FinanceUiFormatters.formatEtbCents(liveEligible.totalEligibleCents)}).',
       );
       return;
     }
@@ -1920,8 +1919,7 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
         if (nextMethod == ExpenseFundingMethod.paidByOther) {
           final activeParties =
               state.parties.where((p) => !p.isArchived).toList();
-          if (_partyId == null ||
-              !activeParties.any((p) => p.id == _partyId)) {
+          if (_partyId == null || !activeParties.any((p) => p.id == _partyId)) {
             _partyId = activeParties.isNotEmpty ? activeParties.first.id : null;
           }
           _showNewPartyField = activeParties.isEmpty;
@@ -2090,7 +2088,8 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
                 debtType: _activeDebtType,
               )
             : null;
-    final String? liveDebtWarning = _buildLiveDebtStateWarning(liveDebtSnapshot);
+    final String? liveDebtWarning =
+        _buildLiveDebtStateWarning(liveDebtSnapshot);
 
     final mySharePreviewCents =
         FinanceUiFormatters.parseEtbToCents(_amountCtrl.text) ?? 0;
@@ -2372,11 +2371,10 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
               size: DaywellFinanceButtonSize.large,
               isLoading: _isSaving,
               fullWidth: true,
-              onPressed: (_isSaving ||
-                      _didSubmit ||
-                      hasNoEligibleLoansForSubmit)
-                  ? null
-                  : _submit,
+              onPressed:
+                  (_isSaving || _didSubmit || hasNoEligibleLoansForSubmit)
+                      ? null
+                      : _submit,
             ),
           );
 
@@ -2548,8 +2546,7 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     final totalPaidCents = mySharePreviewCents + theirSharePreviewCents;
     final amountLabel = switch (_mode) {
       FinanceComposerMode.split => 'My Share Amount (ETB)',
-      FinanceComposerMode.collectRepayment =>
-        'Principal Collected (ETB)',
+      FinanceComposerMode.collectRepayment => 'Principal Collected (ETB)',
       FinanceComposerMode.payBackDebt => 'Principal Repaid (ETB)',
       _ => 'Amount (ETB)',
     };
@@ -2931,13 +2928,13 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
                                       : 'Over-allocated by ${FinanceUiFormatters.formatEtbCents(-manualRemainderCents)}',
                           style: DaywellTypography.withTabularFigures(
                             DaywellTypography.footnote(
-                              color: (hasManualInvalid ||
-                                      manualRemainderCents < 0)
-                                  ? semantic.error
-                                  : (manualRemainderCents == 0 &&
-                                          amountCents > 0)
-                                      ? semantic.income
-                                      : semantic.labelSecondary,
+                              color:
+                                  (hasManualInvalid || manualRemainderCents < 0)
+                                      ? semantic.error
+                                      : (manualRemainderCents == 0 &&
+                                              amountCents > 0)
+                                          ? semantic.income
+                                          : semantic.labelSecondary,
                             ),
                           ).copyWith(fontWeight: FontWeight.w600),
                         ),
@@ -3082,9 +3079,8 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     final i = breakdown.interestCents ?? 0;
     final f = breakdown.feeCents ?? 0;
     final net = breakdown.netCashMovedCents;
-    final afterEligible = liveSnapshot != null
-        ? (liveSnapshot.totalEligibleCents - p)
-        : null;
+    final afterEligible =
+        liveSnapshot != null ? (liveSnapshot.totalEligibleCents - p) : null;
 
     return DaywellGroupedSection(
       title: 'Summary',
@@ -3136,9 +3132,7 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
                 SizedBox(height: metrics.spacingXs),
                 _buildSummaryRow(
                   context,
-                  label: isReceivable
-                      ? 'Net cash received'
-                      : 'Total cash paid',
+                  label: isReceivable ? 'Net cash received' : 'Total cash paid',
                   value: FinanceUiFormatters.formatEtbCents(net),
                   emphasize: true,
                 ),

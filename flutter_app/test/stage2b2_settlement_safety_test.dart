@@ -488,7 +488,8 @@ void main() {
       (WidgetTester tester) async {
         final f = await _createFixture(
           tester,
-          controllerFactory: (repo) => _OverrideStateController(repository: repo),
+          controllerFactory: (repo) =>
+              _OverrideStateController(repository: repo),
         );
         final ctrl = f.controller as _OverrideStateController;
         late final String p1Id;
@@ -539,14 +540,16 @@ void main() {
           ctrl.emitOverride(badState);
           await tester.pumpAndSettle();
           expect(
-            find.byKey(const ValueKey<String>('pb_void_integrity_error_banner')),
+            find.byKey(
+                const ValueKey<String>('pb_void_integrity_error_banner')),
             findsOneWidget,
           );
           expect(find.textContaining(expectedIssueText), findsOneWidget);
           expect(
             tester
                 .widget<DaywellButton>(
-                  find.byKey(const ValueKey<String>('pb_void_settlement_confirm_btn')),
+                  find.byKey(
+                      const ValueKey<String>('pb_void_settlement_confirm_btn')),
                 )
                 .onPressed,
             isNull,
@@ -565,7 +568,8 @@ void main() {
         expect(
           tester
               .widget<DaywellButton>(
-                find.byKey(const ValueKey<String>('pb_void_settlement_confirm_btn')),
+                find.byKey(
+                    const ValueKey<String>('pb_void_settlement_confirm_btn')),
               )
               .onPressed,
           isNotNull,
@@ -685,7 +689,8 @@ void main() {
         expect(
           tester
               .widget<DaywellButton>(
-                find.byKey(const ValueKey<String>('pb_void_settlement_confirm_btn')),
+                find.byKey(
+                    const ValueKey<String>('pb_void_settlement_confirm_btn')),
               )
               .onPressed,
           isNull,
@@ -699,7 +704,8 @@ void main() {
       (WidgetTester tester) async {
         final f = await _createFixture(
           tester,
-          controllerFactory: (repo) => _OverrideStateController(repository: repo),
+          controllerFactory: (repo) =>
+              _OverrideStateController(repository: repo),
         );
         final ctrl = f.controller as _OverrideStateController;
         late final String pId;
@@ -811,7 +817,8 @@ void main() {
     );
   });
 
-  group('Stage 2B.2 — Multi-loan controls lockout & account unarchive safety', () {
+  group('Stage 2B.2 — Multi-loan controls lockout & account unarchive safety',
+      () {
     testWidgets(
       'disables all mutating controls while multi-loan save is in flight',
       (WidgetTester tester) async {
@@ -860,7 +867,8 @@ void main() {
         expect(
           tester
               .widget<DaywellDropdownField<String>>(
-                find.byKey(const ValueKey<String>('pb_multi_settle_account_field')),
+                find.byKey(
+                    const ValueKey<String>('pb_multi_settle_account_field')),
               )
               .enabled,
           isFalse,
@@ -884,7 +892,8 @@ void main() {
         expect(
           tester
               .widget<DaywellTextField>(
-                find.byKey(const ValueKey<String>('pb_multi_settle_amount_field')),
+                find.byKey(
+                    const ValueKey<String>('pb_multi_settle_amount_field')),
               )
               .enabled,
           isFalse,
@@ -892,7 +901,8 @@ void main() {
         expect(
           tester
               .widget<ChoiceChip>(
-                find.byKey(const ValueKey<String>('pb_multi_strategy_oldest_chip')),
+                find.byKey(
+                    const ValueKey<String>('pb_multi_strategy_oldest_chip')),
               )
               .onSelected,
           isNull,
@@ -900,7 +910,8 @@ void main() {
         expect(
           tester
               .widget<ChoiceChip>(
-                find.byKey(const ValueKey<String>('pb_multi_strategy_manual_chip')),
+                find.byKey(
+                    const ValueKey<String>('pb_multi_strategy_manual_chip')),
               )
               .onSelected,
           isNull,
@@ -908,7 +919,8 @@ void main() {
         expect(
           tester
               .widget<DaywellTextField>(
-                find.byKey(const ValueKey<String>('pb_multi_settle_interest_field')),
+                find.byKey(
+                    const ValueKey<String>('pb_multi_settle_interest_field')),
               )
               .enabled,
           isFalse,
@@ -924,7 +936,8 @@ void main() {
         expect(
           tester
               .widget<DaywellTextField>(
-                find.byKey(const ValueKey<String>('pb_multi_settle_note_field')),
+                find.byKey(
+                    const ValueKey<String>('pb_multi_settle_note_field')),
               )
               .enabled,
           isFalse,

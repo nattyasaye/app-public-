@@ -734,9 +734,8 @@ void main() {
       );
     });
 
-    test(
-      '13. Rejects non-ETB and historical NULL-currency third-party debts',
-      () {
+    test('13. Rejects non-ETB and historical NULL-currency third-party debts',
+        () {
       final usdLoan = makeReceivable(
         entryId: 'e-usd',
         debtId: 'debt-usd',
@@ -830,9 +829,8 @@ void main() {
     });
 
     test(
-      '14. Generates unique, collision-free allocation IDs for every loan '
-      'in one settlement',
-      () {
+        '14. Generates unique, collision-free allocation IDs for every loan '
+        'in one settlement', () {
       final loan1 = makePayable(
         entryId: 'e-p1',
         debtId: 'debt-1',
