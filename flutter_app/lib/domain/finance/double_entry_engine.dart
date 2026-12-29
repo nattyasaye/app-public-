@@ -6197,12 +6197,19 @@ class DoubleEntryEngine {
         ),
       );
     } else {
+      final grossIncomingCents = principalCents + interestCents;
+      if (feeCents >= grossIncomingCents) {
+        throw DoubleEntryValidationError(
+          'Transaction fee cannot consume or exceed the incoming amount '
+          '(net cash received must be greater than 0 ETB).',
+        );
+      }
       postings.add(
         PostingModel(
           id: '$settlementEntryId-dr-asset',
           entryId: settlementEntryId,
           accountId: settlementAssetAccountId,
-          amountCents: principalCents + interestCents,
+          amountCents: grossIncomingCents,
           direction: PostingDirection.debit,
           accountMovementDate: settlementDate,
         ),

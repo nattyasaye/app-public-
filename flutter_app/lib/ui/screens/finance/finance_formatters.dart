@@ -105,20 +105,38 @@ class FinanceUiFormatters {
     return buffer.toString();
   }
 
+  /// Maximum safe ETB cent value (`999,999,999,999.99 ETB`, well under 2^53).
+  static const int maxSafeEtbCents = 99999999999999;
+
+  /// Maximum trimmed character length accepted by [parseEtbToCents].
+  static const int maxEtbInputLength = 32;
+
+  static final RegExp _etbInputPattern = RegExp(
+    r'^((?:\d{1,3}(?:,\d{3})+)|\d+)(?:\.(\d{1,2}))?$',
+  );
+
   /// Decimal-safe parser avoiding floating point rounding drift (ETB -> cents).
+  ///
+  /// Grammar: non-negative whole ETB digits (either ungrouped or properly
+  /// grouped with thousands commas), optionally followed by a decimal point
+  /// and 1 or 2 fractional digits. Rejects incomplete decimals (`10.`), leading
+  /// dots (`.5`), malformed commas (`1,2`), negatives, >2 decimal digits,
+  /// excessively long input, and values exceeding [maxSafeEtbCents].
   static int? parseEtbToCents(String raw) {
-    final normalized = raw.trim().replaceAll(',', '');
-    if (normalized.isEmpty) return null;
-    final match = RegExp(r'^(\d+)(?:\.(\d*))?$').firstMatch(normalized);
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty || trimmed.length > maxEtbInputLength) return null;
+    final match = _etbInputPattern.firstMatch(trimmed);
     if (match == null) return null;
-    final whole = int.tryParse(match.group(1)!);
-    if (whole == null) return null;
+    final wholeDigits = match.group(1)!.replaceAll(',', '');
+    final whole = int.tryParse(wholeDigits);
+    if (whole == null || whole > maxSafeEtbCents ~/ 100) return null;
     final fracRaw = match.group(2) ?? '';
-    if (fracRaw.length > 2) return null;
     final fracPadded = fracRaw.padRight(2, '0');
     final frac = fracPadded.isEmpty ? 0 : int.tryParse(fracPadded);
     if (frac == null) return null;
-    return (whole * 100) + frac;
+    final total = (whole * 100) + frac;
+    if (total < 0 || total > maxSafeEtbCents) return null;
+    return total;
   }
 
   static String formatCentsAsInput(int cents) {

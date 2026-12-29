@@ -2507,6 +2507,29 @@ class DriftFinanceRepository implements IFinanceRepository {
         );
       }
 
+      if (reconciledDebt.debtType == DebtType.receivable) {
+        final grossDebitAsset = settlementPostings
+            .where(
+              (p) =>
+                  !SystemControlAccounts.isSystemControlId(p.accountId) &&
+                  p.direction == PostingDirection.debit,
+            )
+            .fold<int>(0, (sum, p) => sum + p.amountCents);
+        final feeCreditAsset = settlementPostings
+            .where(
+              (p) =>
+                  !SystemControlAccounts.isSystemControlId(p.accountId) &&
+                  p.direction == PostingDirection.credit,
+            )
+            .fold<int>(0, (sum, p) => sum + p.amountCents);
+        if (grossDebitAsset > 0 && feeCreditAsset >= grossDebitAsset) {
+          throw DoubleEntryValidationError(
+            'Transaction fee cannot consume or exceed the incoming amount '
+            '(net cash received must be greater than 0 ETB).',
+          );
+        }
+      }
+
       await _assertSpendableEtbAccountsInTx(
         settlementPostings.map((p) => p.accountId),
         roleLabel: 'Settlement account',

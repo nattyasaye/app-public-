@@ -913,6 +913,100 @@ class PeopleBalancesSheets {
     );
   }
 
+  static _CashSettlementBreakdown _evaluateCashSettlementBreakdown({
+    required String principalRaw,
+    required String interestRaw,
+    required String feeRaw,
+    required bool isReceivable,
+    int? maxPrincipalCents,
+  }) {
+    final trimmedPrincipal = principalRaw.trim();
+    final isPrincipalEmpty = trimmedPrincipal.isEmpty;
+    final parsedPrincipal = isPrincipalEmpty
+        ? null
+        : FinanceUiFormatters.parseEtbToCents(trimmedPrincipal);
+    bool hasPrincipalError = false;
+    String? principalErrorText;
+    if (!isPrincipalEmpty) {
+      if (parsedPrincipal == null || parsedPrincipal <= 0) {
+        hasPrincipalError = true;
+        principalErrorText = 'Enter a repayment principal greater than 0.';
+      } else if (maxPrincipalCents != null &&
+          parsedPrincipal > maxPrincipalCents) {
+        hasPrincipalError = true;
+        principalErrorText =
+            'Enter principal between 0.01 and outstanding balance.';
+      }
+    }
+
+    final trimmedInterest = interestRaw.trim();
+    final parsedInterest = trimmedInterest.isEmpty
+        ? 0
+        : FinanceUiFormatters.parseEtbToCents(trimmedInterest);
+    final hasInterestError = trimmedInterest.isNotEmpty &&
+        (parsedInterest == null || parsedInterest < 0);
+    final interestErrorText =
+        hasInterestError ? 'Enter valid non-negative interest.' : null;
+
+    final trimmedFee = feeRaw.trim();
+    final parsedFee = trimmedFee.isEmpty
+        ? 0
+        : FinanceUiFormatters.parseEtbToCents(trimmedFee);
+    final hasFeeError =
+        trimmedFee.isNotEmpty && (parsedFee == null || parsedFee < 0);
+    final feeErrorText = hasFeeError ? 'Enter valid non-negative fee.' : null;
+
+    final hasBasicError = isPrincipalEmpty ||
+        hasPrincipalError ||
+        hasInterestError ||
+        hasFeeError;
+
+    String? feeExceedsIncomingError;
+    int? netCashMovedCents;
+    if (!hasBasicError) {
+      final p = parsedPrincipal!;
+      final i = parsedInterest!;
+      final f = parsedFee!;
+      if (isReceivable) {
+        final grossIncoming = p + i;
+        if (grossIncoming > FinanceUiFormatters.maxSafeEtbCents) {
+          feeExceedsIncomingError =
+              'Incoming amount exceeds the supported maximum.';
+        } else if (f >= grossIncoming) {
+          feeExceedsIncomingError =
+              'Transaction fee cannot consume or exceed the incoming amount '
+              '(net cash received must be greater than 0 ETB).';
+        } else {
+          netCashMovedCents = grossIncoming - f;
+        }
+      } else {
+        final grossOut = p + i + f;
+        if (grossOut > FinanceUiFormatters.maxSafeEtbCents) {
+          feeExceedsIncomingError =
+              'Total cash paid exceeds the supported maximum amount.';
+        } else {
+          netCashMovedCents = grossOut;
+        }
+      }
+    }
+
+    return _CashSettlementBreakdown(
+      principalCents:
+          (!isPrincipalEmpty && !hasPrincipalError) ? parsedPrincipal : null,
+      interestCents: hasInterestError ? null : parsedInterest,
+      feeCents: hasFeeError ? null : parsedFee,
+      isPrincipalEmpty: isPrincipalEmpty,
+      hasPrincipalError: hasPrincipalError,
+      principalErrorText: principalErrorText,
+      hasInterestError: hasInterestError,
+      interestErrorText: interestErrorText,
+      hasFeeError: hasFeeError,
+      feeErrorText: feeErrorText,
+      feeExceedsIncomingError: feeExceedsIncomingError,
+      netCashMovedCents: netCashMovedCents,
+    );
+  }
+
   /// Cash Settlement sheet separating Principal, Interest, and User Fee.
   static Future<bool> showCashSettlementSheet(
     BuildContext context, {
@@ -921,8 +1015,10 @@ class PeopleBalancesSheets {
   }) async {
     final debt = item.debt;
     final partyName = PeopleBalancesUiHelpers.partyDisplayNameForItem(item);
-    final accounts = controller.state.activeEtbSpendableAccounts;
-    String? accountId = accounts.isNotEmpty ? accounts.first.id : null;
+    final initialAccounts = controller.state.activeEtbSpendableAccounts;
+    String? accountId =
+        initialAccounts.isNotEmpty ? initialAccounts.first.id : null;
+    bool accountWasInvalidated = false;
     final principalCtrl = TextEditingController(
       text: FinanceUiFormatters.formatCentsAsInput(debt.outstandingCents),
     );
@@ -934,356 +1030,573 @@ class PeopleBalancesSheets {
     var isSaving = false;
     String? error;
 
-    final feeCatItems = FinanceUiFormatters.buildFeeCategoryDropdownItems(
-      controller.state.categories,
-      preserveCategoryId: feeCategoryId,
-    );
-
     final result = await showFinanceModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (sheetCtx) => FinanceModalDisposeScope(
         disposables: [principalCtrl, interestCtrl, feeCtrl, noteCtrl],
-        child: StatefulBuilder(
-          builder: (ctx, setModalState) {
-            final semantic = ctx.daywellColors;
-            final textTheme = Theme.of(ctx).textTheme;
-            final pCents =
-                FinanceUiFormatters.parseEtbToCents(principalCtrl.text) ?? 0;
-            final iCents = interestCtrl.text.trim().isEmpty
-                ? 0
-                : (FinanceUiFormatters.parseEtbToCents(interestCtrl.text) ?? 0);
-            final fCents = feeCtrl.text.trim().isEmpty
-                ? 0
-                : (FinanceUiFormatters.parseEtbToCents(feeCtrl.text) ?? 0);
-            final netCashMoved = debt.debtType == DebtType.payable
-                ? pCents + iCents + fCents
-                : pCents + iCents - fCents;
-            final hasFeeCat = feeCatItems.any((i) => i.value == feeCategoryId);
-            final fallbackFeeCat = feeCatItems.isEmpty
-                ? feeCategoryId
-                : (feeCatItems.first.value ?? feeCategoryId);
-            final selectedFeeCat = hasFeeCat ? feeCategoryId : fallbackFeeCat;
+        child: ListenableBuilder(
+          listenable: controller,
+          builder: (listenableCtx, _) => StatefulBuilder(
+            builder: (ctx, setModalState) {
+              final semantic = ctx.daywellColors;
+              final textTheme = Theme.of(ctx).textTheme;
+              final liveState = controller.state;
+              final accounts = liveState.activeEtbSpendableAccounts;
 
-            return Padding(
-              padding: EdgeInsets.only(
-                left: SharedDesignTokens.spacingMd,
-                right: SharedDesignTokens.spacingMd,
-                top: SharedDesignTokens.spacingMd,
-                bottom: MediaQuery.viewInsetsOf(ctx).bottom +
-                    SharedDesignTokens.spacingMd,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'Cash Settlement: $partyName',
-                      style: textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Text(
-                      'Outstanding: ${FinanceUiFormatters.formatEtbCents(debt.outstandingCents)} · '
-                      '${debt.debtType == DebtType.payable ? 'Paying reduces what you owe $partyName.' : 'Receiving reduces what $partyName owes you.'}',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: semantic.textSecondary,
-                      ),
-                    ),
-                    if (error != null) ...[
-                      const SizedBox(height: SharedDesignTokens.spacingSm),
-                      DaywellStatusBanner(
-                        message: error!,
-                        tone: DaywellStatusTone.error,
-                      ),
-                    ],
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    if (accounts.isEmpty)
-                      const DaywellStatusBanner(
-                        message:
-                            'Add an active spendable ETB account to record a cash settlement.',
-                        tone: DaywellStatusTone.warning,
-                      )
-                    else ...[
-                      DaywellDropdownField<String>(
-                        key: const ValueKey<String>(
-                          'pb_cash_settle_account_field',
-                        ),
-                        label: debt.debtType == DebtType.payable
-                            ? 'Pay From ETB Account'
-                            : 'Receive Into ETB Account',
-                        value: accountId ?? accounts.first.id,
-                        isRequired: true,
-                        items: [
-                          for (final a in accounts)
-                            DropdownMenuItem<String>(
-                              value: a.id,
-                              child: Text(a.name),
-                            ),
-                        ],
-                        onChanged: (v) => setModalState(() => accountId = v),
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingCompact),
-                      Wrap(
-                        spacing: SharedDesignTokens.spacingSm,
-                        children: [
-                          DaywellButton(
-                            label: 'Full Balance',
-                            variant: DaywellButtonVariant.outlined,
-                            size: DaywellButtonSize.compact,
-                            onPressed: () {
-                              principalCtrl.text =
-                                  FinanceUiFormatters.formatCentsAsInput(
-                                debt.outstandingCents,
-                              );
-                              setModalState(() {});
-                            },
+              DebtModel? liveDebt;
+              for (final candidate in liveState.debts) {
+                if (candidate.id == debt.id) {
+                  liveDebt = candidate;
+                  break;
+                }
+              }
+              String? debtIneligibleReason;
+              if (liveDebt == null) {
+                debtIneligibleReason =
+                    'This record is no longer available. Close this sheet and refresh.';
+              } else if (liveDebt.status != DebtStatus.active ||
+                  liveDebt.outstandingCents <= 0) {
+                debtIneligibleReason =
+                    'This record is no longer active with a remaining balance.';
+              } else if (liveState.journalEntries.isNotEmpty) {
+                try {
+                  DoubleEntryEngine.assertEtbDebtEligible(
+                    debt: liveDebt,
+                    accounts: liveState.accounts,
+                    entries: liveState.journalEntries,
+                    postings: liveState.postings,
+                    allocations: liveState.settlementAllocations,
+                  );
+                } on DoubleEntryValidationError catch (e) {
+                  debtIneligibleReason = e.message;
+                }
+              }
+              final effectiveDebt = liveDebt ?? debt;
+              final isReceivable = effectiveDebt.debtType == DebtType.receivable;
+
+              final hasSelectedAccount = accountId != null &&
+                  accounts.any((a) => a.id == accountId);
+              if (accountId != null && !hasSelectedAccount) {
+                accountId = null;
+                accountWasInvalidated = true;
+              }
+              final String? effectiveAccountId =
+                  hasSelectedAccount ? accountId : null;
+              final accountUnavailableWarning =
+                  accountWasInvalidated &&
+                          effectiveAccountId == null &&
+                          accounts.isNotEmpty
+                      ? 'The previously selected account is no longer available. Choose an active ETB account to continue.'
+                      : null;
+
+              final feeCatItems =
+                  FinanceUiFormatters.buildFeeCategoryDropdownItems(
+                liveState.categories,
+                preserveCategoryId: feeCategoryId,
+              );
+              final hasFeeCat =
+                  feeCatItems.any((i) => i.value == feeCategoryId);
+              final fallbackFeeCat = feeCatItems.isEmpty
+                  ? feeCategoryId
+                  : (feeCatItems.first.value ?? feeCategoryId);
+              final selectedFeeCat = hasFeeCat ? feeCategoryId : fallbackFeeCat;
+
+              final breakdown = _evaluateCashSettlementBreakdown(
+                principalRaw: principalCtrl.text,
+                interestRaw: interestCtrl.text,
+                feeRaw: feeCtrl.text,
+                isReceivable: isReceivable,
+                maxPrincipalCents:
+                    debtIneligibleReason == null ? effectiveDebt.outstandingCents : null,
+              );
+              final canSubmit = !isSaving &&
+                  debtIneligibleReason == null &&
+                  effectiveAccountId != null &&
+                  !breakdown.hasAnyError;
+
+              return PopScope(
+                canPop: !isSaving,
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    left: SharedDesignTokens.spacingMd,
+                    right: SharedDesignTokens.spacingMd,
+                    top: SharedDesignTokens.spacingMd,
+                    bottom: MediaQuery.viewInsetsOf(ctx).bottom +
+                        SharedDesignTokens.spacingMd,
+                  ),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Cash Settlement: $partyName',
+                          style: textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.bold,
                           ),
-                          if (debt.outstandingCents >= 200)
-                            DaywellButton(
-                              label: '50%',
-                              variant: DaywellButtonVariant.outlined,
-                              size: DaywellButtonSize.compact,
-                              onPressed: () {
-                                principalCtrl.text =
-                                    FinanceUiFormatters.formatCentsAsInput(
-                                  debt.outstandingCents ~/ 2,
-                                );
-                                setModalState(() {});
-                              },
+                        ),
+                        Text(
+                          'Outstanding: ${FinanceUiFormatters.formatEtbCents(effectiveDebt.outstandingCents)} · '
+                          '${isReceivable ? 'Receiving reduces what $partyName owes you.' : 'Paying reduces what you owe $partyName.'}',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: semantic.textSecondary,
+                          ),
+                        ),
+                        if (error != null) ...[
+                          const SizedBox(height: SharedDesignTokens.spacingSm),
+                          DaywellStatusBanner(
+                            key: const ValueKey<String>(
+                              'pb_cash_settle_error_banner',
                             ),
+                            message: error!,
+                            tone: DaywellStatusTone.error,
+                          ),
                         ],
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingSm),
-                      DaywellTextField(
-                        key: const ValueKey<String>(
-                          'pb_cash_settle_principal_field',
-                        ),
-                        controller: principalCtrl,
-                        label: 'Principal Settled (ETB)',
-                        isRequired: true,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        onChanged: (_) => setModalState(() {}),
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingCompact),
-                      DaywellTextField(
-                        key: const ValueKey<String>(
-                          'pb_cash_settle_interest_field',
-                        ),
-                        controller: interestCtrl,
-                        label: 'Optional Interest (ETB)',
-                        hintText: '0.00',
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        onChanged: (_) => setModalState(() {}),
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingCompact),
-                      Divider(color: semantic.divider),
-                      const SizedBox(height: SharedDesignTokens.spacingXs),
-                      DaywellTextField(
-                        key: const ValueKey<String>(
-                          'pb_cash_settle_fee_field',
-                        ),
-                        controller: feeCtrl,
-                        label: 'Optional Transaction Fee (ETB)',
-                        hintText: '0.00',
-                        helperText: feeHelperText,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        onChanged: (_) => setModalState(() {}),
-                      ),
-                      if (fCents > 0 && feeCatItems.isNotEmpty) ...[
+                        if (debtIneligibleReason != null) ...[
+                          const SizedBox(height: SharedDesignTokens.spacingSm),
+                          DaywellStatusBanner(
+                            key: const ValueKey<String>(
+                              'pb_cash_settle_ineligible_banner',
+                            ),
+                            message: debtIneligibleReason,
+                            tone: DaywellStatusTone.warning,
+                          ),
+                        ],
+                        if (accountUnavailableWarning != null) ...[
+                          const SizedBox(height: SharedDesignTokens.spacingSm),
+                          DaywellStatusBanner(
+                            key: const ValueKey<String>(
+                              'pb_cash_settle_account_unavailable_banner',
+                            ),
+                            message: accountUnavailableWarning,
+                            tone: DaywellStatusTone.warning,
+                          ),
+                        ],
                         const SizedBox(
                           height: SharedDesignTokens.spacingCompact,
                         ),
-                        DaywellDropdownField<String>(
-                          label: 'Fee Category (Personal Expense)',
-                          value: selectedFeeCat,
-                          items: feeCatItems,
-                          onChanged: (v) {
-                            if (v != null) {
-                              setModalState(() => feeCategoryId = v);
-                            }
-                          },
-                        ),
-                      ],
-                      const SizedBox(height: SharedDesignTokens.spacingCompact),
-                      DaywellTextField(
-                        key: const ValueKey<String>(
-                          'pb_cash_settle_note_field',
-                        ),
-                        controller: noteCtrl,
-                        label: 'Description (optional)',
-                        maxLines: 2,
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingSm),
-                      Wrap(
-                        spacing: SharedDesignTokens.spacingSm,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text('Settlement Date: ${date.toIsoString()}'),
-                          DaywellButton(
-                            label: 'Pick Date',
-                            variant: DaywellButtonVariant.text,
-                            size: DaywellButtonSize.compact,
-                            onPressed: () async {
-                              final picked =
-                                  await FinanceUiFormatters.pickCalendarDate(
-                                ctx,
-                                initialDate: date,
-                              );
-                              if (picked != null) {
-                                setModalState(() => date = picked);
+                        if (accounts.isEmpty)
+                          const DaywellStatusBanner(
+                            key: ValueKey<String>(
+                              'pb_cash_settle_no_accounts_banner',
+                            ),
+                            message:
+                                'Add an active spendable ETB account to record a cash settlement.',
+                            tone: DaywellStatusTone.warning,
+                          )
+                        else ...[
+                          DaywellDropdownField<String>(
+                            key: const ValueKey<String>(
+                              'pb_cash_settle_account_field',
+                            ),
+                            label: isReceivable
+                                ? 'Receive Into ETB Account'
+                                : 'Pay From ETB Account',
+                            hintText: 'Select an active ETB account',
+                            value: effectiveAccountId,
+                            errorText: accountUnavailableWarning != null
+                                ? 'Select an available account.'
+                                : null,
+                            enabled: !isSaving && debtIneligibleReason == null,
+                            isRequired: true,
+                            items: [
+                              for (final a in accounts)
+                                DropdownMenuItem<String>(
+                                  value: a.id,
+                                  child: Text(a.name),
+                                ),
+                            ],
+                            onChanged: (v) => setModalState(() {
+                              accountId = v;
+                              if (v != null) {
+                                accountWasInvalidated = false;
                               }
-                            },
+                              error = null;
+                            }),
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingCompact),
-                      DaywellCard.finance(
-                        key: const ValueKey<String>(
-                          'pb_cash_settle_breakdown_card',
-                        ),
-                        color: semantic.surfaceSubtle,
-                        padding: const EdgeInsets.all(
-                          SharedDesignTokens.spacingCompact,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text(
-                              'Settlement Breakdown',
-                              style: textTheme.labelLarge?.copyWith(
-                                fontWeight: FontWeight.bold,
+                          const SizedBox(
+                            height: SharedDesignTokens.spacingCompact,
+                          ),
+                          Wrap(
+                            spacing: SharedDesignTokens.spacingSm,
+                            children: [
+                              DaywellButton(
+                                label: 'Full Balance',
+                                variant: DaywellButtonVariant.outlined,
+                                size: DaywellButtonSize.compact,
+                                onPressed: isSaving ||
+                                        debtIneligibleReason != null
+                                    ? null
+                                    : () {
+                                        principalCtrl.text =
+                                            FinanceUiFormatters
+                                                .formatCentsAsInput(
+                                          effectiveDebt.outstandingCents,
+                                        );
+                                        setModalState(() => error = null);
+                                      },
                               ),
+                              if (effectiveDebt.outstandingCents >= 200)
+                                DaywellButton(
+                                  label: '50%',
+                                  variant: DaywellButtonVariant.outlined,
+                                  size: DaywellButtonSize.compact,
+                                  onPressed: isSaving ||
+                                          debtIneligibleReason != null
+                                      ? null
+                                      : () {
+                                          principalCtrl.text =
+                                              FinanceUiFormatters
+                                                  .formatCentsAsInput(
+                                            effectiveDebt.outstandingCents ~/ 2,
+                                          );
+                                          setModalState(() => error = null);
+                                        },
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: SharedDesignTokens.spacingSm),
+                          DaywellTextField(
+                            key: const ValueKey<String>(
+                              'pb_cash_settle_principal_field',
                             ),
+                            controller: principalCtrl,
+                            label: 'Principal Settled (ETB)',
+                            errorText: breakdown.principalErrorText,
+                            enabled: !isSaving && debtIneligibleReason == null,
+                            isRequired: true,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            onChanged: (_) => setModalState(() => error = null),
+                          ),
+                          const SizedBox(
+                            height: SharedDesignTokens.spacingCompact,
+                          ),
+                          DaywellTextField(
+                            key: const ValueKey<String>(
+                              'pb_cash_settle_interest_field',
+                            ),
+                            controller: interestCtrl,
+                            label: 'Optional Interest (ETB)',
+                            hintText: '0.00',
+                            errorText: breakdown.interestErrorText,
+                            enabled: !isSaving && debtIneligibleReason == null,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            onChanged: (_) => setModalState(() => error = null),
+                          ),
+                          const SizedBox(
+                            height: SharedDesignTokens.spacingCompact,
+                          ),
+                          Divider(color: semantic.divider),
+                          const SizedBox(height: SharedDesignTokens.spacingXs),
+                          DaywellTextField(
+                            key: const ValueKey<String>(
+                              'pb_cash_settle_fee_field',
+                            ),
+                            controller: feeCtrl,
+                            label: 'Optional Transaction Fee (ETB)',
+                            hintText: '0.00',
+                            helperText: feeHelperText,
+                            errorText: breakdown.feeErrorText ??
+                                breakdown.feeExceedsIncomingError,
+                            enabled: !isSaving && debtIneligibleReason == null,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            onChanged: (_) => setModalState(() => error = null),
+                          ),
+                          if (!breakdown.hasFeeError &&
+                              (breakdown.feeCents ?? 0) > 0 &&
+                              feeCatItems.isNotEmpty) ...[
                             const SizedBox(
-                              height: SharedDesignTokens.spacingXs,
+                              height: SharedDesignTokens.spacingCompact,
                             ),
-                            _SummaryLine(
-                              label: 'Principal reduction (person balance)',
-                              value: FinanceUiFormatters.formatEtbCents(pCents),
-                            ),
-                            _SummaryLine(
-                              label: debt.debtType == DebtType.payable
-                                  ? 'Interest expense'
-                                  : 'Interest income',
-                              value: FinanceUiFormatters.formatEtbCents(iCents),
-                            ),
-                            _SummaryLine(
-                              label: 'Transaction fee (your expense only)',
-                              value: FinanceUiFormatters.formatEtbCents(fCents),
-                            ),
-                            const Divider(height: 12),
-                            _SummaryLine(
-                              label: debt.debtType == DebtType.payable
-                                  ? 'Total cash paid'
-                                  : 'Net cash received',
-                              value: FinanceUiFormatters.formatEtbCents(
-                                netCashMoved,
-                              ),
-                              isBold: true,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingMd),
-                      DaywellButton(
-                        key: const ValueKey<String>(
-                          'pb_cash_settle_submit_btn',
-                        ),
-                        label: debt.debtType == DebtType.payable
-                            ? 'Record Repayment Made'
-                            : 'Record Repayment Received',
-                        fullWidth: true,
-                        isLoading: isSaving,
-                        onPressed: isSaving
-                            ? null
-                            : () async {
-                                final principal =
-                                    FinanceUiFormatters.parseEtbToCents(
-                                  principalCtrl.text,
-                                );
-                                final interestRaw = interestCtrl.text.trim();
-                                final interest = interestRaw.isEmpty
-                                    ? 0
-                                    : FinanceUiFormatters.parseEtbToCents(
-                                        interestRaw,
-                                      );
-                                final feeRaw = feeCtrl.text.trim();
-                                final fee = feeRaw.isEmpty
-                                    ? 0
-                                    : FinanceUiFormatters.parseEtbToCents(
-                                        feeRaw,
-                                      );
-                                if (principal == null ||
-                                    principal <= 0 ||
-                                    principal > debt.outstandingCents) {
-                                  setModalState(
-                                    () => error =
-                                        'Enter principal between 0.01 and outstanding balance.',
-                                  );
-                                  return;
-                                }
-                                if (interest == null || interest < 0) {
-                                  setModalState(
-                                    () => error =
-                                        'Enter valid non-negative interest.',
-                                  );
-                                  return;
-                                }
-                                if (fee == null || fee < 0) {
-                                  setModalState(
-                                    () =>
-                                        error = 'Enter valid non-negative fee.',
-                                  );
-                                  return;
-                                }
-                                setModalState(() {
-                                  isSaving = true;
-                                  error = null;
-                                });
-                                final cleanNote = noteCtrl.text.trim();
-                                final desc = cleanNote.isEmpty
-                                    ? 'Settlement: $partyName'
-                                    : 'Settlement: $partyName — $cleanNote';
-                                await controller.recordDoubleEntrySettlement(
-                                  debt: debt,
-                                  settlementAssetAccountId: accountId!,
-                                  allocatedCents: principal,
-                                  interestCents: interest,
-                                  feeCents: fee,
-                                  feeCategoryId: fee > 0 ? feeCategoryId : null,
-                                  settlementDate: date.toIsoString(),
-                                  description: desc,
-                                );
-                                final err = controller.state.errorMessage;
-                                if (err != null) {
-                                  if (ctx.mounted) {
-                                    setModalState(() {
-                                      isSaving = false;
-                                      error = err;
-                                    });
-                                  }
-                                  return;
-                                }
-                                if (sheetCtx.mounted) {
-                                  Navigator.of(sheetCtx).pop(true);
+                            DaywellDropdownField<String>(
+                              label: 'Fee Category (Personal Expense)',
+                              value: selectedFeeCat,
+                              enabled:
+                                  !isSaving && debtIneligibleReason == null,
+                              items: feeCatItems,
+                              onChanged: (v) {
+                                if (v != null) {
+                                  setModalState(() => feeCategoryId = v);
                                 }
                               },
-                      ),
-                    ],
-                  ],
+                            ),
+                          ],
+                          const SizedBox(
+                            height: SharedDesignTokens.spacingCompact,
+                          ),
+                          DaywellTextField(
+                            key: const ValueKey<String>(
+                              'pb_cash_settle_note_field',
+                            ),
+                            controller: noteCtrl,
+                            label: 'Description (optional)',
+                            enabled: !isSaving && debtIneligibleReason == null,
+                            maxLines: 2,
+                          ),
+                          const SizedBox(height: SharedDesignTokens.spacingSm),
+                          Wrap(
+                            spacing: SharedDesignTokens.spacingSm,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text('Settlement Date: ${date.toIsoString()}'),
+                              DaywellButton(
+                                label: 'Pick Date',
+                                variant: DaywellButtonVariant.text,
+                                size: DaywellButtonSize.compact,
+                                onPressed: isSaving ||
+                                        debtIneligibleReason != null
+                                    ? null
+                                    : () async {
+                                        final picked = await FinanceUiFormatters
+                                            .pickCalendarDate(
+                                          ctx,
+                                          initialDate: date,
+                                        );
+                                        if (picked != null) {
+                                          setModalState(() => date = picked);
+                                        }
+                                      },
+                              ),
+                            ],
+                          ),
+                          const SizedBox(
+                            height: SharedDesignTokens.spacingCompact,
+                          ),
+                          DaywellCard.finance(
+                            key: const ValueKey<String>(
+                              'pb_cash_settle_breakdown_card',
+                            ),
+                            color: semantic.surfaceSubtle,
+                            padding: const EdgeInsets.all(
+                              SharedDesignTokens.spacingCompact,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  'Settlement Breakdown',
+                                  style: textTheme.labelLarge?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                const SizedBox(
+                                  height: SharedDesignTokens.spacingXs,
+                                ),
+                                _SummaryLine(
+                                  label: 'Principal reduction (person balance)',
+                                  value: breakdown.hasPrincipalError
+                                      ? 'Invalid amount'
+                                      : breakdown.isPrincipalEmpty
+                                          ? '—'
+                                          : FinanceUiFormatters.formatEtbCents(
+                                              breakdown.principalCents!,
+                                            ),
+                                ),
+                                _SummaryLine(
+                                  label: isReceivable
+                                      ? 'Interest income'
+                                      : 'Interest expense',
+                                  value: breakdown.hasInterestError
+                                      ? 'Invalid amount'
+                                      : FinanceUiFormatters.formatEtbCents(
+                                          breakdown.interestCents!,
+                                        ),
+                                ),
+                                _SummaryLine(
+                                  label: 'Transaction fee (your expense only)',
+                                  value: breakdown.hasFeeError
+                                      ? 'Invalid amount'
+                                      : FinanceUiFormatters.formatEtbCents(
+                                          breakdown.feeCents!,
+                                        ),
+                                ),
+                                const Divider(height: 12),
+                                _SummaryLine(
+                                  label: isReceivable
+                                      ? 'Net cash received'
+                                      : 'Total cash paid',
+                                  value: breakdown.netCashMovedCents == null
+                                      ? '—'
+                                      : FinanceUiFormatters.formatEtbCents(
+                                          breakdown.netCashMovedCents!,
+                                        ),
+                                  isBold: true,
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (breakdown.feeExceedsIncomingError != null) ...[
+                            const SizedBox(height: SharedDesignTokens.spacingXs),
+                            DaywellStatusBanner.financeCompact(
+                              key: const ValueKey<String>(
+                                'pb_cash_settle_fee_exceeds_banner',
+                              ),
+                              message: breakdown.feeExceedsIncomingError!,
+                              tone: DaywellStatusTone.error,
+                            ),
+                          ],
+                          const SizedBox(height: SharedDesignTokens.spacingMd),
+                          DaywellButton(
+                            key: const ValueKey<String>(
+                              'pb_cash_settle_submit_btn',
+                            ),
+                            label: isReceivable
+                                ? 'Record Repayment Received'
+                                : 'Record Repayment Made',
+                            fullWidth: true,
+                            isLoading: isSaving,
+                            onPressed: !canSubmit
+                                ? null
+                                : () async {
+                                    final liveSubmitState = controller.state;
+                                    DebtModel? liveSubmitDebt;
+                                    for (final d in liveSubmitState.debts) {
+                                      if (d.id == debt.id) {
+                                        liveSubmitDebt = d;
+                                        break;
+                                      }
+                                    }
+                                    if (liveSubmitDebt == null ||
+                                        liveSubmitDebt.status !=
+                                            DebtStatus.active ||
+                                        liveSubmitDebt.outstandingCents <= 0) {
+                                      setModalState(
+                                        () => error =
+                                            'This record is no longer eligible for cash settlement.',
+                                      );
+                                      return;
+                                    }
+                                    if (liveSubmitState
+                                        .journalEntries.isNotEmpty) {
+                                      try {
+                                        DoubleEntryEngine.assertEtbDebtEligible(
+                                          debt: liveSubmitDebt,
+                                          accounts: liveSubmitState.accounts,
+                                          entries:
+                                              liveSubmitState.journalEntries,
+                                          postings: liveSubmitState.postings,
+                                          allocations: liveSubmitState
+                                              .settlementAllocations,
+                                        );
+                                      } on DoubleEntryValidationError catch (e) {
+                                        setModalState(() => error = e.message);
+                                        return;
+                                      }
+                                    }
+                                    final liveSubmitAccounts = liveSubmitState
+                                        .activeEtbSpendableAccounts;
+                                    final chosenAccountId = accountId;
+                                    if (chosenAccountId == null ||
+                                        !liveSubmitAccounts.any(
+                                          (a) => a.id == chosenAccountId,
+                                        )) {
+                                      accountId = null;
+                                      accountWasInvalidated = true;
+                                      setModalState(
+                                        () => error =
+                                            'The selected account is no longer available. Choose an active ETB account.',
+                                      );
+                                      return;
+                                    }
+                                    final submitBreakdown =
+                                        _evaluateCashSettlementBreakdown(
+                                      principalRaw: principalCtrl.text,
+                                      interestRaw: interestCtrl.text,
+                                      feeRaw: feeCtrl.text,
+                                      isReceivable: liveSubmitDebt.debtType ==
+                                          DebtType.receivable,
+                                      maxPrincipalCents:
+                                          liveSubmitDebt.outstandingCents,
+                                    );
+                                    if (submitBreakdown.hasAnyError) {
+                                      setModalState(
+                                        () => error =
+                                            submitBreakdown.principalErrorText ??
+                                                submitBreakdown
+                                                    .interestErrorText ??
+                                                submitBreakdown.feeErrorText ??
+                                                submitBreakdown
+                                                    .feeExceedsIncomingError ??
+                                                'Enter principal between 0.01 and outstanding balance.',
+                                      );
+                                      return;
+                                    }
+                                    final submitFeeItems = FinanceUiFormatters
+                                        .buildFeeCategoryDropdownItems(
+                                      liveSubmitState.categories,
+                                      preserveCategoryId: feeCategoryId,
+                                    );
+                                    final submitFeeCat = submitFeeItems.any(
+                                      (i) => i.value == feeCategoryId,
+                                    )
+                                        ? feeCategoryId
+                                        : (submitFeeItems.isEmpty
+                                            ? feeCategoryId
+                                            : (submitFeeItems.first.value ??
+                                                feeCategoryId));
+                                    final principal =
+                                        submitBreakdown.principalCents!;
+                                    final interest =
+                                        submitBreakdown.interestCents!;
+                                    final fee = submitBreakdown.feeCents!;
+
+                                    setModalState(() {
+                                      isSaving = true;
+                                      error = null;
+                                    });
+                                    final cleanNote = noteCtrl.text.trim();
+                                    final desc = cleanNote.isEmpty
+                                        ? 'Settlement: $partyName'
+                                        : 'Settlement: $partyName — $cleanNote';
+                                    String? err;
+                                    try {
+                                      await controller
+                                          .recordDoubleEntrySettlement(
+                                        debt: liveSubmitDebt,
+                                        settlementAssetAccountId:
+                                            chosenAccountId,
+                                        allocatedCents: principal,
+                                        interestCents: interest,
+                                        feeCents: fee,
+                                        feeCategoryId:
+                                            fee > 0 ? submitFeeCat : null,
+                                        settlementDate: date.toIsoString(),
+                                        description: desc,
+                                      );
+                                      err = controller.state.errorMessage;
+                                    } catch (e) {
+                                      err = e.toString();
+                                    }
+                                    if (err != null) {
+                                      if (ctx.mounted) {
+                                        setModalState(() {
+                                          isSaving = false;
+                                          error = err;
+                                        });
+                                      }
+                                      return;
+                                    }
+                                    if (sheetCtx.mounted) {
+                                      Navigator.of(sheetCtx).pop(true);
+                                    }
+                                  },
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );
@@ -1309,7 +1622,7 @@ class PeopleBalancesSheets {
     final initialAccounts = initialState.activeEtbSpendableAccounts;
     String? accountId =
         initialAccounts.isNotEmpty ? initialAccounts.first.id : null;
-    bool hadExplicitAccount = accountId != null;
+    bool accountWasInvalidated = false;
 
     ({
       List<({DebtModel debt, String originDate, int outstandingCents})> rows,
@@ -1475,22 +1788,34 @@ class PeopleBalancesSheets {
                       initialOutstandingById[row.debt.id] !=
                           row.outstandingCents,
                 );
+                final addedNewLoan = eligibleRows.any(
+                  (row) => !initialDebtIds.contains(row.debt.id),
+                );
                 if (eligibleRows.isNotEmpty &&
                     (lostInitialLoan || balanceChanged)) {
                   return 'Eligible loan balances changed while this sheet was open. Review the updated amounts before confirming.';
+                }
+                if (addedNewLoan) {
+                  return 'A new eligible loan was added while this sheet was open. Review the updated list before confirming.';
                 }
                 return null;
               }();
 
               // Keep account selection synchronized with active ETB accounts;
-              // never silently substitute another account if the user's
-              // selected account disappears mid-session.
+              // clear the selection permanently if it disappears mid-session so
+              // later unarchiving never silently restores it.
               final hasSelectedAccount = accountId != null &&
                   accounts.any((a) => a.id == accountId);
+              if (accountId != null && !hasSelectedAccount) {
+                accountId = null;
+                accountWasInvalidated = true;
+              }
               final String? effectiveAccountId =
                   hasSelectedAccount ? accountId : null;
               final accountUnavailableWarning =
-                  hadExplicitAccount && !hasSelectedAccount && accounts.isNotEmpty
+                  accountWasInvalidated &&
+                          effectiveAccountId == null &&
+                          accounts.isNotEmpty
                       ? 'The previously selected account is no longer available. Choose an active ETB account to continue.'
                       : null;
 
@@ -1506,54 +1831,31 @@ class PeopleBalancesSheets {
                   : (feeCatItems.first.value ?? feeCategoryId);
               final selectedFeeCat = hasFeeCat ? feeCategoryId : fallbackFeeCat;
 
-              final principalRaw = principalCtrl.text.trim();
-              final parsedPrincipal = principalRaw.isEmpty
-                  ? null
-                  : FinanceUiFormatters.parseEtbToCents(principalRaw);
-              final hasPrincipalError = principalRaw.isNotEmpty &&
-                  (parsedPrincipal == null || parsedPrincipal <= 0);
-              final pCents =
-                  (parsedPrincipal != null && parsedPrincipal > 0)
-                      ? parsedPrincipal
-                      : 0;
-
-              final interestRaw = interestCtrl.text.trim();
-              final parsedInterest = interestRaw.isEmpty
-                  ? 0
-                  : FinanceUiFormatters.parseEtbToCents(interestRaw);
-              final hasInterestError = interestRaw.isNotEmpty &&
-                  (parsedInterest == null || parsedInterest < 0);
-
-              final feeRaw = feeCtrl.text.trim();
-              final parsedFee = feeRaw.isEmpty
-                  ? 0
-                  : FinanceUiFormatters.parseEtbToCents(feeRaw);
-              final hasFeeError =
-                  feeRaw.isNotEmpty && (parsedFee == null || parsedFee < 0);
-
-              final hasBreakdownInputError = principalRaw.isEmpty ||
-                  hasPrincipalError ||
-                  hasInterestError ||
-                  hasFeeError;
-              final int? netCashMoved = hasBreakdownInputError
-                  ? null
-                  : (isReceivable
-                      ? pCents + parsedInterest! - parsedFee!
-                      : pCents + parsedInterest! + parsedFee!);
+              final breakdown = _evaluateCashSettlementBreakdown(
+                principalRaw: principalCtrl.text,
+                interestRaw: interestCtrl.text,
+                feeRaw: feeCtrl.text,
+                isReceivable: isReceivable,
+              );
+              final pCents = breakdown.principalCents ?? 0;
+              final hasPrincipalError = breakdown.hasPrincipalError;
+              final hasInterestError = breakdown.hasInterestError;
+              final hasFeeError = breakdown.hasFeeError;
+              final netCashMoved = breakdown.netCashMovedCents;
 
               // Live oldest-first preview via Stage 2A domain planner.
               MultiDebtSettlementPlan? oldestFirstPreview;
               String? previewError;
               if (strategy == DebtAllocationStrategy.oldestFirst &&
                   eligibleRows.isNotEmpty &&
-                  parsedPrincipal != null &&
-                  parsedPrincipal > 0) {
+                  breakdown.principalCents != null &&
+                  breakdown.principalCents! > 0) {
                 try {
                   oldestFirstPreview =
                       DoubleEntryEngine.planDebtSettlementAllocations(
                     partyId: partyId,
                     debtType: debtType,
-                    repaymentPrincipalCents: parsedPrincipal,
+                    repaymentPrincipalCents: breakdown.principalCents!,
                     debts: liveState.debts,
                     entries: liveState.journalEntries,
                     postings: liveState.postings,
@@ -1598,15 +1900,15 @@ class PeopleBalancesSheets {
               final manualRemainderCents = pCents - manualAllocatedTotal;
               final manualReconciled = !hasManualInputError &&
                   manualInputs.isNotEmpty &&
-                  parsedPrincipal != null &&
-                  parsedPrincipal > 0 &&
+                  breakdown.principalCents != null &&
+                  breakdown.principalCents! > 0 &&
                   manualRemainderCents == 0;
 
               final canSubmit = !isSaving &&
                   eligibleRows.isNotEmpty &&
                   liveEligible.planWarning == null &&
                   effectiveAccountId != null &&
-                  !hasBreakdownInputError &&
+                  !breakdown.hasAnyError &&
                   (strategy == DebtAllocationStrategy.oldestFirst
                       ? (previewError == null && oldestFirstPreview != null)
                       : manualReconciled);
@@ -1718,6 +2020,7 @@ class PeopleBalancesSheets {
                             errorText: accountUnavailableWarning != null
                                 ? 'Select an available account.'
                                 : null,
+                            enabled: !isSaving,
                             isRequired: true,
                             items: [
                               for (final a in accounts)
@@ -1731,7 +2034,9 @@ class PeopleBalancesSheets {
                             ],
                             onChanged: (v) => setModalState(() {
                               accountId = v;
-                              hadExplicitAccount = v != null;
+                              if (v != null) {
+                                accountWasInvalidated = false;
+                              }
                               error = null;
                             }),
                           ),
@@ -1749,13 +2054,16 @@ class PeopleBalancesSheets {
                                 label: 'Full Total',
                                 variant: DaywellButtonVariant.outlined,
                                 size: DaywellButtonSize.compact,
-                                onPressed: () {
-                                  principalCtrl.text =
-                                      FinanceUiFormatters.formatCentsAsInput(
-                                    totalEligibleCents,
-                                  );
-                                  setModalState(() => error = null);
-                                },
+                                onPressed: isSaving
+                                    ? null
+                                    : () {
+                                        principalCtrl.text =
+                                            FinanceUiFormatters
+                                                .formatCentsAsInput(
+                                          totalEligibleCents,
+                                        );
+                                        setModalState(() => error = null);
+                                      },
                               ),
                               if (totalEligibleCents >= 200)
                                 DaywellButton(
@@ -1765,13 +2073,16 @@ class PeopleBalancesSheets {
                                   label: '50%',
                                   variant: DaywellButtonVariant.outlined,
                                   size: DaywellButtonSize.compact,
-                                  onPressed: () {
-                                    principalCtrl.text =
-                                        FinanceUiFormatters.formatCentsAsInput(
-                                      totalEligibleCents ~/ 2,
-                                    );
-                                    setModalState(() => error = null);
-                                  },
+                                  onPressed: isSaving
+                                      ? null
+                                      : () {
+                                          principalCtrl.text =
+                                              FinanceUiFormatters
+                                                  .formatCentsAsInput(
+                                            totalEligibleCents ~/ 2,
+                                          );
+                                          setModalState(() => error = null);
+                                        },
                                 ),
                             ],
                           ),
@@ -1783,9 +2094,8 @@ class PeopleBalancesSheets {
                             controller: principalCtrl,
                             label: 'Repayment Principal (ETB)',
                             hintText: '0.00',
-                            errorText: hasPrincipalError
-                                ? 'Enter a repayment principal greater than 0.'
-                                : null,
+                            errorText: breakdown.principalErrorText,
+                            enabled: !isSaving,
                             isRequired: true,
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
@@ -1813,10 +2123,13 @@ class PeopleBalancesSheets {
                                 label: const Text('Oldest first'),
                                 selected: strategy ==
                                     DebtAllocationStrategy.oldestFirst,
-                                onSelected: (_) => setModalState(() {
-                                  strategy = DebtAllocationStrategy.oldestFirst;
-                                  error = null;
-                                }),
+                                onSelected: isSaving
+                                    ? null
+                                    : (_) => setModalState(() {
+                                          strategy =
+                                              DebtAllocationStrategy.oldestFirst;
+                                          error = null;
+                                        }),
                               ),
                               ChoiceChip(
                                 key: const ValueKey<String>(
@@ -1825,10 +2138,13 @@ class PeopleBalancesSheets {
                                 label: const Text('Manual'),
                                 selected:
                                     strategy == DebtAllocationStrategy.manual,
-                                onSelected: (_) => setModalState(() {
-                                  strategy = DebtAllocationStrategy.manual;
-                                  error = null;
-                                }),
+                                onSelected: isSaving
+                                    ? null
+                                    : (_) => setModalState(() {
+                                          strategy =
+                                              DebtAllocationStrategy.manual;
+                                          error = null;
+                                        }),
                               ),
                             ],
                           ),
@@ -2021,22 +2337,24 @@ class PeopleBalancesSheets {
                                               height:
                                                   SharedDesignTokens.spacingXxs,
                                             ),
-                                            DaywellTextField(
-                                              key: ValueKey<String>(
-                                                'pb_manual_alloc_field_${row.debt.id}',
+                                              DaywellTextField(
+                                                key: ValueKey<String>(
+                                                  'pb_manual_alloc_field_${row.debt.id}',
+                                                ),
+                                                controller: loanCtrl,
+                                                label: 'Allocate (ETB)',
+                                                hintText: '0.00',
+                                                errorText: loanErr,
+                                                enabled: !isSaving,
+                                                keyboardType:
+                                                    const TextInputType
+                                                        .numberWithOptions(
+                                                  decimal: true,
+                                                ),
+                                                onChanged: (_) => setModalState(
+                                                  () => error = null,
+                                                ),
                                               ),
-                                              controller: loanCtrl,
-                                              label: 'Allocate (ETB)',
-                                              hintText: '0.00',
-                                              errorText: loanErr,
-                                              keyboardType: const TextInputType
-                                                  .numberWithOptions(
-                                                decimal: true,
-                                              ),
-                                              onChanged: (_) => setModalState(
-                                                () => error = null,
-                                              ),
-                                            ),
                                           ],
                                         );
                                       },
@@ -2050,9 +2368,11 @@ class PeopleBalancesSheets {
                                     label: 'Target repayment',
                                     value: hasPrincipalError
                                         ? 'Invalid amount'
-                                        : FinanceUiFormatters.formatEtbCents(
-                                            pCents,
-                                          ),
+                                        : breakdown.isPrincipalEmpty
+                                            ? '—'
+                                            : FinanceUiFormatters.formatEtbCents(
+                                                pCents,
+                                              ),
                                   ),
                                   _SummaryLine(
                                     label: 'Allocated total',
@@ -2064,7 +2384,8 @@ class PeopleBalancesSheets {
                                     label: manualRemainderCents < 0
                                         ? 'Over-allocated'
                                         : 'Remaining to allocate',
-                                    value: hasPrincipalError
+                                    value: (hasPrincipalError ||
+                                            breakdown.isPrincipalEmpty)
                                         ? '—'
                                         : FinanceUiFormatters.formatEtbCents(
                                             manualRemainderCents.abs(),
@@ -2100,9 +2421,8 @@ class PeopleBalancesSheets {
                             controller: interestCtrl,
                             label: 'Optional Interest (ETB)',
                             hintText: '0.00',
-                            errorText: hasInterestError
-                                ? 'Enter valid non-negative interest.'
-                                : null,
+                            errorText: breakdown.interestErrorText,
+                            enabled: !isSaving,
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
@@ -2121,17 +2441,16 @@ class PeopleBalancesSheets {
                             label: 'Optional Transaction Fee (ETB)',
                             hintText: '0.00',
                             helperText: feeHelperText,
-                            errorText: hasFeeError
-                                ? 'Enter valid non-negative fee.'
-                                : null,
+                            errorText: breakdown.feeErrorText ??
+                                breakdown.feeExceedsIncomingError,
+                            enabled: !isSaving,
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
                             onChanged: (_) => setModalState(() => error = null),
                           ),
                           if (!hasFeeError &&
-                              parsedFee != null &&
-                              parsedFee > 0 &&
+                              (breakdown.feeCents ?? 0) > 0 &&
                               feeCatItems.isNotEmpty) ...[
                             const SizedBox(
                               height: SharedDesignTokens.spacingCompact,
@@ -2139,6 +2458,7 @@ class PeopleBalancesSheets {
                             DaywellDropdownField<String>(
                               label: 'Fee Category (Personal Expense)',
                               value: selectedFeeCat,
+                              enabled: !isSaving,
                               items: feeCatItems,
                               onChanged: (v) {
                                 if (v != null) {
@@ -2156,6 +2476,7 @@ class PeopleBalancesSheets {
                             ),
                             controller: noteCtrl,
                             label: 'Description (optional)',
+                            enabled: !isSaving,
                             maxLines: 2,
                           ),
                           const SizedBox(height: SharedDesignTokens.spacingSm),
@@ -2168,16 +2489,18 @@ class PeopleBalancesSheets {
                                 label: 'Pick Date',
                                 variant: DaywellButtonVariant.text,
                                 size: DaywellButtonSize.compact,
-                                onPressed: () async {
-                                  final picked = await FinanceUiFormatters
-                                      .pickCalendarDate(
-                                    ctx,
-                                    initialDate: date,
-                                  );
-                                  if (picked != null) {
-                                    setModalState(() => date = picked);
-                                  }
-                                },
+                                onPressed: isSaving
+                                    ? null
+                                    : () async {
+                                        final picked = await FinanceUiFormatters
+                                            .pickCalendarDate(
+                                          ctx,
+                                          initialDate: date,
+                                        );
+                                        if (picked != null) {
+                                          setModalState(() => date = picked);
+                                        }
+                                      },
                               ),
                             ],
                           ),
@@ -2208,9 +2531,11 @@ class PeopleBalancesSheets {
                                   label: 'Principal reduction (person balance)',
                                   value: hasPrincipalError
                                       ? 'Invalid amount'
-                                      : FinanceUiFormatters.formatEtbCents(
-                                          pCents,
-                                        ),
+                                      : breakdown.isPrincipalEmpty
+                                          ? '—'
+                                          : FinanceUiFormatters.formatEtbCents(
+                                              pCents,
+                                            ),
                                 ),
                                 _SummaryLine(
                                   label: isReceivable
@@ -2219,7 +2544,7 @@ class PeopleBalancesSheets {
                                   value: hasInterestError
                                       ? 'Invalid amount'
                                       : FinanceUiFormatters.formatEtbCents(
-                                          parsedInterest!,
+                                          breakdown.interestCents!,
                                         ),
                                 ),
                                 _SummaryLine(
@@ -2227,7 +2552,7 @@ class PeopleBalancesSheets {
                                   value: hasFeeError
                                       ? 'Invalid amount'
                                       : FinanceUiFormatters.formatEtbCents(
-                                          parsedFee!,
+                                          breakdown.feeCents!,
                                         ),
                                 ),
                                 const Divider(height: 12),
@@ -2245,6 +2570,16 @@ class PeopleBalancesSheets {
                               ],
                             ),
                           ),
+                          if (breakdown.feeExceedsIncomingError != null) ...[
+                            const SizedBox(height: SharedDesignTokens.spacingXs),
+                            DaywellStatusBanner.financeCompact(
+                              key: const ValueKey<String>(
+                                'pb_multi_fee_exceeds_banner',
+                              ),
+                              message: breakdown.feeExceedsIncomingError!,
+                              tone: DaywellStatusTone.error,
+                            ),
+                          ],
                           const SizedBox(height: SharedDesignTokens.spacingMd),
                           DaywellButton(
                             key: const ValueKey<String>(
@@ -2258,75 +2593,150 @@ class PeopleBalancesSheets {
                             onPressed: !canSubmit
                                 ? null
                                 : () async {
+                                    // Recompute ALL eligibility, account, breakdown,
+                                    // and allocation values from live state at submit time.
                                     final liveSubmitState = controller.state;
+                                    final liveSubmitEligible =
+                                        resolveEligibleRows(liveSubmitState);
+                                    if (liveSubmitEligible.planWarning != null) {
+                                      setModalState(
+                                        () => error =
+                                            liveSubmitEligible.planWarning,
+                                      );
+                                      return;
+                                    }
+                                    if (liveSubmitEligible.rows.isEmpty) {
+                                      setModalState(
+                                        () => error =
+                                            'No eligible active ETB balances remain for this person and direction.',
+                                      );
+                                      return;
+                                    }
+
                                     final liveSubmitAccounts = liveSubmitState
                                         .activeEtbSpendableAccounts;
-                                    final chosenAccountId = effectiveAccountId;
+                                    final chosenAccountId = accountId;
                                     if (chosenAccountId == null ||
                                         !liveSubmitAccounts.any(
                                           (a) => a.id == chosenAccountId,
                                         )) {
+                                      accountId = null;
+                                      accountWasInvalidated = true;
                                       setModalState(
                                         () => error =
                                             'The selected account is no longer available. Choose an active ETB account.',
                                       );
                                       return;
                                     }
-                                    final principal =
-                                        FinanceUiFormatters.parseEtbToCents(
-                                      principalCtrl.text,
+
+                                    final submitBreakdown =
+                                        _evaluateCashSettlementBreakdown(
+                                      principalRaw: principalCtrl.text,
+                                      interestRaw: interestCtrl.text,
+                                      feeRaw: feeCtrl.text,
+                                      isReceivable: isReceivable,
                                     );
-                                    final iRaw = interestCtrl.text.trim();
-                                    final interest = iRaw.isEmpty
-                                        ? 0
-                                        : FinanceUiFormatters.parseEtbToCents(
-                                            iRaw,
-                                          );
-                                    final fRaw = feeCtrl.text.trim();
-                                    final fee = fRaw.isEmpty
-                                        ? 0
-                                        : FinanceUiFormatters.parseEtbToCents(
-                                            fRaw,
-                                          );
-                                    if (principal == null || principal <= 0) {
+                                    if (submitBreakdown.hasAnyError) {
                                       setModalState(
                                         () => error =
-                                            'Enter a repayment principal greater than 0.',
+                                            submitBreakdown.principalErrorText ??
+                                                submitBreakdown
+                                                    .interestErrorText ??
+                                                submitBreakdown.feeErrorText ??
+                                                submitBreakdown
+                                                    .feeExceedsIncomingError ??
+                                                'Enter a repayment principal greater than 0.',
                                       );
                                       return;
                                     }
-                                    if (interest == null || interest < 0) {
-                                      setModalState(
-                                        () => error =
-                                            'Enter valid non-negative interest.',
-                                      );
-                                      return;
-                                    }
-                                    if (fee == null || fee < 0) {
-                                      setModalState(
-                                        () => error =
-                                            'Enter valid non-negative fee.',
-                                      );
-                                      return;
-                                    }
+
+                                    final principal =
+                                        submitBreakdown.principalCents!;
+                                    final interest =
+                                        submitBreakdown.interestCents!;
+                                    final fee = submitBreakdown.feeCents!;
+
+                                    final submitFeeItems = FinanceUiFormatters
+                                        .buildFeeCategoryDropdownItems(
+                                      liveSubmitState.categories,
+                                      preserveCategoryId: feeCategoryId,
+                                    );
+                                    final submitFeeCat = submitFeeItems.any(
+                                      (i) => i.value == feeCategoryId,
+                                    )
+                                        ? feeCategoryId
+                                        : (submitFeeItems.isEmpty
+                                            ? feeCategoryId
+                                            : (submitFeeItems.first.value ??
+                                                feeCategoryId));
+
+                                    List<ManualDebtAllocationInput>?
+                                        liveManualPayload;
                                     if (strategy ==
                                         DebtAllocationStrategy.oldestFirst) {
-                                      if (previewError != null) {
-                                        setModalState(
-                                          () => error = previewError,
+                                      try {
+                                        DoubleEntryEngine
+                                            .planDebtSettlementAllocations(
+                                          partyId: partyId,
+                                          debtType: debtType,
+                                          repaymentPrincipalCents: principal,
+                                          debts: liveSubmitState.debts,
+                                          entries:
+                                              liveSubmitState.journalEntries,
+                                          postings: liveSubmitState.postings,
+                                          accounts: liveSubmitState.accounts,
+                                          existingAllocations: liveSubmitState
+                                              .settlementAllocations,
+                                          strategy:
+                                              DebtAllocationStrategy.oldestFirst,
                                         );
+                                      } on DoubleEntryValidationError catch (e) {
+                                        setModalState(() => error = e.message);
                                         return;
                                       }
                                     } else {
-                                      if (hasManualInputError) {
+                                      final liveManualInputs =
+                                          <ManualDebtAllocationInput>[];
+                                      var liveManualTotal = 0;
+                                      var liveHasManualError = false;
+                                      for (final row
+                                          in liveSubmitEligible.rows) {
+                                        final raw =
+                                            manualControllers[row.debt.id]
+                                                    ?.text
+                                                    .trim() ??
+                                                '';
+                                        if (raw.isEmpty) continue;
+                                        final parsed =
+                                            FinanceUiFormatters.parseEtbToCents(
+                                          raw,
+                                        );
+                                        if (parsed == null || parsed < 0) {
+                                          liveHasManualError = true;
+                                          break;
+                                        }
+                                        if (parsed == 0) continue;
+                                        if (parsed > row.outstandingCents) {
+                                          liveHasManualError = true;
+                                          break;
+                                        }
+                                        liveManualTotal += parsed;
+                                        liveManualInputs.add(
+                                          ManualDebtAllocationInput(
+                                            debtId: row.debt.id,
+                                            allocatedCents: parsed,
+                                          ),
+                                        );
+                                      }
+                                      if (liveHasManualError) {
                                         setModalState(
                                           () => error =
                                               'Fix invalid per-loan allocation amounts before confirming.',
                                         );
                                         return;
                                       }
-                                      if (manualInputs.isEmpty ||
-                                          manualAllocatedTotal != principal) {
+                                      if (liveManualInputs.isEmpty ||
+                                          liveManualTotal != principal) {
                                         setModalState(
                                           () => error =
                                               'Manual allocations must add up exactly to the repayment principal.',
@@ -2348,12 +2758,13 @@ class PeopleBalancesSheets {
                                               .settlementAllocations,
                                           strategy:
                                               DebtAllocationStrategy.manual,
-                                          manualAllocations: manualInputs,
+                                          manualAllocations: liveManualInputs,
                                         );
                                       } on DoubleEntryValidationError catch (e) {
                                         setModalState(() => error = e.message);
                                         return;
                                       }
+                                      liveManualPayload = liveManualInputs;
                                     }
 
                                     setModalState(() {
@@ -2364,25 +2775,30 @@ class PeopleBalancesSheets {
                                     final desc = cleanNote.isEmpty
                                         ? 'Settlement: $partyName'
                                         : 'Settlement: $partyName — $cleanNote';
-                                    final saved = await controller
-                                        .recordMultiDebtSettlement(
-                                      partyId: partyId,
-                                      debtType: debtType,
-                                      settlementAssetAccountId: chosenAccountId,
-                                      repaymentPrincipalCents: principal,
-                                      strategy: strategy,
-                                      manualAllocations: strategy ==
-                                              DebtAllocationStrategy.manual
-                                          ? manualInputs
-                                          : null,
-                                      interestCents: interest,
-                                      feeCents: fee,
-                                      feeCategoryId:
-                                          fee > 0 ? selectedFeeCat : null,
-                                      settlementDate: date.toIsoString(),
-                                      description: desc,
-                                    );
-                                    final err = controller.state.errorMessage;
+                                    MultiDebtSettlementBuildResult? saved;
+                                    String? err;
+                                    try {
+                                      saved = await controller
+                                          .recordMultiDebtSettlement(
+                                        partyId: partyId,
+                                        debtType: debtType,
+                                        settlementAssetAccountId:
+                                            chosenAccountId,
+                                        repaymentPrincipalCents: principal,
+                                        strategy: strategy,
+                                        manualAllocations: liveManualPayload,
+                                        interestCents: interest,
+                                        feeCents: fee,
+                                        feeCategoryId:
+                                            fee > 0 ? submitFeeCat : null,
+                                        settlementDate: date.toIsoString(),
+                                        description: desc,
+                                      );
+                                      err = controller.state.errorMessage;
+                                    } catch (e) {
+                                      saved = null;
+                                      err = e.toString();
+                                    }
                                     if (saved == null || err != null) {
                                       if (ctx.mounted) {
                                         setModalState(() {
@@ -3055,39 +3471,670 @@ class PeopleBalancesSheets {
     return result ?? false;
   }
 
+  static _VoidSettlementInspection _inspectVoidSettlementState({
+    required FinanceModuleState liveState,
+    required DebtTimelineSettlementRecord record,
+    String? expectedDebtId,
+    String? expectedPartyId,
+  }) {
+    final issues = <String>[];
+    final rawSettlementEntryId = record.allocation.settlementEntryId;
+    final hasEntryIdWhitespace =
+        rawSettlementEntryId != rawSettlementEntryId.trim();
+    if (rawSettlementEntryId.trim().isEmpty) {
+      issues.add('Settlement entry ID is missing or blank.');
+      return _VoidSettlementInspection(
+        settlementEntryId: rawSettlementEntryId,
+        settlementEntry: null,
+        groupedLoans: const <_VoidSettlementLoanSummary>[],
+        allocationRowCount: 0,
+        totalAllocatedCents: 0,
+        hasNonPositiveAmount: false,
+        hasDuplicateDebtReferences: false,
+        issues: issues,
+      );
+    }
+    if (hasEntryIdWhitespace) {
+      issues.add(
+        'Settlement entry ID contains leading or trailing whitespace.',
+      );
+    }
+
+    final settlementEntryId = rawSettlementEntryId;
+    final matchingEntries = liveState.journalEntries
+        .where((e) => e.id == settlementEntryId)
+        .toList();
+    JournalEntryModel? settlementEntry;
+    if (matchingEntries.isEmpty) {
+      issues.add('The linked settlement journal entry could not be found.');
+    } else if (matchingEntries.length > 1) {
+      issues.add('Multiple journal entries share this settlement ID.');
+    } else {
+      settlementEntry = matchingEntries.single;
+      if (settlementEntry.entryType != EntryType.settlement) {
+        issues.add('The linked ledger entry is not a settlement record.');
+      }
+      if (settlementEntry.isVoided) {
+        issues.add('This settlement has already been voided.');
+      }
+    }
+
+    final linkedAllocations = liveState.settlementAllocations
+        .where((a) => a.settlementEntryId == settlementEntryId)
+        .toList();
+    if (linkedAllocations.isEmpty) {
+      issues.add(
+        'No persisted settlement allocation records were found for this settlement.',
+      );
+    }
+
+    final recordAllocId = record.allocation.id;
+    if (recordAllocId.trim().isEmpty) {
+      issues.add('The selected settlement allocation has a blank ID.');
+    } else {
+      if (recordAllocId != recordAllocId.trim()) {
+        issues.add(
+          'The selected settlement allocation ID contains leading or trailing whitespace.',
+        );
+      }
+      if (linkedAllocations.isNotEmpty &&
+          !linkedAllocations.any((a) => a.id == recordAllocId)) {
+        issues.add(
+          'The selected settlement allocation is no longer linked to this settlement.',
+        );
+      }
+    }
+
+    final hasExpectedDebtId =
+        expectedDebtId != null && expectedDebtId.trim().isNotEmpty;
+    final hasExpectedDebtWhitespace =
+        expectedDebtId != null && expectedDebtId != expectedDebtId.trim();
+    if (hasExpectedDebtWhitespace) {
+      issues.add(
+        'Expected loan ID contains leading or trailing whitespace.',
+      );
+    }
+
+    final hasExpectedPartyId =
+        expectedPartyId != null && expectedPartyId.trim().isNotEmpty;
+    final hasExpectedPartyWhitespace =
+        expectedPartyId != null && expectedPartyId != expectedPartyId.trim();
+    if (hasExpectedPartyWhitespace) {
+      issues.add(
+        'Expected person ID contains leading or trailing whitespace.',
+      );
+    }
+
+    final debtById = <String, DebtModel>{
+      for (final d in liveState.debts) d.id: d,
+    };
+    final accountById = <String, AccountModel>{
+      for (final a in liveState.accounts) a.id: a,
+    };
+
+    final seenAllocIds = <String>{};
+    var hasBlankAllocId = false;
+    var hasAllocIdWhitespace = false;
+    var hasDuplicateAllocId = false;
+    var hasBlankDebtId = false;
+    var hasDebtIdWhitespace = false;
+    var hasPartyIdWhitespace = false;
+    var hasNonPositiveAmount = false;
+    var hasMissingDebt = false;
+    var hasUnrecognizedDebtType = false;
+    var hasMixedDebtTypes = false;
+    var hasPartyMismatch = false;
+    var hasDuplicateDebtReferences = false;
+
+    DebtType? inferredDebtType;
+    String? inferredPartyId;
+    var totalAllocatedCents = 0;
+    final totalsByDebtKey = <String, int>{};
+    final rowsByDebtKey = <String, int>{};
+    final invalidAmtByDebtKey = <String, bool>{};
+    final debtObjByKey = <String, DebtModel?>{};
+    final debtIdByKey = <String, String>{};
+    var matchedExpectedDebt = !hasExpectedDebtId;
+
+    for (final alloc in linkedAllocations) {
+      final allocId = alloc.id;
+      if (allocId.trim().isEmpty) {
+        hasBlankAllocId = true;
+      } else {
+        if (allocId != allocId.trim()) {
+          hasAllocIdWhitespace = true;
+        }
+        if (!seenAllocIds.add(allocId)) {
+          hasDuplicateAllocId = true;
+        }
+      }
+
+      final allocDebtId = alloc.debtId;
+      final isBlankDebtId = allocDebtId.trim().isEmpty;
+      if (isBlankDebtId) {
+        hasBlankDebtId = true;
+      } else {
+        if (allocDebtId != allocDebtId.trim()) {
+          hasDebtIdWhitespace = true;
+        }
+        if (!matchedExpectedDebt &&
+            hasExpectedDebtId &&
+            allocDebtId == expectedDebtId) {
+          matchedExpectedDebt = true;
+        }
+      }
+
+      final isNonPositive = alloc.allocatedCents <= 0;
+      if (isNonPositive) {
+        hasNonPositiveAmount = true;
+      }
+      totalAllocatedCents += alloc.allocatedCents;
+
+      final linkedDebt = isBlankDebtId ? null : debtById[allocDebtId];
+      if (linkedDebt == null) {
+        if (!isBlankDebtId) {
+          hasMissingDebt = true;
+        }
+      } else {
+        final dt = linkedDebt.debtType;
+        if (!DebtType.values.contains(dt)) {
+          hasUnrecognizedDebtType = true;
+        } else if (inferredDebtType == null) {
+          inferredDebtType = dt;
+        } else if (inferredDebtType != dt) {
+          hasMixedDebtTypes = true;
+        }
+
+        final debtPartyId = linkedDebt.partyId;
+        if (debtPartyId != null && debtPartyId != debtPartyId.trim()) {
+          hasPartyIdWhitespace = true;
+        }
+        if (hasExpectedPartyId) {
+          if (debtPartyId == null || debtPartyId != expectedPartyId) {
+            hasPartyMismatch = true;
+          }
+        } else if (linkedAllocations.length > 1) {
+          if (debtPartyId == null || debtPartyId.trim().isEmpty) {
+            hasPartyMismatch = true;
+          } else if (inferredPartyId == null) {
+            inferredPartyId = debtPartyId;
+          } else if (inferredPartyId != debtPartyId) {
+            hasPartyMismatch = true;
+          }
+        }
+      }
+
+      final groupKey = isBlankDebtId ? '__blank__:$allocId' : allocDebtId;
+      debtObjByKey[groupKey] = linkedDebt;
+      debtIdByKey[groupKey] = isBlankDebtId ? '' : allocDebtId;
+      rowsByDebtKey[groupKey] = (rowsByDebtKey[groupKey] ?? 0) + 1;
+      totalsByDebtKey[groupKey] =
+          (totalsByDebtKey[groupKey] ?? 0) + alloc.allocatedCents;
+      if (isNonPositive) {
+        invalidAmtByDebtKey[groupKey] = true;
+      }
+      if (!isBlankDebtId && (rowsByDebtKey[groupKey] ?? 0) > 1) {
+        hasDuplicateDebtReferences = true;
+      }
+    }
+
+    if (hasBlankAllocId) {
+      issues.add('One or more settlement allocation records have a blank ID.');
+    }
+    if (hasAllocIdWhitespace) {
+      issues.add(
+        'One or more settlement allocation IDs contain leading or trailing whitespace.',
+      );
+    }
+    if (hasDuplicateAllocId) {
+      issues.add('Duplicate settlement allocation IDs were detected.');
+    }
+    if (hasBlankDebtId) {
+      issues.add(
+        'One or more settlement allocations are missing a loan reference.',
+      );
+    }
+    if (hasDebtIdWhitespace) {
+      issues.add(
+        'One or more settlement allocations have a loan ID with leading or trailing whitespace.',
+      );
+    }
+    if (hasPartyIdWhitespace) {
+      issues.add(
+        'One or more linked loans have a person ID with leading or trailing whitespace.',
+      );
+    }
+    if (hasNonPositiveAmount) {
+      issues.add(
+        'One or more settlement allocations have a zero or negative amount.',
+      );
+    }
+    if (hasMissingDebt) {
+      issues.add(
+        'One or more loans referenced by this settlement could not be found.',
+      );
+    }
+    if (hasUnrecognizedDebtType) {
+      issues.add('One or more linked loans have an unrecognized direction.');
+    }
+    if (hasMixedDebtTypes) {
+      issues.add(
+        'Linked settlement allocations reference conflicting loan directions.',
+      );
+    }
+    if (hasPartyMismatch) {
+      issues.add(
+        'Linked settlement allocations do not belong to the same person.',
+      );
+    }
+    if (!matchedExpectedDebt && linkedAllocations.isNotEmpty) {
+      issues.add('This settlement does not include the selected loan.');
+    }
+    if (hasDuplicateDebtReferences) {
+      issues.add(
+        'Duplicate allocation rows reference the same loan. Affected loans cannot be safely verified until repaired.',
+      );
+    }
+
+    if (settlementEntry != null) {
+      final entryPostings = liveState.postings
+          .where((p) => p.entryId == settlementEntryId)
+          .toList();
+      if (entryPostings.isEmpty) {
+        issues.add('No ledger postings were found for this settlement.');
+      } else {
+        var totalDebits = 0;
+        var totalCredits = 0;
+        var hasInvalidPostingId = false;
+        var hasInvalidAccountId = false;
+        var hasNonPositivePostingAmt = false;
+        var hasLegacyClearing = false;
+
+        for (final p in entryPostings) {
+          if (p.id.trim().isEmpty || p.id != p.id.trim()) {
+            hasInvalidPostingId = true;
+          }
+          if (p.accountId.trim().isEmpty || p.accountId != p.accountId.trim()) {
+            hasInvalidAccountId = true;
+          }
+          final acc = accountById[p.accountId];
+          if (p.accountId == SystemControlAccounts.legacyOffset ||
+              acc?.subType == AccountSubType.legacyClearing) {
+            hasLegacyClearing = true;
+          }
+          if (p.amountCents <= 0) {
+            hasNonPositivePostingAmt = true;
+          } else if (p.direction == PostingDirection.debit) {
+            totalDebits += p.amountCents;
+          } else {
+            totalCredits += p.amountCents;
+          }
+        }
+
+        if (hasInvalidPostingId) {
+          issues.add(
+            'One or more ledger postings have a blank or malformed ID.',
+          );
+        }
+        if (hasInvalidAccountId) {
+          issues.add(
+            'One or more ledger postings have a blank or malformed account ID.',
+          );
+        }
+        if (hasNonPositivePostingAmt) {
+          issues.add(
+            'One or more ledger postings have a zero or negative amount.',
+          );
+        }
+        if (totalDebits <= 0 || totalDebits != totalCredits) {
+          issues.add(
+            'Ledger entry is unbalanced '
+            '(debits ${FinanceUiFormatters.formatEtbCents(totalDebits)} vs '
+            'credits ${FinanceUiFormatters.formatEtbCents(totalCredits)}).',
+          );
+        }
+        if (hasLegacyClearing) {
+          issues.add(
+            'Legacy clearing offset entries are read-only and cannot be voided.',
+          );
+        } else if (inferredDebtType != null &&
+            !hasMixedDebtTypes &&
+            !hasNonPositiveAmount &&
+            !hasNonPositivePostingAmt &&
+            !hasInvalidAccountId &&
+            linkedAllocations.isNotEmpty) {
+          final isReceivable = inferredDebtType == DebtType.receivable;
+          var expectedControlTotal = 0;
+          var hasWrongTypeControl = false;
+          var hasOpposingControl = false;
+          var hasAssetPosting = false;
+          var assetDebitTotal = 0;
+          var assetCreditTotal = 0;
+          var hasEquityPosting = false;
+          var equityDebitTotal = 0;
+          var equityCreditTotal = 0;
+          var hasExpensePosting = false;
+          var hasUnexpectedExpenseCredit = false;
+          var feePostingTotal = 0;
+          var interestExpenseTotal = 0;
+          var plainExpenseDebitTotal = 0;
+          var hasIncomePosting = false;
+          var hasUnexpectedIncomeDebit = false;
+          var hasMismatchedIncomeCategory = false;
+          var interestIncomeTotal = 0;
+          var unexpectedIncomeCreditTotal = 0;
+          final unexpectedAccounts = <String>[];
+
+          // Pre-scan for asset legs so fee-category distinction applies
+          // cleanly to cash settlements without misclassifying a
+          // receivable-funded expense offset assigned to cat-fees.
+          final entryHasAssetLeg = entryPostings.any((p) {
+            final acc = accountById[p.accountId];
+            return acc != null &&
+                !acc.isSystem &&
+                !SystemControlAccounts.isSystemControlId(p.accountId) &&
+                acc.type == AccountType.asset;
+          });
+
+          for (final p in entryPostings) {
+            final acc = accountById[p.accountId];
+            final isReceivableCtrl =
+                p.accountId == SystemControlAccounts.receivable ||
+                    acc?.subType == AccountSubType.receivable;
+            final isPayableCtrl =
+                p.accountId == SystemControlAccounts.payable ||
+                    acc?.subType == AccountSubType.payable;
+            final isEquityCtrl =
+                p.accountId == SystemControlAccounts.equity ||
+                    acc?.subType == AccountSubType.openingEquity;
+            final isIncomeCtrl =
+                p.accountId == SystemControlAccounts.income ||
+                    acc?.subType == AccountSubType.nominalIncome;
+            final isExpenseCtrl =
+                p.accountId == SystemControlAccounts.expense ||
+                    acc?.subType == AccountSubType.nominalExpense;
+            final isAssetAcc = acc != null &&
+                !acc.isSystem &&
+                !SystemControlAccounts.isSystemControlId(p.accountId) &&
+                acc.type == AccountType.asset;
+
+            if (isReceivableCtrl) {
+              if (!isReceivable) {
+                hasWrongTypeControl = true;
+              } else if (p.direction == PostingDirection.debit) {
+                hasOpposingControl = true;
+              } else {
+                expectedControlTotal += p.amountCents;
+              }
+            } else if (isPayableCtrl) {
+              if (isReceivable) {
+                hasWrongTypeControl = true;
+              } else if (p.direction == PostingDirection.credit) {
+                hasOpposingControl = true;
+              } else {
+                expectedControlTotal += p.amountCents;
+              }
+            } else if (isAssetAcc) {
+              hasAssetPosting = true;
+              if (p.direction == PostingDirection.debit) {
+                assetDebitTotal += p.amountCents;
+              } else {
+                assetCreditTotal += p.amountCents;
+              }
+            } else if (isEquityCtrl) {
+              hasEquityPosting = true;
+              if (p.direction == PostingDirection.debit) {
+                equityDebitTotal += p.amountCents;
+              } else {
+                equityCreditTotal += p.amountCents;
+              }
+            } else if (isExpenseCtrl) {
+              hasExpensePosting = true;
+              if (p.direction != PostingDirection.debit) {
+                hasUnexpectedExpenseCredit = true;
+              } else {
+                final cleanCat = p.categoryId?.trim();
+                final isFee = DoubleEntryEngine.isExpenseFeePosting(p) ||
+                    (entryHasAssetLeg &&
+                        cleanCat == SystemControlAccounts.feeCategoryId);
+                final isInterestExp = !isFee &&
+                    (cleanCat ==
+                            SystemControlAccounts.interestExpenseCategoryId ||
+                        p.id.endsWith('-dr-interest') ||
+                        p.id.contains('-interest'));
+                if (isFee) {
+                  feePostingTotal += p.amountCents;
+                } else if (isInterestExp) {
+                  interestExpenseTotal += p.amountCents;
+                } else {
+                  plainExpenseDebitTotal += p.amountCents;
+                }
+              }
+            } else if (isIncomeCtrl) {
+              hasIncomePosting = true;
+              if (p.direction != PostingDirection.credit) {
+                hasUnexpectedIncomeDebit = true;
+              } else {
+                final cleanCat = p.categoryId?.trim();
+                if (cleanCat ==
+                    SystemControlAccounts.interestExpenseCategoryId) {
+                  hasMismatchedIncomeCategory = true;
+                } else if (cleanCat ==
+                        SystemControlAccounts.interestIncomeCategoryId ||
+                    p.id.endsWith('-cr-interest') ||
+                    p.id.contains('-interest')) {
+                  interestIncomeTotal += p.amountCents;
+                } else {
+                  unexpectedIncomeCreditTotal += p.amountCents;
+                }
+              }
+            } else {
+              unexpectedAccounts.add(p.accountId);
+            }
+          }
+
+          if (hasWrongTypeControl) {
+            issues.add(
+              isReceivable
+                  ? 'Receivable settlement contains unexpected payable control postings.'
+                  : 'Payable settlement contains unexpected receivable control postings.',
+            );
+          }
+          if (hasOpposingControl) {
+            issues.add(
+              isReceivable
+                  ? 'Receivable settlement contains opposing debit postings on the receivable control account.'
+                  : 'Payable settlement contains opposing credit postings on the payable control account.',
+            );
+          }
+          if (unexpectedAccounts.isNotEmpty) {
+            issues.add(
+              'Settlement contains unexpected or missing ledger account(s): '
+              '${unexpectedAccounts.toSet().join(', ')}.',
+            );
+          }
+          if (hasUnexpectedExpenseCredit) {
+            issues.add(
+              'Settlement contains an unexpected credit posting on an expense account.',
+            );
+          }
+          if (hasUnexpectedIncomeDebit) {
+            issues.add(
+              'Settlement contains an unexpected debit posting on an income account.',
+            );
+          }
+          if (hasMismatchedIncomeCategory) {
+            issues.add(
+              'Settlement income posting carries an interest expense category.',
+            );
+          }
+          if (unexpectedIncomeCreditTotal > 0) {
+            issues.add(
+              'Settlement contains unexpected non-interest income postings.',
+            );
+          }
+          if (expectedControlTotal <= 0 ||
+              expectedControlTotal != totalAllocatedCents) {
+            issues.add(
+              'Settlement allocation total '
+              '(${FinanceUiFormatters.formatEtbCents(totalAllocatedCents)}) '
+              'does not match ledger principal postings '
+              '(${FinanceUiFormatters.formatEtbCents(expectedControlTotal)}).',
+            );
+          }
+
+          if (hasAssetPosting) {
+            if (hasEquityPosting) {
+              issues.add(
+                'Cash settlement cannot include opening equity offset postings.',
+              );
+            }
+            if (plainExpenseDebitTotal > 0) {
+              issues.add(
+                'Cash settlement contains unexpected non-fee, non-interest expense postings.',
+              );
+            }
+            if (isReceivable) {
+              if (interestExpenseTotal > 0) {
+                issues.add(
+                  'Receivable settlement cannot include interest expense postings.',
+                );
+              }
+              final expectedGrossIn =
+                  expectedControlTotal + interestIncomeTotal;
+              if (assetDebitTotal != expectedGrossIn) {
+                issues.add(
+                  'Incoming cash postings '
+                  '(${FinanceUiFormatters.formatEtbCents(assetDebitTotal)}) '
+                  'do not match receivable principal plus interest '
+                  '(${FinanceUiFormatters.formatEtbCents(expectedGrossIn)}).',
+                );
+              }
+              if (assetCreditTotal != feePostingTotal) {
+                issues.add(
+                  'Fee cash outflow postings '
+                  '(${FinanceUiFormatters.formatEtbCents(assetCreditTotal)}) '
+                  'do not match fee expense postings '
+                  '(${FinanceUiFormatters.formatEtbCents(feePostingTotal)}).',
+                );
+              }
+              if (assetDebitTotal > 0 && feePostingTotal >= assetDebitTotal) {
+                issues.add(
+                  'Transaction fee consumes or exceeds the incoming receivable amount.',
+                );
+              }
+            } else {
+              if (interestIncomeTotal > 0) {
+                issues.add(
+                  'Payable settlement cannot include interest income postings.',
+                );
+              }
+              if (assetDebitTotal > 0) {
+                issues.add(
+                  'Payable settlement contains unexpected incoming cash debit postings.',
+                );
+              }
+              final expectedGrossOut = expectedControlTotal +
+                  interestExpenseTotal +
+                  feePostingTotal;
+              if (assetCreditTotal != expectedGrossOut) {
+                issues.add(
+                  'Outgoing cash postings '
+                  '(${FinanceUiFormatters.formatEtbCents(assetCreditTotal)}) '
+                  'do not match payable principal plus interest and fees '
+                  '(${FinanceUiFormatters.formatEtbCents(expectedGrossOut)}).',
+                );
+              }
+            }
+          } else if (hasEquityPosting) {
+            if (hasIncomePosting || hasExpensePosting) {
+              issues.add(
+                'Non-cash equity settlement cannot include income, expense, interest, or fee postings.',
+              );
+            }
+            if (isReceivable) {
+              if (equityCreditTotal != 0 ||
+                  equityDebitTotal != expectedControlTotal) {
+                issues.add(
+                  'Non-cash receivable settlement equity postings do not match principal.',
+                );
+              }
+            } else {
+              if (equityDebitTotal != 0 ||
+                  equityCreditTotal != expectedControlTotal) {
+                issues.add(
+                  'Non-cash payable settlement equity postings do not match principal.',
+                );
+              }
+            }
+          } else if (hasExpensePosting) {
+            if (!isReceivable) {
+              issues.add(
+                'Expense offset settlements are only valid for receivable loans.',
+              );
+            }
+            if (hasIncomePosting ||
+                feePostingTotal > 0 ||
+                interestExpenseTotal > 0) {
+              issues.add(
+                'Receivable-funded expense offset cannot include income, interest, or fee postings.',
+              );
+            }
+            if (plainExpenseDebitTotal != expectedControlTotal) {
+              issues.add(
+                'Receivable-funded expense debit total '
+                '(${FinanceUiFormatters.formatEtbCents(plainExpenseDebitTotal)}) '
+                'does not match principal '
+                '(${FinanceUiFormatters.formatEtbCents(expectedControlTotal)}).',
+              );
+            }
+          } else {
+            issues.add(
+              'Settlement postings do not match a valid cash, equity offset, or expense offset structure.',
+            );
+          }
+        }
+      }
+    }
+
+    final groupedLoans = <_VoidSettlementLoanSummary>[
+      for (final key in rowsByDebtKey.keys)
+        _VoidSettlementLoanSummary(
+          debtId: debtIdByKey[key] ?? '',
+          debt: debtObjByKey[key],
+          allocatedCents: totalsByDebtKey[key] ?? 0,
+          allocationRowCount: rowsByDebtKey[key] ?? 1,
+          hasNonPositiveAllocation: invalidAmtByDebtKey[key] ?? false,
+        ),
+    ];
+
+    return _VoidSettlementInspection(
+      settlementEntryId: settlementEntryId,
+      settlementEntry: settlementEntry,
+      groupedLoans: groupedLoans,
+      allocationRowCount: linkedAllocations.length,
+      totalAllocatedCents: totalAllocatedCents,
+      hasNonPositiveAmount: hasNonPositiveAmount,
+      hasDuplicateDebtReferences: hasDuplicateDebtReferences,
+      issues: issues,
+    );
+  }
+
   /// Confirmation dialog for voiding an individual settlement allocation.
   static Future<bool> showVoidSettlementDialog(
     BuildContext context, {
     required FinanceController controller,
     required DebtTimelineSettlementRecord record,
     bool isExpenseOffset = false,
+    String? expectedDebtId,
+    String? expectedPartyId,
   }) async {
     final reasonCtrl = TextEditingController();
     var isSaving = false;
     var acknowledgedMultiLoan = false;
+    var didSucceed = false;
     String? errorMessage;
 
-    final settlementEntryId = record.allocation.settlementEntryId;
-    final seenAllocationIds = <String>{};
-    final linkedAllocations = <SettlementAllocationModel>[];
-    for (final alloc in controller.state.settlementAllocations) {
-      if (alloc.settlementEntryId == settlementEntryId &&
-          seenAllocationIds.add(alloc.id)) {
-        linkedAllocations.add(alloc);
-      }
-    }
-    if (linkedAllocations.isEmpty) {
-      linkedAllocations.add(record.allocation);
-    }
-
-    final debtById = <String, DebtModel>{
-      for (final d in controller.state.debts) d.id: d,
-    };
-    final isMultiLoan = linkedAllocations.length > 1;
-    final totalSettlementCents = linkedAllocations.fold<int>(
-      0,
-      (sum, a) => sum + a.allocatedCents,
-    );
     final kindCopy = isExpenseOffset
         ? 'receivable-funded expense offset '
         : (record.isNonCash ? 'non-cash ' : '');
@@ -3096,189 +4143,323 @@ class PeopleBalancesSheets {
       context: context,
       builder: (dialogCtx) => FinanceModalDisposeScope(
         disposables: [reasonCtrl],
-        child: StatefulBuilder(
-          builder: (ctx, setDlgState) {
-            final semantic = ctx.daywellColors;
-            final textTheme = Theme.of(ctx).textTheme;
-            final canConfirm =
-                !isSaving && (!isMultiLoan || acknowledgedMultiLoan);
+        child: ListenableBuilder(
+          listenable: controller,
+          builder: (listenableCtx, _) => StatefulBuilder(
+            builder: (ctx, setDlgState) {
+              final semantic = ctx.daywellColors;
+              final textTheme = Theme.of(ctx).textTheme;
+              final inspection = _inspectVoidSettlementState(
+                liveState: controller.state,
+                record: record,
+                expectedDebtId: expectedDebtId,
+                expectedPartyId: expectedPartyId,
+              );
+              final isCompletingVoid =
+                  (isSaving || didSucceed) &&
+                  (inspection.settlementEntry?.isVoided ?? false);
+              final hasIntegrityError =
+                  !isCompletingVoid && inspection.hasIntegrityError;
+              final isMultiLoan =
+                  !hasIntegrityError && inspection.uniqueLoanCount > 1;
+              final canConfirm = !isSaving &&
+                  !didSucceed &&
+                  !hasIntegrityError &&
+                  (!isMultiLoan || acknowledgedMultiLoan);
+              final settlementDateText =
+                  inspection.settlementEntry?.occurrenceDate ??
+                      record.allocation.settlementDate;
 
-            return PopScope(
-              canPop: !isSaving,
-              child: AlertDialog(
-                scrollable: true,
-                title: Text(
-                  isMultiLoan ? 'Void Entire Settlement?' : 'Void Settlement?',
-                ),
-                content: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (errorMessage != null) ...[
-                      DaywellStatusBanner(
-                        key: const ValueKey<String>(
-                          'pb_void_settlement_error_banner',
+              return PopScope(
+                canPop: !isSaving,
+                child: AlertDialog(
+                  scrollable: true,
+                  title: Text(
+                    hasIntegrityError
+                        ? 'Cannot Safely Void Settlement'
+                        : (isMultiLoan
+                            ? 'Void Entire Settlement?'
+                            : 'Void Settlement?'),
+                  ),
+                  content: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (errorMessage != null) ...[
+                        DaywellStatusBanner(
+                          key: const ValueKey<String>(
+                            'pb_void_settlement_error_banner',
+                          ),
+                          message: errorMessage!,
+                          tone: DaywellStatusTone.error,
                         ),
-                        message: errorMessage!,
-                        tone: DaywellStatusTone.error,
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    ],
-                    if (isMultiLoan) ...[
-                      DaywellStatusBanner(
-                        key: const ValueKey<String>(
-                          'pb_void_multi_loan_warning_banner',
+                        const SizedBox(
+                          height: SharedDesignTokens.spacingCompact,
                         ),
-                        message:
-                            'This ${kindCopy}settlement is linked to ${linkedAllocations.length} loans (${FinanceUiFormatters.formatEtbCents(totalSettlementCents)} total). Voiding reverses the entire entry and reopens or recomputes every affected loan balance.',
-                        tone: DaywellStatusTone.warning,
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingSm),
-                      DaywellCard.finance(
-                        key: const ValueKey<String>('pb_void_multi_loan_list'),
-                        color: semantic.surfaceSubtle,
-                        padding: const EdgeInsets.all(
-                          SharedDesignTokens.spacingCompact,
+                      ],
+                      if (hasIntegrityError) ...[
+                        DaywellStatusBanner(
+                          key: const ValueKey<String>(
+                            'pb_void_integrity_error_banner',
+                          ),
+                          message:
+                              'The affected loans for this settlement cannot be safely identified. Voiding is blocked until this settlement record is verified.',
+                          tone: DaywellStatusTone.error,
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text(
-                              'Affected Loans (${linkedAllocations.length})',
-                              style: textTheme.labelMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
-                                color: semantic.textSecondary,
+                        const SizedBox(height: SharedDesignTokens.spacingXs),
+                        for (final issue in inspection.issues)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Text(
+                              '• $issue',
+                              style: textTheme.bodySmall?.copyWith(
+                                color: semantic.error,
                               ),
                             ),
-                            const SizedBox(
-                              height: SharedDesignTokens.spacingXs,
+                          ),
+                        if (inspection.groupedLoans.isNotEmpty) ...[
+                          const SizedBox(height: SharedDesignTokens.spacingSm),
+                          DaywellCard.finance(
+                            key: const ValueKey<String>(
+                              'pb_void_integrity_summary_card',
                             ),
-                            for (final alloc in linkedAllocations) ...[
-                              () {
-                                final linkedDebt = debtById[alloc.debtId];
-                                final rawDesc = linkedDebt?.description?.trim();
-                                final loanLabel =
-                                    (rawDesc != null && rawDesc.isNotEmpty)
-                                        ? rawDesc
-                                        : (linkedDebt?.debtType ==
-                                                DebtType.payable
-                                            ? 'Payable'
-                                            : 'Receivable');
-                                return _SummaryLine(
-                                  label: loanLabel,
-                                  value: FinanceUiFormatters.formatEtbCents(
-                                    alloc.allocatedCents,
+                            color: semantic.surfaceSubtle,
+                            padding: const EdgeInsets.all(
+                              SharedDesignTokens.spacingCompact,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  inspection.hasDuplicateDebtReferences
+                                      ? 'Duplicate Loan References (${inspection.uniqueLoanCount} unique loan(s) · ${inspection.allocationRowCount} allocation row(s))'
+                                      : 'Detected Records (${inspection.uniqueLoanCount} unique loan(s) · ${inspection.allocationRowCount} allocation row(s))',
+                                  style: textTheme.labelMedium?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: semantic.textSecondary,
                                   ),
-                                );
-                              }(),
-                            ],
-                            const Divider(height: 12),
-                            _SummaryLine(
-                              label: 'Total settlement',
-                              value: FinanceUiFormatters.formatEtbCents(
-                                totalSettlementCents,
-                              ),
-                              isBold: true,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingSm),
-                      CheckboxListTile(
-                        key: const ValueKey<String>(
-                          'pb_void_multi_loan_confirm_checkbox',
-                        ),
-                        contentPadding: EdgeInsets.zero,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        value: acknowledgedMultiLoan,
-                        onChanged: isSaving
-                            ? null
-                            : (checked) => setDlgState(
-                                  () => acknowledgedMultiLoan = checked ?? false,
                                 ),
-                        title: Text(
-                          'I understand all ${linkedAllocations.length} affected loans will be reopened or recomputed.',
-                          style: textTheme.bodySmall,
+                                const SizedBox(
+                                  height: SharedDesignTokens.spacingXs,
+                                ),
+                                for (final loan in inspection.groupedLoans) ...[
+                                  () {
+                                    final rawDesc =
+                                        loan.debt?.description?.trim();
+                                    final baseLabel = loan.debt == null
+                                        ? (loan.debtId.isEmpty
+                                            ? 'Missing loan reference'
+                                            : 'Unavailable loan (${loan.debtId})')
+                                        : ((rawDesc != null &&
+                                                rawDesc.isNotEmpty)
+                                            ? rawDesc
+                                            : (loan.debt!.debtType ==
+                                                    DebtType.payable
+                                                ? 'Payable'
+                                                : 'Receivable'));
+                                    final label = loan.allocationRowCount > 1
+                                        ? '$baseLabel (${loan.allocationRowCount} rows)'
+                                        : baseLabel;
+                                    final formattedAmount =
+                                        FinanceUiFormatters.formatEtbCents(
+                                      loan.allocatedCents,
+                                    );
+                                    return _SummaryLine(
+                                      label: label,
+                                      value: loan.hasNonPositiveAllocation
+                                          ? '$formattedAmount (invalid)'
+                                          : formattedAmount,
+                                    );
+                                  }(),
+                                ],
+                                const Divider(height: 12),
+                                _SummaryLine(
+                                  label: 'Allocation sum',
+                                  value: inspection.hasNonPositiveAmount
+                                      ? '${FinanceUiFormatters.formatEtbCents(inspection.totalAllocatedCents)} (invalid)'
+                                      : FinanceUiFormatters.formatEtbCents(
+                                          inspection.totalAllocatedCents,
+                                        ),
+                                  isBold: true,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ] else if (isMultiLoan) ...[
+                        DaywellStatusBanner(
+                          key: const ValueKey<String>(
+                            'pb_void_multi_loan_warning_banner',
+                          ),
+                          message:
+                              'This ${kindCopy}settlement is linked to ${inspection.uniqueLoanCount} loans (${FinanceUiFormatters.formatEtbCents(inspection.totalAllocatedCents)} total). Voiding reverses the entire entry and reopens or recomputes every affected loan balance.',
+                          tone: DaywellStatusTone.warning,
                         ),
+                        const SizedBox(height: SharedDesignTokens.spacingSm),
+                        DaywellCard.finance(
+                          key: const ValueKey<String>('pb_void_multi_loan_list'),
+                          color: semantic.surfaceSubtle,
+                          padding: const EdgeInsets.all(
+                            SharedDesignTokens.spacingCompact,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                'Affected Loans (${inspection.uniqueLoanCount})',
+                                style: textTheme.labelMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: semantic.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(
+                                height: SharedDesignTokens.spacingXs,
+                              ),
+                              for (final loan in inspection.groupedLoans) ...[
+                                () {
+                                  final linkedDebt = loan.debt!;
+                                  final rawDesc =
+                                      linkedDebt.description?.trim();
+                                  final loanLabel =
+                                      (rawDesc != null && rawDesc.isNotEmpty)
+                                          ? rawDesc
+                                          : (linkedDebt.debtType ==
+                                                  DebtType.payable
+                                              ? 'Payable'
+                                              : 'Receivable');
+                                  return _SummaryLine(
+                                    label: loanLabel,
+                                    value: FinanceUiFormatters.formatEtbCents(
+                                      loan.allocatedCents,
+                                    ),
+                                  );
+                                }(),
+                              ],
+                              const Divider(height: 12),
+                              _SummaryLine(
+                                label: 'Total settlement',
+                                value: FinanceUiFormatters.formatEtbCents(
+                                  inspection.totalAllocatedCents,
+                                ),
+                                isBold: true,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: SharedDesignTokens.spacingSm),
+                        CheckboxListTile(
+                          key: const ValueKey<String>(
+                            'pb_void_multi_loan_confirm_checkbox',
+                          ),
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          value: acknowledgedMultiLoan,
+                          onChanged: isSaving
+                              ? null
+                              : (checked) => setDlgState(
+                                    () => acknowledgedMultiLoan =
+                                        checked ?? false,
+                                  ),
+                          title: Text(
+                            'I understand all ${inspection.uniqueLoanCount} affected loans will be reopened or recomputed.',
+                            style: textTheme.bodySmall,
+                          ),
+                        ),
+                      ] else
+                        Text(
+                          'Voiding this ${kindCopy}settlement of '
+                          '${FinanceUiFormatters.formatEtbCents(inspection.totalAllocatedCents)} '
+                          'from $settlementDateText will recompute the remaining balance.',
+                        ),
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                      DaywellTextField(
+                        key: const ValueKey<String>(
+                          'pb_void_settlement_reason_field',
+                        ),
+                        controller: reasonCtrl,
+                        label: 'Void Reason',
+                        hintText: 'e.g. Recorded in error',
+                        enabled: !isSaving && !hasIntegrityError,
                       ),
-                    ] else
-                      Text(
-                        'Voiding this ${kindCopy}settlement of '
-                        '${FinanceUiFormatters.formatEtbCents(record.allocation.allocatedCents)} '
-                        'from ${record.allocation.settlementDate} will recompute the remaining balance.',
-                      ),
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    DaywellTextField(
+                    ],
+                  ),
+                  actions: [
+                    DaywellButton(
+                      label: hasIntegrityError ? 'Close' : 'Cancel',
+                      variant: DaywellButtonVariant.text,
+                      size: DaywellButtonSize.compact,
+                      onPressed: isSaving
+                          ? null
+                          : () => Navigator.of(dialogCtx).pop(false),
+                    ),
+                    DaywellButton(
                       key: const ValueKey<String>(
-                        'pb_void_settlement_reason_field',
+                        'pb_void_settlement_confirm_btn',
                       ),
-                      controller: reasonCtrl,
-                      label: 'Void Reason',
-                      hintText: 'e.g. Recorded in error',
-                      enabled: !isSaving,
+                      label: isMultiLoan
+                          ? 'Void Entire Settlement'
+                          : 'Void Settlement',
+                      variant: DaywellButtonVariant.destructive,
+                      size: DaywellButtonSize.compact,
+                      isLoading: isSaving,
+                      onPressed: !canConfirm
+                          ? null
+                          : () async {
+                              final liveInspection =
+                                  _inspectVoidSettlementState(
+                                liveState: controller.state,
+                                record: record,
+                                expectedDebtId: expectedDebtId,
+                                expectedPartyId: expectedPartyId,
+                              );
+                              if (liveInspection.hasIntegrityError) {
+                                setDlgState(
+                                  () => errorMessage =
+                                      liveInspection.issues.first,
+                                );
+                                return;
+                              }
+                              setDlgState(() {
+                                isSaving = true;
+                                errorMessage = null;
+                              });
+                              final reason = reasonCtrl.text.trim().isEmpty
+                                  ? 'Voided settlement'
+                                  : reasonCtrl.text.trim();
+                              bool ok = false;
+                              String? failure;
+                              try {
+                                ok = await controller.voidDebtSettlement(
+                                  settlementEntryId:
+                                      liveInspection.settlementEntryId,
+                                  voidReason: reason,
+                                );
+                                failure = controller.state.errorMessage;
+                              } catch (e) {
+                                ok = false;
+                                failure = e.toString();
+                              }
+                              if (ok && failure == null) {
+                                didSucceed = true;
+                                if (dialogCtx.mounted) {
+                                  Navigator.of(dialogCtx).pop(true);
+                                }
+                                return;
+                              }
+                              if (ctx.mounted) {
+                                setDlgState(() {
+                                  isSaving = false;
+                                  errorMessage = failure ??
+                                      'Unable to void this settlement. Please try again.';
+                                });
+                              }
+                            },
                     ),
                   ],
                 ),
-                actions: [
-                  DaywellButton(
-                    label: 'Cancel',
-                    variant: DaywellButtonVariant.text,
-                    size: DaywellButtonSize.compact,
-                    onPressed: isSaving
-                        ? null
-                        : () => Navigator.of(dialogCtx).pop(false),
-                  ),
-                  DaywellButton(
-                    key: const ValueKey<String>(
-                      'pb_void_settlement_confirm_btn',
-                    ),
-                    label: isMultiLoan
-                        ? 'Void Entire Settlement'
-                        : 'Void Settlement',
-                    variant: DaywellButtonVariant.destructive,
-                    size: DaywellButtonSize.compact,
-                    isLoading: isSaving,
-                    onPressed: !canConfirm
-                        ? null
-                        : () async {
-                            setDlgState(() {
-                              isSaving = true;
-                              errorMessage = null;
-                            });
-                            final reason = reasonCtrl.text.trim().isEmpty
-                                ? 'Voided settlement'
-                                : reasonCtrl.text.trim();
-                            bool ok = false;
-                            String? failure;
-                            try {
-                              ok = await controller.voidDebtSettlement(
-                                settlementEntryId: settlementEntryId,
-                                voidReason: reason,
-                              );
-                              failure = controller.state.errorMessage;
-                            } catch (e) {
-                              ok = false;
-                              failure = e.toString();
-                            }
-                            if (ok && failure == null) {
-                              if (dialogCtx.mounted) {
-                                Navigator.of(dialogCtx).pop(true);
-                              }
-                              return;
-                            }
-                            if (ctx.mounted) {
-                              setDlgState(() {
-                                isSaving = false;
-                                errorMessage = failure ??
-                                    'Unable to void this settlement. Please try again.';
-                              });
-                            }
-                          },
-                  ),
-                ],
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );
@@ -3986,6 +5167,8 @@ class PeopleBalancesSheets {
                       controller: controller,
                       record: rec,
                       isExpenseOffset: isExpenseOffset,
+                      expectedDebtId: item.debt.id,
+                      expectedPartyId: item.debt.partyId,
                     ),
                   ),
               ],
@@ -4087,4 +5270,83 @@ class _MultiDebtPreviewRow extends StatelessWidget {
       ],
     );
   }
+}
+
+class _CashSettlementBreakdown {
+  final int? principalCents;
+  final int? interestCents;
+  final int? feeCents;
+  final bool isPrincipalEmpty;
+  final bool hasPrincipalError;
+  final String? principalErrorText;
+  final bool hasInterestError;
+  final String? interestErrorText;
+  final bool hasFeeError;
+  final String? feeErrorText;
+  final String? feeExceedsIncomingError;
+  final int? netCashMovedCents;
+
+  const _CashSettlementBreakdown({
+    required this.principalCents,
+    required this.interestCents,
+    required this.feeCents,
+    required this.isPrincipalEmpty,
+    required this.hasPrincipalError,
+    required this.principalErrorText,
+    required this.hasInterestError,
+    required this.interestErrorText,
+    required this.hasFeeError,
+    required this.feeErrorText,
+    required this.feeExceedsIncomingError,
+    required this.netCashMovedCents,
+  });
+
+  bool get hasAnyError =>
+      isPrincipalEmpty ||
+      hasPrincipalError ||
+      hasInterestError ||
+      hasFeeError ||
+      feeExceedsIncomingError != null;
+}
+
+class _VoidSettlementLoanSummary {
+  final String debtId;
+  final DebtModel? debt;
+  final int allocatedCents;
+  final int allocationRowCount;
+  final bool hasNonPositiveAllocation;
+
+  const _VoidSettlementLoanSummary({
+    required this.debtId,
+    required this.debt,
+    required this.allocatedCents,
+    required this.allocationRowCount,
+    this.hasNonPositiveAllocation = false,
+  });
+}
+
+class _VoidSettlementInspection {
+  final String settlementEntryId;
+  final JournalEntryModel? settlementEntry;
+  final List<_VoidSettlementLoanSummary> groupedLoans;
+  final int allocationRowCount;
+  final int totalAllocatedCents;
+  final bool hasNonPositiveAmount;
+  final bool hasDuplicateDebtReferences;
+  final List<String> issues;
+
+  const _VoidSettlementInspection({
+    required this.settlementEntryId,
+    required this.settlementEntry,
+    required this.groupedLoans,
+    required this.allocationRowCount,
+    required this.totalAllocatedCents,
+    this.hasNonPositiveAmount = false,
+    required this.hasDuplicateDebtReferences,
+    required this.issues,
+  });
+
+  int get uniqueLoanCount => groupedLoans.length;
+
+  bool get hasIntegrityError => issues.isNotEmpty;
 }
