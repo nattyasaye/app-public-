@@ -8,6 +8,8 @@ import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
 import 'package:personal_management_app/domain/finance/finance_reconciliation.dart';
+import 'package:personal_management_app/ui/screens/finance/finance_formatters.dart';
+import 'package:personal_management_app/ui/screens/finance/finance_sms_drafts_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/sms_transaction_review_screen.dart';
 import 'package:personal_management_app/ui/widgets/finance/sms_debt_allocation_section.dart';
 
@@ -673,6 +675,358 @@ void main() {
       expect(find.text('Allocated across 2 loans'), findsOneWidget);
       expect(find.text('Groceries float'), findsOneWidget);
       expect(find.text('Laptop repair advance'), findsOneWidget);
+    });
+
+    testWidgets(
+        'Fill oldest-first immediately syncs mounted fields and preserves '
+        'manual editing before approval', (tester) async {
+      final f = await _createFixture(tester: tester);
+      const rawSms =
+          'Dear Customer, your Account 1****4321 has been credited with '
+          'ETB 1,500.00 from Abebe Kebede on 20/11/2026 10:00:00 '
+          'Ref:FT2DFILL01.';
+      final draft = (await tester.runAsync(() async {
+        await f.controller.importSmsMessages(
+          rawMessages: const [rawSms],
+          providerHint: SmsProvider.cbe,
+          receivedAtUtc: DateTime.utc(2026, 11, 20, 10, 0),
+        );
+        return f.controller.state.smsDrafts
+            .firstWhere((d) => d.transactionReference == 'FT2DFILL01');
+      }))!;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DaywellTheme.light,
+          home: Scaffold(
+            body: SmsTransactionReviewScreen(
+              controller: f.controller,
+              draftId: draft.id,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('sms_review_type_trigger')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Collect repayment'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('sms_review_account_row')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('sms_account_option_acc-cbe')),
+      );
+      await tester.pumpAndSettle();
+
+      final debtRow = find.byKey(const ValueKey<String>('sms_review_debt_row'));
+      await tester.ensureVisible(debtRow);
+      await tester.pumpAndSettle();
+      await tester.tap(debtRow);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(
+          ValueKey<String>('sms_settlement_party_option_${f.abebe.id}'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final manualSegment = find.text('Manual');
+      await tester.ensureVisible(manualSegment);
+      await tester.pumpAndSettle();
+      await tester.tap(manualSegment);
+      await tester.pumpAndSettle();
+
+      final oldField = find.byKey(
+        ValueKey<String>('sms_manual_alloc_${f.abebeOldReceivable.id}'),
+      );
+      final newField = find.byKey(
+        ValueKey<String>('sms_manual_alloc_${f.abebeNewReceivable.id}'),
+      );
+      EditableText editableFor(Finder parent) => tester.widget<EditableText>(
+            find.descendant(of: parent, matching: find.byType(EditableText)),
+          );
+
+      // Type a stale manual value first so fields are already mounted.
+      await tester.ensureVisible(oldField);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(of: oldField, matching: find.byType(EditableText)),
+        '200',
+      );
+      await tester.pumpAndSettle();
+      expect(editableFor(oldField).controller.text, '200');
+      expect(editableFor(newField).controller.text, '');
+
+      // Tapping Fill oldest-first must immediately update both mounted fields.
+      final fillBtn = find.text('Fill oldest-first');
+      await tester.ensureVisible(fillBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(fillBtn);
+      await tester.pumpAndSettle();
+
+      expect(editableFor(oldField).controller.text, '1000.00');
+      expect(editableFor(newField).controller.text, '500.00');
+      expect(
+        find.byKey(const ValueKey<String>('sms_multi_loan_error_banner')),
+        findsNothing,
+      );
+
+      // Ordinary manual editing still works after filling.
+      await tester.ensureVisible(oldField);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(of: oldField, matching: find.byType(EditableText)),
+        '800.00',
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(newField);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(of: newField, matching: find.byType(EditableText)),
+        '700.00',
+      );
+      await tester.pumpAndSettle();
+
+      expect(editableFor(oldField).controller.text, '800.00');
+      expect(editableFor(newField).controller.text, '700.00');
+      expect(
+        find.byKey(const ValueKey<String>('sms_multi_loan_error_banner')),
+        findsNothing,
+      );
+
+      final approveBtn = find.byKey(
+        const ValueKey<String>('sms_review_approve_btn'),
+      );
+      await tester.ensureVisible(approveBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(approveBtn);
+      await tester.pumpAndSettle();
+
+      final savedAllocs = f.controller.state.settlementAllocations;
+      final oldAlloc = savedAllocs.firstWhere(
+        (a) => a.debtId == f.abebeOldReceivable.id,
+      );
+      final newAlloc = savedAllocs.firstWhere(
+        (a) => a.debtId == f.abebeNewReceivable.id,
+      );
+      expect(oldAlloc.allocatedCents, 80000);
+      expect(newAlloc.allocatedCents, 70000);
+    });
+
+    testWidgets(
+        'inline drafts editor keeps person selector accessible when eligible '
+        'loans drop from two to one or zero and allows clearing or changing',
+        (tester) async {
+      final f = await _createFixture(tester: tester);
+      const rawSms =
+          'Dear Customer, your Account 1****4321 has been credited with '
+          'ETB 1,500.00 from Abebe Kebede on 20/11/2026 10:00:00 '
+          'Ref:FT2DINLINE01.';
+      final draft = (await tester.runAsync(() async {
+        await f.controller.importSmsMessages(
+          rawMessages: const [rawSms],
+          providerHint: SmsProvider.cbe,
+          receivedAtUtc: DateTime.utc(2026, 11, 20, 10, 0),
+        );
+        final imported = f.controller.state.smsDrafts
+            .firstWhere((d) => d.transactionReference == 'FT2DINLINE01');
+        await f.controller.updateSmsDraftReview(
+          draftId: imported.id,
+          reviewedClassification: SmsApprovalClassification.collectRepayment,
+          reviewedPartyId: f.abebe.id,
+          clearReviewedDebtId: true,
+          reviewedDebtAllocationStrategy: 'oldest_first',
+          suggestedAccountId: 'acc-cbe',
+        );
+        // Drop Abebe from 2 eligible receivables to 1 (no multi-loan parties).
+        await f.controller.recordDoubleEntrySettlement(
+          debt: f.abebeOldReceivable,
+          settlementAssetAccountId: 'acc-cbe',
+          allocatedCents: 100000,
+          settlementDate: '2026-11-18',
+          description: 'Settled earlier',
+        );
+        return imported;
+      }))!;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DaywellTheme.light,
+          home: Scaffold(
+            body: FinanceSmsDraftsSheet(
+              controller: f.controller,
+              initialInspectDraftId: draft.id,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final editBtn = find.text('Edit');
+      await tester.ensureVisible(editBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(editBtn);
+      await tester.pumpAndSettle();
+
+      final partyDropdown = find.byKey(
+        const ValueKey<String>('sms_inline_settlement_party_dropdown'),
+      );
+      final clearBtn = find.byKey(
+        const ValueKey<String>('sms_inline_settlement_party_clear'),
+      );
+      expect(partyDropdown, findsOneWidget);
+      expect(clearBtn, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('sms_single_loan_summary_card')),
+        findsOneWidget,
+      );
+
+      // Drop Abebe from 1 eligible receivable to 0.
+      await tester.runAsync(
+        () => f.controller.recordDoubleEntrySettlement(
+          debt: f.abebeNewReceivable,
+          settlementAssetAccountId: 'acc-cbe',
+          allocatedCents: 200000,
+          settlementDate: '2026-11-19',
+          description: 'Settled second loan',
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(partyDropdown, findsOneWidget);
+      expect(clearBtn, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('sms_multi_loan_empty_banner')),
+        findsOneWidget,
+      );
+
+      // User can change to another eligible person (Sara).
+      await tester.ensureVisible(partyDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(partyDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Sara Tadesse').last);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey<String>('sms_single_loan_summary_card')),
+        findsOneWidget,
+      );
+      expect(find.text('Coffee tabs'), findsOneWidget);
+
+      // User can clear the selected person and fall back to single-loan mode.
+      await tester.ensureVisible(clearBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(clearBtn);
+      await tester.pumpAndSettle();
+
+      expect(clearBtn, findsNothing);
+      expect(find.text('Receivable debt to collect'), findsOneWidget);
+    });
+
+    testWidgets(
+        'full-screen approved SMS review shows multi-loan allocations and '
+        'keeps single-loan approved review unchanged', (tester) async {
+      final f = await _createFixture(tester: tester);
+      const multiSms =
+          'Dear Customer, your Account 1****4321 has been credited with '
+          'ETB 1,500.00 from Abebe Kebede on 20/11/2026 10:00:00 '
+          'Ref:FT2DREVHIST01.';
+      const singleSms =
+          'Dear Customer, your Account 1****4321 has been credited with '
+          'ETB 500.00 from Sara Tadesse on 20/11/2026 10:05:00 '
+          'Ref:FT2DREVHIST02.';
+
+      final drafts = (await tester.runAsync(() async {
+        await f.controller.importSmsMessages(
+          rawMessages: const [multiSms, singleSms],
+          providerHint: SmsProvider.cbe,
+          receivedAtUtc: DateTime.utc(2026, 11, 20, 10, 10),
+        );
+        final multiDraft = f.controller.state.smsDrafts
+            .firstWhere((d) => d.transactionReference == 'FT2DREVHIST01');
+        final singleDraft = f.controller.state.smsDrafts
+            .firstWhere((d) => d.transactionReference == 'FT2DREVHIST02');
+
+        await f.controller.approveSmsDraft(
+          draftId: multiDraft.id,
+          finalType: SmsSuggestedTransactionType.income,
+          finalClassification: SmsApprovalClassification.collectRepayment,
+          accountId: 'acc-cbe',
+          partyId: f.abebe.id,
+          debtAllocationStrategy: DebtAllocationStrategy.oldestFirst,
+          occurrenceDate: CalendarDate(year: 2026, month: 11, day: 20),
+          description: 'Abebe multi-loan approved',
+        );
+        await f.controller.approveSmsDraft(
+          draftId: singleDraft.id,
+          finalType: SmsSuggestedTransactionType.income,
+          finalClassification: SmsApprovalClassification.collectRepayment,
+          accountId: 'acc-telebirr',
+          debtId: f.saraReceivable.id,
+          occurrenceDate: CalendarDate(year: 2026, month: 11, day: 20),
+          description: 'Sara single-loan approved',
+        );
+        return (multiId: multiDraft.id, singleId: singleDraft.id);
+      }))!;
+
+      // Multi-loan approved draft shows SmsApprovedLoanAllocationsCard.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DaywellTheme.light,
+          home: Scaffold(
+            body: SmsTransactionReviewScreen(
+              key: const ValueKey<String>('review_approved_multi'),
+              controller: f.controller,
+              draftId: drafts.multiId,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey<String>('sms_approved_loan_allocations_card')),
+        findsOneWidget,
+      );
+      expect(find.text('Allocated across 2 loans'), findsOneWidget);
+      expect(find.text('Groceries float'), findsOneWidget);
+      expect(find.text('Laptop repair advance'), findsOneWidget);
+      expect(
+        find.text(FinanceUiFormatters.formatEtbCents(100000)),
+        findsOneWidget,
+      );
+      expect(
+        find.text(FinanceUiFormatters.formatEtbCents(50000)),
+        findsOneWidget,
+      );
+
+      // Single-loan approved draft does NOT render SmsApprovedLoanAllocationsCard.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DaywellTheme.light,
+          home: Scaffold(
+            body: SmsTransactionReviewScreen(
+              key: const ValueKey<String>('review_approved_single'),
+              controller: f.controller,
+              draftId: drafts.singleId,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey<String>('sms_approved_loan_allocations_card')),
+        findsNothing,
+      );
+      expect(find.text('Ledger transaction'), findsOneWidget);
     });
   });
 }

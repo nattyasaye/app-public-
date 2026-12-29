@@ -3068,6 +3068,17 @@ class _SmsTransactionReviewScreenState
             smsDrafts: state.smsDrafts,
           )[draft.id]
         : null;
+    final singleApprovedEntryId = (isApproved &&
+            resolution != null &&
+            resolution.hasAnyEntryReference &&
+            !resolution.isSplit)
+        ? (resolution.portions.single.resolvedEntryId ?? draft.approvedEntryId)
+        : null;
+    final multiLoanAllocs = singleApprovedEntryId != null
+        ? state.settlementAllocations
+            .where((a) => a.settlementEntryId == singleApprovedEntryId)
+            .toList(growable: false)
+        : const <SettlementAllocationModel>[];
     final headline = draft.reviewedDescription ??
         FinanceSmsParsers.buildDefaultDraftDescription(draft);
 
@@ -3159,6 +3170,13 @@ class _SmsTransactionReviewScreenState
                 ),
             ],
           ),
+          if (multiLoanAllocs.length >= 2) ...[
+            SizedBox(height: metrics.spacingSm),
+            SmsApprovedLoanAllocationsCard(
+              allocations: multiLoanAllocs,
+              debts: state.debts,
+            ),
+          ],
           SizedBox(height: metrics.spacingMd),
         ],
         DaywellGroupedSection.finance(

@@ -3972,17 +3972,39 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                         'Selected person')
                     : null;
 
+                final showPartySelector =
+                    multiLoanParties.isNotEmpty || isMultiLoanMode;
+
+                void clearSelectedParty() {
+                  setState(() {
+                    final latest = _workingEdit ?? working;
+                    _eligibleDebtBaselineKey = null;
+                    _eligibleDebtBaseline = null;
+                    _workingEdit = latest.copyWith(
+                      clearPartyId: true,
+                      debtAllocationStrategy:
+                          DebtAllocationStrategy.oldestFirst,
+                      clearManualDebtInputs: true,
+                    );
+                    _draftErrors.remove(draft.id);
+                  });
+                }
+
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (multiLoanParties.isNotEmpty) ...[
+                    if (showPartySelector) ...[
                       DaywellDropdownField<String>(
                         key: const ValueKey<String>(
                           'sms_inline_settlement_party_dropdown',
                         ),
-                        label: isRepayEdit
-                            ? 'Person to repay (multi-loan)'
-                            : 'Person repaying you (multi-loan)',
+                        label: multiLoanParties.isNotEmpty
+                            ? (isRepayEdit
+                                ? 'Person to repay (multi-loan)'
+                                : 'Person repaying you (multi-loan)')
+                            : (isRepayEdit
+                                ? 'Person to repay'
+                                : 'Person repaying you'),
                         hintText: 'Select person to allocate across loans...',
                         value: isMultiLoanMode &&
                                 partyOptions.any(
@@ -4006,18 +4028,13 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                               ),
                             ),
                         ],
-                        onChanged: (val) => setState(() {
-                          final latest = _workingEdit ?? working;
+                        onChanged: (val) {
                           if (val == null || val.trim().isEmpty) {
-                            _eligibleDebtBaselineKey = null;
-                            _eligibleDebtBaseline = null;
-                            _workingEdit = latest.copyWith(
-                              clearPartyId: true,
-                              debtAllocationStrategy:
-                                  DebtAllocationStrategy.oldestFirst,
-                              clearManualDebtInputs: true,
-                            );
-                          } else {
+                            clearSelectedParty();
+                            return;
+                          }
+                          setState(() {
+                            final latest = _workingEdit ?? working;
                             final nextRows = resolveSmsEligibleDebtsForParty(
                               liveState,
                               partyId: val,
@@ -4034,10 +4051,23 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                   DebtAllocationStrategy.oldestFirst,
                               clearManualDebtInputs: true,
                             );
-                          }
-                          _draftErrors.remove(draft.id);
-                        }),
+                            _draftErrors.remove(draft.id);
+                          });
+                        },
                       ),
+                      if (isMultiLoanMode)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: DaywellButton(
+                            key: const ValueKey<String>(
+                              'sms_inline_settlement_party_clear',
+                            ),
+                            label: 'Clear selected person',
+                            variant: DaywellButtonVariant.text,
+                            size: DaywellButtonSize.compact,
+                            onPressed: clearSelectedParty,
+                          ),
+                        ),
                       const SizedBox(height: SharedDesignTokens.spacingXs),
                     ],
                     if (isMultiLoanMode && multiLoanEval != null)

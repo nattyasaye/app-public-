@@ -449,7 +449,7 @@ String _smsDebtLabel(DebtModel debt) {
 }
 
 /// Reusable allocation editor/summary card for SMS repayment review surfaces.
-class SmsMultiLoanAllocationCard extends StatelessWidget {
+class SmsMultiLoanAllocationCard extends StatefulWidget {
   final SmsMultiLoanEvaluation evaluation;
   final String partyName;
   final Map<String, String> manualInputsByDebtId;
@@ -468,7 +468,28 @@ class SmsMultiLoanAllocationCard extends StatelessWidget {
   });
 
   @override
+  State<SmsMultiLoanAllocationCard> createState() =>
+      _SmsMultiLoanAllocationCardState();
+}
+
+class _SmsMultiLoanAllocationCardState
+    extends State<SmsMultiLoanAllocationCard> {
+  int _manualFillRevision = 0;
+
+  void _handleApplyOldestFirst() {
+    final cb = widget.onApplyOldestFirstToManual;
+    if (cb == null) return;
+    cb();
+    if (mounted) {
+      setState(() => _manualFillRevision++);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final evaluation = widget.evaluation;
+    final partyName = widget.partyName;
+    final manualInputsByDebtId = widget.manualInputsByDebtId;
     final isRepay = evaluation.debtType == DebtType.payable;
     final noun = isRepay ? 'payable' : 'receivable';
 
@@ -528,6 +549,8 @@ class SmsMultiLoanAllocationCard extends StatelessWidget {
   }
 
   Widget _buildSingleLoanSummary(BuildContext context, SmsEligibleDebtRow row) {
+    final evaluation = widget.evaluation;
+    final partyName = widget.partyName;
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
     final isRepay = evaluation.debtType == DebtType.payable;
@@ -584,6 +607,8 @@ class SmsMultiLoanAllocationCard extends StatelessWidget {
   }
 
   Widget _buildMultiLoanEditor(BuildContext context) {
+    final evaluation = widget.evaluation;
+    final partyName = widget.partyName;
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
     final isManual = evaluation.strategy == DebtAllocationStrategy.manual;
@@ -649,7 +674,7 @@ class SmsMultiLoanAllocationCard extends StatelessWidget {
               ),
             ],
             selectedValue: evaluation.strategy,
-            onChanged: onStrategyChanged,
+            onChanged: widget.onStrategyChanged,
           ),
           const SizedBox(height: SharedDesignTokens.spacingXs),
           for (var i = 0; i < evaluation.eligibleRows.length; i++) ...[
@@ -661,7 +686,10 @@ class SmsMultiLoanAllocationCard extends StatelessWidget {
                   allocatedByDebt[evaluation.eligibleRows[i].debt.id] ?? 0,
             ),
             if (i < evaluation.eligibleRows.length - 1)
-              Divider(height: SharedDesignTokens.spacingSm, color: semantic.border),
+              Divider(
+                height: SharedDesignTokens.spacingSm,
+                color: semantic.border,
+              ),
           ],
           Divider(height: SharedDesignTokens.spacingSm, color: semantic.border),
           _summaryRow(
@@ -686,7 +714,7 @@ class SmsMultiLoanAllocationCard extends StatelessWidget {
               valueColor: semantic.error,
               emphasize: true,
             ),
-          if (isManual && onApplyOldestFirstToManual != null) ...[
+          if (isManual && widget.onApplyOldestFirstToManual != null) ...[
             const SizedBox(height: SharedDesignTokens.spacingXs),
             Align(
               alignment: Alignment.centerLeft,
@@ -694,7 +722,7 @@ class SmsMultiLoanAllocationCard extends StatelessWidget {
                 label: 'Fill oldest-first',
                 variant: DaywellButtonVariant.text,
                 size: DaywellButtonSize.compact,
-                onPressed: onApplyOldestFirstToManual,
+                onPressed: _handleApplyOldestFirst,
               ),
             ),
           ],
@@ -711,7 +739,7 @@ class SmsMultiLoanAllocationCard extends StatelessWidget {
   }) {
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
-    final rawInput = manualInputsByDebtId[row.debt.id] ?? '';
+    final rawInput = widget.manualInputsByDebtId[row.debt.id] ?? '';
     final manualParsed = rawInput.trim().isEmpty
         ? 0
         : (FinanceUiFormatters.parseEtbToCents(rawInput.trim()) ?? -1);
@@ -785,15 +813,21 @@ class SmsMultiLoanAllocationCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: DaywellTextField(
-                  key: ValueKey<String>('sms_manual_alloc_${row.debt.id}'),
-                  initialValue: rawInput,
-                  label: 'Allocate (ETB)',
-                  hintText: '0.00',
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+                child: KeyedSubtree(
+                  key: ValueKey<String>(
+                    'sms_manual_alloc_sync_${row.debt.id}_$_manualFillRevision',
                   ),
-                  onChanged: (val) => onManualInputChanged(row.debt.id, val),
+                  child: DaywellTextField(
+                    key: ValueKey<String>('sms_manual_alloc_${row.debt.id}'),
+                    initialValue: rawInput,
+                    label: 'Allocate (ETB)',
+                    hintText: '0.00',
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    onChanged: (val) =>
+                        widget.onManualInputChanged(row.debt.id, val),
+                  ),
                 ),
               ),
               const SizedBox(width: SharedDesignTokens.spacingSm),
