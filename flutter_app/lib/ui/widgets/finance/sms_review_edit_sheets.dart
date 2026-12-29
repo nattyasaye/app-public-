@@ -839,8 +839,7 @@ Future<SmsSettlementTarget?> showSmsSettlementTargetPickerSheet({
               SizedBox(height: metrics.spacingSm),
             ],
             DaywellGroupedSection.finance(
-              headerText:
-                  multiLoanParties.isNotEmpty ? 'Specific loan' : null,
+              headerText: multiLoanParties.isNotEmpty ? 'Specific loan' : null,
               footerText: 'Settlements never create a new debt.',
               children: [
                 for (final debt in eligibleDebts)

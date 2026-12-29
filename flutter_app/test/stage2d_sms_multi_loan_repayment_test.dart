@@ -165,11 +165,38 @@ int _accountBalanceCents(FinanceModuleState state, String accountId) {
   );
 }
 
+Future<void> _waitForDbAction(
+  WidgetTester tester,
+  bool Function() predicate, {
+  String step = 'async DB action',
+}) async {
+  final watch = Stopwatch()..start();
+  while (true) {
+    await tester.pump(const Duration(milliseconds: 25));
+    if (predicate() &&
+        find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+      break;
+    }
+    if (watch.elapsed > const Duration(seconds: 10)) {
+      fail('Timed out waiting for $step.');
+    }
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+  }
+  await tester.pumpAndSettle(
+    const Duration(milliseconds: 100),
+    EnginePhase.sendSemanticsUpdate,
+    const Duration(seconds: 5),
+  );
+}
+
 void main() {
   setUpAll(configureSqliteForTests);
 
   group('Stage 2D — SMS multi-loan repayment domain & persistence', () {
-    test('no balance change before approval and oldest-first splits across '
+    test(
+        'no balance change before approval and oldest-first splits across '
         'multiple receivables with preserved history & raw SMS', () async {
       final f = await _createFixture();
       expect(f.db.schemaVersion, 18);
@@ -227,18 +254,18 @@ void main() {
           .toList();
       expect(newAllocs.length, 2);
 
-      final oldAlloc = newAllocs
-          .firstWhere((a) => a.debtId == f.abebeOldReceivable.id);
-      final newAlloc = newAllocs
-          .firstWhere((a) => a.debtId == f.abebeNewReceivable.id);
+      final oldAlloc =
+          newAllocs.firstWhere((a) => a.debtId == f.abebeOldReceivable.id);
+      final newAlloc =
+          newAllocs.firstWhere((a) => a.debtId == f.abebeNewReceivable.id);
       expect(oldAlloc.allocatedCents, 100000);
       expect(newAlloc.allocatedCents, 50000);
 
       // Original loan reasons & balances updated accurately.
-      final oldDebt = afterState.debts
-          .firstWhere((d) => d.id == f.abebeOldReceivable.id);
-      final newDebt = afterState.debts
-          .firstWhere((d) => d.id == f.abebeNewReceivable.id);
+      final oldDebt =
+          afterState.debts.firstWhere((d) => d.id == f.abebeOldReceivable.id);
+      final newDebt =
+          afterState.debts.firstWhere((d) => d.id == f.abebeNewReceivable.id);
       expect(oldDebt.description, 'Groceries float');
       expect(oldDebt.outstandingCents, 0);
       expect(oldDebt.status, DebtStatus.settled);
@@ -276,7 +303,8 @@ void main() {
       expect(f.controller.state.journalEntries.length, entriesBefore + 1);
     });
 
-    test('manual override allocation splits payables with exact match and '
+    test(
+        'manual override allocation splits payables with exact match and '
         'rejects mismatch, over-allocation, cross-person, empty & unresolved',
         () async {
       final f = await _createFixture();
@@ -432,7 +460,8 @@ void main() {
       expect(_accountBalanceCents(after, 'acc-telebirr'), teleBefore - 150000);
     });
 
-    test('mid-review debt changes detected, manual preserved, and approval '
+    test(
+        'mid-review debt changes detected, manual preserved, and approval '
         'revalidated live', () async {
       final f = await _createFixture();
       final baselineRows = resolveSmsEligibleDebtsForParty(
@@ -492,7 +521,8 @@ void main() {
       expect(evalAfterNewLoan.canApprove, isTrue);
     });
 
-    test('single-loan SMS, unrelated expense SMS, and transfer counterpart '
+    test(
+        'single-loan SMS, unrelated expense SMS, and transfer counterpart '
         'detection regressions remain green', () async {
       final f = await _createFixture();
 
@@ -557,8 +587,8 @@ void main() {
       );
       expect(trEntry, isNotNull);
 
-      final matched = FinanceReconciliationHelper
-          .findMatchedApprovedTransferCounterpart(
+      final matched =
+          FinanceReconciliationHelper.findMatchedApprovedTransferCounterpart(
         draft: tbTransfer,
         allDrafts: f.controller.state.smsDrafts,
         accounts: f.controller.state.accounts,
@@ -572,7 +602,8 @@ void main() {
   });
 
   group('Stage 2D — SMS multi-loan UI widgets', () {
-    testWidgets('SmsTransactionReviewScreen supports person selection, '
+    testWidgets(
+        'SmsTransactionReviewScreen supports person selection, '
         'oldest-first/manual toggle, and approved allocations card',
         (tester) async {
       final f = await _createFixture(tester: tester);
@@ -669,7 +700,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey<String>('sms_approved_loan_allocations_card')),
+        find.byKey(
+          const ValueKey<String>('sms_approved_loan_allocations_card'),
+        ),
         findsOneWidget,
       );
       expect(find.text('Allocated across 2 loans'), findsOneWidget);
@@ -800,13 +833,24 @@ void main() {
         findsNothing,
       );
 
+      final allocsBefore = f.controller.state.settlementAllocations.length;
       final approveBtn = find.byKey(
         const ValueKey<String>('sms_review_approve_btn'),
       );
       await tester.ensureVisible(approveBtn);
       await tester.pumpAndSettle();
       await tester.tap(approveBtn);
-      await tester.pumpAndSettle();
+      await _waitForDbAction(
+        tester,
+        () =>
+            f.controller.state.settlementAllocations.length >=
+                allocsBefore + 2 &&
+            f.controller.state.smsDrafts
+                    .firstWhere((d) => d.id == draft.id)
+                    .status ==
+                SmsDraftStatus.approved,
+        step: 'manual multi-loan SMS approval',
+      );
 
       final savedAllocs = f.controller.state.settlementAllocations;
       final oldAlloc = savedAllocs.firstWhere(
@@ -868,7 +912,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final editBtn = find.text('Edit');
+      final editBtn = find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('Edit'),
+      );
+      expect(editBtn, findsOneWidget);
       await tester.ensureVisible(editBtn);
       await tester.pumpAndSettle();
       await tester.tap(editBtn);
@@ -992,7 +1040,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.byKey(const ValueKey<String>('sms_approved_loan_allocations_card')),
+        find.byKey(
+          const ValueKey<String>('sms_approved_loan_allocations_card'),
+        ),
         findsOneWidget,
       );
       expect(find.text('Allocated across 2 loans'), findsOneWidget);
@@ -1023,10 +1073,329 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.byKey(const ValueKey<String>('sms_approved_loan_allocations_card')),
+        find.byKey(
+          const ValueKey<String>('sms_approved_loan_allocations_card'),
+        ),
         findsNothing,
       );
       expect(find.text('Ledger transaction'), findsOneWidget);
+    });
+
+    testWidgets(
+        'inline Save & Approve supports valid multi-loan settlement and blocks '
+        'invalid or stale manual allocations', (tester) async {
+      final f = await _createFixture(tester: tester);
+      const rawSms =
+          'Dear Customer, your Account 1****4321 has been credited with '
+          'ETB 1,500.00 from Abebe Kebede on 20/11/2026 10:00:00 '
+          'Ref:FT2DINLINESAVE01.';
+      final draft = (await tester.runAsync(() async {
+        await f.controller.importSmsMessages(
+          rawMessages: const [rawSms],
+          providerHint: SmsProvider.cbe,
+          receivedAtUtc: DateTime.utc(2026, 11, 20, 10, 0),
+        );
+        final imported = f.controller.state.smsDrafts
+            .firstWhere((d) => d.transactionReference == 'FT2DINLINESAVE01');
+        await f.controller.updateSmsDraftReview(
+          draftId: imported.id,
+          reviewedClassification: SmsApprovalClassification.collectRepayment,
+          reviewedPartyId: f.abebe.id,
+          clearReviewedDebtId: true,
+          reviewedDebtAllocationStrategy: 'oldest_first',
+          suggestedAccountId: 'acc-cbe',
+        );
+        return imported;
+      }))!;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DaywellTheme.light,
+          home: Scaffold(
+            body: FinanceSmsDraftsSheet(
+              controller: f.controller,
+              initialInspectDraftId: draft.id,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final editBtn = find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('Edit'),
+      );
+      expect(editBtn, findsOneWidget);
+      await tester.ensureVisible(editBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(editBtn);
+      await tester.pumpAndSettle();
+
+      FilledButton saveAndApproveButton() => tester.widget<FilledButton>(
+            find.ancestor(
+              of: find.text('Save & Approve'),
+              matching: find.byType(FilledButton),
+            ),
+          );
+
+      // Valid oldest-first multi-loan selection enables Save & Approve.
+      expect(saveAndApproveButton().onPressed, isNotNull);
+
+      // Switching to manual without valid amounts disables Save & Approve.
+      final manualSegment = find.text('Manual');
+      await tester.ensureVisible(manualSegment);
+      await tester.pumpAndSettle();
+      await tester.tap(manualSegment);
+      await tester.pumpAndSettle();
+      expect(saveAndApproveButton().onPressed, isNull);
+
+      // Invalid partial manual amount keeps Save & Approve disabled.
+      final oldField = find.byKey(
+        ValueKey<String>('sms_manual_alloc_${f.abebeOldReceivable.id}'),
+      );
+      await tester.ensureVisible(oldField);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(of: oldField, matching: find.byType(EditableText)),
+        '400.00',
+      );
+      await tester.pumpAndSettle();
+      expect(saveAndApproveButton().onPressed, isNull);
+
+      // Matching manual allocation enables Save & Approve.
+      final newField = find.byKey(
+        ValueKey<String>('sms_manual_alloc_${f.abebeNewReceivable.id}'),
+      );
+      await tester.ensureVisible(newField);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(of: newField, matching: find.byType(EditableText)),
+        '1100.00',
+      );
+      await tester.pumpAndSettle();
+      expect(saveAndApproveButton().onPressed, isNotNull);
+
+      // Settling a targeted loan mid-review makes the manual entry stale and
+      // disables Save & Approve immediately.
+      await tester.runAsync(
+        () => f.controller.recordDoubleEntrySettlement(
+          debt: f.abebeOldReceivable,
+          settlementAssetAccountId: 'acc-cbe',
+          allocatedCents: 100000,
+          settlementDate: '2026-11-18',
+          description: 'Settled mid-review',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(saveAndApproveButton().onPressed, isNull);
+      expect(
+        find.byKey(const ValueKey<String>('sms_multi_loan_error_banner')),
+        findsOneWidget,
+      );
+
+      // Verify fresh valid multi-loan oldest-first Save & Approve persists.
+      await tester.runAsync(
+        () => f.controller.lendMoney(
+          partyId: f.abebe.id,
+          sourceAccountId: 'acc-cbe',
+          amountCents: 100000,
+          date: CalendarDate(year: 2026, month: 11, day: 19),
+          description: 'Follow-up float',
+        ),
+      );
+      await tester.pumpAndSettle();
+      final oldestSegment = find.text('Oldest First');
+      await tester.ensureVisible(oldestSegment);
+      await tester.pumpAndSettle();
+      await tester.tap(oldestSegment);
+      await tester.pumpAndSettle();
+      expect(saveAndApproveButton().onPressed, isNotNull);
+
+      final allocsBefore = f.controller.state.settlementAllocations.length;
+      final approveFinder = find.text('Save & Approve');
+      await tester.ensureVisible(approveFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(approveFinder);
+      await _waitForDbAction(
+        tester,
+        () =>
+            f.controller.state.settlementAllocations.length >=
+                allocsBefore + 1 &&
+            f.controller.state.smsDrafts
+                    .firstWhere((d) => d.id == draft.id)
+                    .status ==
+                SmsDraftStatus.approved,
+        step: 'inline multi-loan Save & Approve',
+      );
+
+      final approvedDraft =
+          f.controller.state.smsDrafts.firstWhere((d) => d.id == draft.id);
+      expect(approvedDraft.status, SmsDraftStatus.approved);
+      expect(approvedDraft.approvedEntryId, isNotNull);
+      final entryAllocs = f.controller.state.settlementAllocations
+          .where((a) => a.settlementEntryId == approvedDraft.approvedEntryId)
+          .toList();
+      expect(entryAllocs.single.debtId, f.abebeNewReceivable.id);
+      expect(entryAllocs.single.allocatedCents, 150000);
+    });
+
+    testWidgets(
+        'inline Save & Approve approves a valid two-loan oldest-first '
+        'settlement and preserves single-loan Save & Approve', (tester) async {
+      final f = await _createFixture(tester: tester);
+      const multiSms =
+          'Dear Customer, your Account 1****4321 has been credited with '
+          'ETB 1,500.00 from Abebe Kebede on 20/11/2026 10:00:00 '
+          'Ref:FT2DINLINEMULTI02.';
+      const singleSms =
+          'Dear Customer, your Account 1****4321 has been credited with '
+          'ETB 500.00 from Sara Tadesse on 20/11/2026 10:05:00 '
+          'Ref:FT2DINLINESINGLE02.';
+      final drafts = (await tester.runAsync(() async {
+        await f.controller.importSmsMessages(
+          rawMessages: const [multiSms, singleSms],
+          providerHint: SmsProvider.cbe,
+          receivedAtUtc: DateTime.utc(2026, 11, 20, 10, 10),
+        );
+        final multiDraft = f.controller.state.smsDrafts
+            .firstWhere((d) => d.transactionReference == 'FT2DINLINEMULTI02');
+        final singleDraft = f.controller.state.smsDrafts
+            .firstWhere((d) => d.transactionReference == 'FT2DINLINESINGLE02');
+        await f.controller.updateSmsDraftReview(
+          draftId: multiDraft.id,
+          reviewedClassification: SmsApprovalClassification.collectRepayment,
+          reviewedPartyId: f.abebe.id,
+          clearReviewedDebtId: true,
+          reviewedDebtAllocationStrategy: 'oldest_first',
+          suggestedAccountId: 'acc-cbe',
+        );
+        await f.controller.updateSmsDraftReview(
+          draftId: singleDraft.id,
+          reviewedClassification: SmsApprovalClassification.collectRepayment,
+          reviewedDebtId: f.saraReceivable.id,
+          clearReviewedPartyId: true,
+          suggestedAccountId: 'acc-telebirr',
+        );
+        return (multiId: multiDraft.id, singleId: singleDraft.id);
+      }))!;
+
+      FilledButton saveAndApproveButton() => tester.widget<FilledButton>(
+            find.ancestor(
+              of: find.text('Save & Approve'),
+              matching: find.byType(FilledButton),
+            ),
+          );
+
+      // Multi-loan Save & Approve splits 1000.00 + 500.00 oldest-first.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DaywellTheme.light,
+          home: Scaffold(
+            body: FinanceSmsDraftsSheet(
+              key: const ValueKey<String>('inline_multi_approve'),
+              controller: f.controller,
+              initialInspectDraftId: drafts.multiId,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final multiEditBtn = find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('Edit'),
+      );
+      expect(multiEditBtn, findsOneWidget);
+      await tester.ensureVisible(multiEditBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(multiEditBtn);
+      await tester.pumpAndSettle();
+
+      expect(saveAndApproveButton().onPressed, isNotNull);
+      final multiAllocsBefore = f.controller.state.settlementAllocations.length;
+      final multiApproveBtn = find.text('Save & Approve');
+      await tester.ensureVisible(multiApproveBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(multiApproveBtn);
+      await _waitForDbAction(
+        tester,
+        () =>
+            f.controller.state.settlementAllocations.length >=
+                multiAllocsBefore + 2 &&
+            f.controller.state.smsDrafts
+                    .firstWhere((d) => d.id == drafts.multiId)
+                    .status ==
+                SmsDraftStatus.approved,
+        step: 'inline two-loan oldest-first Save & Approve',
+      );
+
+      final multiApproved = f.controller.state.smsDrafts
+          .firstWhere((d) => d.id == drafts.multiId);
+      final multiAllocs = f.controller.state.settlementAllocations
+          .where((a) => a.settlementEntryId == multiApproved.approvedEntryId)
+          .toList();
+      expect(multiAllocs.length, 2);
+      expect(
+        multiAllocs
+            .firstWhere((a) => a.debtId == f.abebeOldReceivable.id)
+            .allocatedCents,
+        100000,
+      );
+      expect(
+        multiAllocs
+            .firstWhere((a) => a.debtId == f.abebeNewReceivable.id)
+            .allocatedCents,
+        50000,
+      );
+
+      // Single-loan Save & Approve continues to work normally.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DaywellTheme.light,
+          home: Scaffold(
+            body: FinanceSmsDraftsSheet(
+              key: const ValueKey<String>('inline_single_approve'),
+              controller: f.controller,
+              initialInspectDraftId: drafts.singleId,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final singleEditBtn = find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('Edit'),
+      );
+      expect(singleEditBtn, findsOneWidget);
+      await tester.ensureVisible(singleEditBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(singleEditBtn);
+      await tester.pumpAndSettle();
+
+      expect(saveAndApproveButton().onPressed, isNotNull);
+      final singleAllocsBefore =
+          f.controller.state.settlementAllocations.length;
+      final singleApproveBtn = find.text('Save & Approve');
+      await tester.ensureVisible(singleApproveBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(singleApproveBtn);
+      await _waitForDbAction(
+        tester,
+        () =>
+            f.controller.state.settlementAllocations.length >=
+                singleAllocsBefore + 1 &&
+            f.controller.state.smsDrafts
+                    .firstWhere((d) => d.id == drafts.singleId)
+                    .status ==
+                SmsDraftStatus.approved,
+        step: 'inline single-loan Save & Approve',
+      );
+
+      final saraAfter = f.controller.state.debts
+          .firstWhere((d) => d.id == f.saraReceivable.id);
+      expect(saraAfter.outstandingCents, 0);
+      expect(saraAfter.status, DebtStatus.settled);
     });
   });
 }

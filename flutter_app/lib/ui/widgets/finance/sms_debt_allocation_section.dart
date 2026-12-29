@@ -267,10 +267,9 @@ SmsMultiLoanEvaluation evaluateSmsMultiLoanSelection({
     (raw) => raw.trim().isNotEmpty,
   );
   final hasTotalOverpay = principalCents > totalEligible;
-  final effectiveStrategy =
-      (eligibleRows.length == 1 && !hasManualEntry)
-          ? DebtAllocationStrategy.oldestFirst
-          : strategy;
+  final effectiveStrategy = (eligibleRows.length == 1 && !hasManualEntry)
+      ? DebtAllocationStrategy.oldestFirst
+      : strategy;
 
   if (effectiveStrategy == DebtAllocationStrategy.oldestFirst) {
     if (hasTotalOverpay) {
@@ -287,8 +286,7 @@ SmsMultiLoanEvaluation evaluateSmsMultiLoanSelection({
         hasInputError: false,
         hasOverpayment: true,
         hasLoansChanged: changed,
-        errorMessage:
-            'Settlement amount '
+        errorMessage: 'Settlement amount '
             '(${FinanceUiFormatters.formatEtbCents(principalCents)}) exceeds '
             'eligible $noun balance '
             '(${FinanceUiFormatters.formatEtbCents(totalEligible)}).',
@@ -383,8 +381,7 @@ SmsMultiLoanEvaluation evaluateSmsMultiLoanSelection({
   }
 
   if (hasTotalOverpay && errorMessage == null) {
-    errorMessage =
-        'Settlement amount '
+    errorMessage = 'Settlement amount '
         '(${FinanceUiFormatters.formatEtbCents(principalCents)}) exceeds '
         'eligible $noun balance '
         '(${FinanceUiFormatters.formatEtbCents(totalEligible)}).';
@@ -743,9 +740,8 @@ class _SmsMultiLoanAllocationCardState
     final manualParsed = rawInput.trim().isEmpty
         ? 0
         : (FinanceUiFormatters.parseEtbToCents(rawInput.trim()) ?? -1);
-    final appliedCents = isManual
-        ? (manualParsed >= 0 ? manualParsed : 0)
-        : autoAllocatedCents;
+    final appliedCents =
+        isManual ? (manualParsed >= 0 ? manualParsed : 0) : autoAllocatedCents;
     final overLoan = isManual && manualParsed > row.outstandingCents;
     final remainingAfter = row.outstandingCents - appliedCents;
 
@@ -788,9 +784,8 @@ class _SmsMultiLoanAllocationCardState
                         : '0.00 ETB',
                     style: textTheme.bodyMedium?.copyWith(
                       fontWeight: FontWeight.w700,
-                      color: appliedCents > 0
-                          ? semantic.tint
-                          : semantic.textMuted,
+                      color:
+                          appliedCents > 0 ? semantic.tint : semantic.textMuted,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
@@ -930,9 +925,8 @@ class SmsApprovedLoanAllocationsCard extends StatelessWidget {
               builder: (_) {
                 final alloc = allocations[i];
                 final debt = debtById[alloc.debtId];
-                final label = debt != null
-                    ? _smsDebtLabel(debt)
-                    : 'Settled loan';
+                final label =
+                    debt != null ? _smsDebtLabel(debt) : 'Settled loan';
                 return Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [

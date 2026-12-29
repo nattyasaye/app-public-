@@ -600,10 +600,9 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
             eligibleSettlementPool.any((d) => d.id == draft.reviewedDebtId)
         ? draft.reviewedDebtId
         : null;
-    final initialDebtStrategy =
-        draft.reviewedDebtAllocationStrategy == 'manual'
-            ? DebtAllocationStrategy.manual
-            : DebtAllocationStrategy.oldestFirst;
+    final initialDebtStrategy = draft.reviewedDebtAllocationStrategy == 'manual'
+        ? DebtAllocationStrategy.manual
+        : DebtAllocationStrategy.oldestFirst;
     final initialManualDebtInputs = <String, String>{
       if (draft.reviewedManualDebtAllocations != null)
         for (final item in draft.reviewedManualDebtAllocations!)
@@ -3490,6 +3489,45 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
     final hasValidSelectedDebt = matchedSelectedDebt != null;
     final isSettlementOverpayment = matchedSelectedDebt != null &&
         effPrincipalCents > matchedSelectedDebt.outstandingCents;
+    final settlementDebtType =
+        isRepayEdit ? DebtType.payable : DebtType.receivable;
+    final isMultiLoanMode = isSettlementEdit &&
+        (working.debtId == null || working.debtId!.trim().isEmpty) &&
+        working.partyId != null &&
+        working.partyId!.trim().isNotEmpty;
+    final baselineKey = isMultiLoanMode
+        ? '${working.partyId!.trim()}|${settlementDebtType.name}'
+        : null;
+    if (baselineKey != null && baselineKey != _eligibleDebtBaselineKey) {
+      final initialRows = resolveSmsEligibleDebtsForParty(
+        liveState,
+        partyId: working.partyId,
+        debtType: settlementDebtType,
+      );
+      _eligibleDebtBaselineKey = baselineKey;
+      _eligibleDebtBaseline = smsEligibleDebtSnapshot(initialRows);
+    } else if (baselineKey == null && _eligibleDebtBaselineKey != null) {
+      _eligibleDebtBaselineKey = null;
+      _eligibleDebtBaseline = null;
+    }
+    final multiLoanEval = isMultiLoanMode
+        ? evaluateSmsMultiLoanSelection(
+            state: liveState,
+            partyId: working.partyId,
+            debtType: settlementDebtType,
+            principalCents: effPrincipalCents,
+            strategy: working.debtAllocationStrategy,
+            manualInputsByDebtId: working.manualDebtInputs,
+            baselineSnapshot: _eligibleDebtBaseline,
+          )
+        : null;
+    final hasValidMultiLoanParty = isMultiLoanMode &&
+        liveState.parties.any((p) => p.id == working.partyId!.trim());
+    final isInlineSettlementValid = isMultiLoanMode
+        ? (hasValidMultiLoanParty &&
+            resolvedAmounts.valid &&
+            (multiLoanEval?.canApprove ?? false))
+        : (hasValidSelectedDebt && !isSettlementOverpayment);
     final matchedApprovedInEdit = isDebtEdit
         ? null
         : FinanceReconciliationHelper.findMatchedApprovedTransferCounterpart(
@@ -3682,8 +3720,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                         nextDebtPool.any((d) => d.id == latest.debtId)
                             ? latest.debtId
                             : null;
-                    final nextIsSettlement =
-                        choice.isSettlementClassification;
+                    final nextIsSettlement = choice.isSettlementClassification;
                     setState(() {
                       if (!nextIsSettlement) {
                         _eligibleDebtBaselineKey = null;
@@ -3923,8 +3960,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
           ] else if (isSettlementEdit) ...[
             Builder(
               builder: (context) {
-                final expectedType =
-                    isRepayEdit ? DebtType.payable : DebtType.receivable;
+                final expectedType = settlementDebtType;
                 final partyOptions = buildSmsSettlementPartyOptions(
                   liveState,
                   debtType: expectedType,
@@ -3933,37 +3969,6 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                 final multiLoanParties = partyOptions
                     .where((opt) => opt.eligibleCount >= 2)
                     .toList(growable: false);
-                final isMultiLoanMode = working.debtId == null &&
-                    working.partyId != null &&
-                    working.partyId!.trim().isNotEmpty;
-                final baselineKey = isMultiLoanMode
-                    ? '${working.partyId!.trim()}|${expectedType.name}'
-                    : null;
-                if (baselineKey != null &&
-                    baselineKey != _eligibleDebtBaselineKey) {
-                  final initialRows = resolveSmsEligibleDebtsForParty(
-                    liveState,
-                    partyId: working.partyId,
-                    debtType: expectedType,
-                  );
-                  _eligibleDebtBaselineKey = baselineKey;
-                  _eligibleDebtBaseline = smsEligibleDebtSnapshot(initialRows);
-                } else if (baselineKey == null &&
-                    _eligibleDebtBaselineKey != null) {
-                  _eligibleDebtBaselineKey = null;
-                  _eligibleDebtBaseline = null;
-                }
-                final multiLoanEval = isMultiLoanMode
-                    ? evaluateSmsMultiLoanSelection(
-                        state: liveState,
-                        partyId: working.partyId,
-                        debtType: expectedType,
-                        principalCents: effPrincipalCents,
-                        strategy: working.debtAllocationStrategy,
-                        manualInputsByDebtId: working.manualDebtInputs,
-                        baselineSnapshot: _eligibleDebtBaseline,
-                      )
-                    : null;
                 final selectedMultiPartyName = isMultiLoanMode
                     ? (liveState.parties
                             .where((p) => p.id == working.partyId)
@@ -5010,9 +5015,7 @@ class _FinanceSmsDraftsSheetState extends State<FinanceSmsDraftsSheet> {
                                 working.destinationAccountId ==
                                     working.accountId)) ||
                         (isNewDebtEdit && !hasValidSelectedParty) ||
-                        (isSettlementEdit &&
-                            (!hasValidSelectedDebt ||
-                                isSettlementOverpayment)) ||
+                        (isSettlementEdit && !isInlineSettlementValid) ||
                         (working.isSplitActive &&
                             !FinanceSmsParsers.validateSmsSplitAllocations(
                               originalCents: totalReportedCents,

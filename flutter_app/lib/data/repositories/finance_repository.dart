@@ -7594,9 +7594,10 @@ class DriftFinanceRepository implements IFinanceRepository {
               nextEdit['reviewedPartyId'] = cleanPartyForSettlement;
               editsChanged = true;
             }
-            final savedAllocs = await (_db.select(_db.settlementAllocationsTable)
-                  ..where((t) => t.settlementEntryId.equals(entry.id)))
-                .get();
+            final savedAllocs =
+                await (_db.select(_db.settlementAllocationsTable)
+                      ..where((t) => t.settlementEntryId.equals(entry.id)))
+                    .get();
             if (savedAllocs.length == 1) {
               final singleId = savedAllocs.first.debtId;
               if (nextEdit['reviewedDebtId'] != singleId) {
@@ -7634,7 +7635,8 @@ class DriftFinanceRepository implements IFinanceRepository {
             }
           } else {
             final cleanDebt = debtId?.trim() ?? '';
-            if (cleanDebt.isNotEmpty && nextEdit['reviewedDebtId'] != cleanDebt) {
+            if (cleanDebt.isNotEmpty &&
+                nextEdit['reviewedDebtId'] != cleanDebt) {
               nextEdit['reviewedDebtId'] = cleanDebt;
               editsChanged = true;
             }

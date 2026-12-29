@@ -313,10 +313,9 @@ class _SmsTransactionReviewScreenState
             debtPool.any((d) => d.id == draft.reviewedDebtId)
         ? draft.reviewedDebtId
         : null;
-    final initialDebtStrategy =
-        draft.reviewedDebtAllocationStrategy == 'manual'
-            ? DebtAllocationStrategy.manual
-            : DebtAllocationStrategy.oldestFirst;
+    final initialDebtStrategy = draft.reviewedDebtAllocationStrategy == 'manual'
+        ? DebtAllocationStrategy.manual
+        : DebtAllocationStrategy.oldestFirst;
     final initialManualDebtInputs = <String, String>{
       if (draft.reviewedManualDebtAllocations != null)
         for (final item in draft.reviewedManualDebtAllocations!)
@@ -638,10 +637,9 @@ class _SmsTransactionReviewScreenState
           : null,
       clearReviewedDebtAllocationStrategy: !isMultiLoanSettlement,
       reviewedManualDebtAllocations: savedManualDebtAllocs,
-      clearReviewedManualDebtAllocations:
-          !isMultiLoanSettlement ||
-              values.debtAllocationStrategy != DebtAllocationStrategy.manual ||
-              (savedManualDebtAllocs?.isEmpty ?? true),
+      clearReviewedManualDebtAllocations: !isMultiLoanSettlement ||
+          values.debtAllocationStrategy != DebtAllocationStrategy.manual ||
+          (savedManualDebtAllocs?.isEmpty ?? true),
       suggestedAccountId: values.accountId,
       clearSuggestedAccountId:
           values.accountId == null || values.accountId!.trim().isEmpty,
@@ -823,7 +821,8 @@ class _SmsTransactionReviewScreenState
           settlementManualAllocs = eval.manualInputs;
         }
       } else {
-        final pool = _eligibleSettlementDebts(liveState, debtType: expectedType);
+        final pool =
+            _eligibleSettlementDebts(liveState, debtType: expectedType);
         final matched = candidateDebt.isEmpty
             ? null
             : pool.where((d) => d.id == candidateDebt).firstOrNull;
