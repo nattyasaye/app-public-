@@ -2486,6 +2486,15 @@ class DoubleEntryEngine {
       }
 
       if (isExplicitThirdPartyExpense) {
+        if (originDebt.debtType != DebtType.payable) {
+          final res = EntryCurrencyClassification(
+            entryId: entry.id,
+            status: EntryCurrencyStatus.mixedOrAmbiguous,
+            reason: 'Third-party expense debt record must be a payable.',
+          );
+          if (!ignoreVoidFlag && cache != null) cache[entry.id] = res;
+          return res;
+        }
         if (!_isCleanThirdPartyPaidExpenseStructure(
           entryPostings,
           accountById,
@@ -2582,12 +2591,15 @@ class DoubleEntryEngine {
         debtById != null &&
         entryById != null) {
       final allocs = allocationsBySettlementEntryId[entry.id] ?? const [];
-      if (allocs.isNotEmpty &&
-          (_isCleanNonCashSettlementStructure(entryPostings, accountById) ||
-              _isCleanReceivableExpenseSettlementStructure(
-                entryPostings,
-                accountById,
-              ))) {
+      final isEquityNonCashSettlement = allocs.isNotEmpty &&
+          _isCleanNonCashSettlementStructure(entryPostings, accountById);
+      final isReceivableExpenseSettlement = allocs.isNotEmpty &&
+          !isEquityNonCashSettlement &&
+          _isCleanReceivableExpenseSettlementStructure(
+            entryPostings,
+            accountById,
+          );
+      if (isEquityNonCashSettlement || isReceivableExpenseSettlement) {
         final originCurrencies = <String>{};
         for (final alloc in allocs) {
           final debt = debtById[alloc.debtId];
@@ -2596,6 +2608,17 @@ class DoubleEntryEngine {
               entryId: entry.id,
               status: EntryCurrencyStatus.mixedOrAmbiguous,
               reason: 'Non-cash settlement references missing debt record.',
+            );
+            if (!ignoreVoidFlag && cache != null) cache[entry.id] = res;
+            return res;
+          }
+          if (isReceivableExpenseSettlement &&
+              debt.debtType != DebtType.receivable) {
+            final res = EntryCurrencyClassification(
+              entryId: entry.id,
+              status: EntryCurrencyStatus.mixedOrAmbiguous,
+              reason:
+                  'Receivable-funded expense settlement must reference receivable debts only.',
             );
             if (!ignoreVoidFlag && cache != null) cache[entry.id] = res;
             return res;
@@ -4213,7 +4236,7 @@ class DoubleEntryEngine {
     required String categoryId,
     required String expenseAccountId,
     required String counterpartAccountId,
-    List<AccountModel>? accounts,
+    required List<AccountModel> accounts,
     List<TransactionCategoryModel>? categories,
   }) {
     final cleanCategoryId = categoryId.trim();
@@ -4231,25 +4254,17 @@ class DoubleEntryEngine {
       );
     }
 
-    if (accounts != null) {
-      assertEtbPostingAccounts(
-        accounts: accounts,
-        accountIds: <String?>[cleanExpenseAccountId],
-        roleLabels: const <String>['Expense account'],
-      );
-      final accountById = {for (final a in accounts) a.id: a};
-      final expAcc = accountById[cleanExpenseAccountId];
-      if (!_isNominalExpenseAccount(expAcc, cleanExpenseAccountId)) {
-        throw DoubleEntryValidationError(
-          'Expense account "$cleanExpenseAccountId" must be a nominal expense '
-          'account.',
-        );
-      }
-    } else if (cleanExpenseAccountId != SystemControlAccounts.expense &&
-        SystemControlAccounts.isSystemControlId(cleanExpenseAccountId)) {
+    assertEtbPostingAccounts(
+      accounts: accounts,
+      accountIds: <String?>[cleanExpenseAccountId],
+      roleLabels: const <String>['Expense account'],
+    );
+    final accountById = {for (final a in accounts) a.id: a};
+    final expAcc = accountById[cleanExpenseAccountId];
+    if (!_isNominalExpenseAccount(expAcc, cleanExpenseAccountId)) {
       throw DoubleEntryValidationError(
-        'Expense account "$cleanExpenseAccountId" cannot be used as an '
-        'expense posting account.',
+        'Expense account "$cleanExpenseAccountId" must be a nominal expense '
+        'account.',
       );
     }
 
@@ -4304,7 +4319,7 @@ class DoubleEntryEngine {
     required String categoryId,
     String expenseAccountId = SystemControlAccounts.expense,
     String payableAccountId = SystemControlAccounts.payable,
-    List<AccountModel>? accounts,
+    required List<AccountModel> accounts,
     List<TransactionCategoryModel>? categories,
     String currencyCode = 'ETB',
     String? dueDate,
@@ -8413,10 +8428,11 @@ class DoubleEntryEngine {
             sEntry.entryType == EntryType.settlement &&
             sScan.financialLegCount == 0 &&
             (_isCleanNonCashSettlementStructure(sPostings, accountById) ||
-                _isCleanReceivableExpenseSettlementStructure(
-                  sPostings,
-                  accountById,
-                ));
+                (debt.debtType == DebtType.receivable &&
+                    _isCleanReceivableExpenseSettlementStructure(
+                      sPostings,
+                      accountById,
+                    )));
         timelineSettlements.add(
           DebtTimelineSettlementRecord(
             allocation: alloc,

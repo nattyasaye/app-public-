@@ -464,6 +464,7 @@ enum UnifiedDebtHistoryEntryKind {
   origin,
   repayment,
   nonCashSettlement,
+  receivableExpenseOffset,
   writeOff,
 }
 
@@ -1291,7 +1292,8 @@ class UnifiedTransactionPresenter {
         allocationId: allocationId,
         allocatedCents: allocatedCents,
         settlementDate: settlementDate,
-        isNonCash: kind == UnifiedDebtHistoryEntryKind.nonCashSettlement,
+        isNonCash: kind == UnifiedDebtHistoryEntryKind.nonCashSettlement ||
+            kind == UnifiedDebtHistoryEntryKind.receivableExpenseOffset,
         isVoided: false,
         originalEntryId: null,
         resolvedEntryId: null,
@@ -1308,7 +1310,8 @@ class UnifiedTransactionPresenter {
         allocationId: allocationId,
         allocatedCents: allocatedCents,
         settlementDate: settlementDate,
-        isNonCash: kind == UnifiedDebtHistoryEntryKind.nonCashSettlement,
+        isNonCash: kind == UnifiedDebtHistoryEntryKind.nonCashSettlement ||
+            kind == UnifiedDebtHistoryEntryKind.receivableExpenseOffset,
         isVoided: false,
         originalEntryId: cleanId,
         resolvedEntryId: null,
@@ -1319,17 +1322,23 @@ class UnifiedTransactionPresenter {
     }
 
     final vm = _presentEntryWithIndexes(targetEntry, idx);
-    final isNonCash = kind != UnifiedDebtHistoryEntryKind.origin &&
-        kind != UnifiedDebtHistoryEntryKind.writeOff &&
-        (vm.transactionType == UnifiedTransactionType.nonCashSettlement ||
+    final isReceivableExpenseOffset =
+        kind != UnifiedDebtHistoryEntryKind.origin &&
+            kind != UnifiedDebtHistoryEntryKind.writeOff &&
             vm.transactionType ==
-                UnifiedTransactionType.receivableSettledExpense);
+                UnifiedTransactionType.receivableSettledExpense;
+    final isEquityNonCash = kind != UnifiedDebtHistoryEntryKind.origin &&
+        kind != UnifiedDebtHistoryEntryKind.writeOff &&
+        vm.transactionType == UnifiedTransactionType.nonCashSettlement;
+    final isNonCash = isReceivableExpenseOffset || isEquityNonCash;
     final effectiveKind = (kind == UnifiedDebtHistoryEntryKind.origin ||
             kind == UnifiedDebtHistoryEntryKind.writeOff)
         ? kind
-        : (isNonCash
-            ? UnifiedDebtHistoryEntryKind.nonCashSettlement
-            : UnifiedDebtHistoryEntryKind.repayment);
+        : (isReceivableExpenseOffset
+            ? UnifiedDebtHistoryEntryKind.receivableExpenseOffset
+            : (isEquityNonCash
+                ? UnifiedDebtHistoryEntryKind.nonCashSettlement
+                : UnifiedDebtHistoryEntryKind.repayment));
     final wasCorrected = targetEntry.id != cleanId || vm.isCorrected;
     int? splitPortionIndex;
     if (kind == UnifiedDebtHistoryEntryKind.origin &&
@@ -1475,6 +1484,53 @@ class UnifiedTransactionPresenter {
   ) {
     if (accountId == SystemControlAccounts.legacyOffset) return true;
     return accountById[accountId]?.subType == AccountSubType.legacyClearing;
+  }
+
+  static bool _isValidReceivableSettledExpenseStructure({
+    required List<PostingModel> entryPostings,
+    required List<PostingModel> nonSystemPostings,
+    required List<SettlementAllocationModel> settlementAllocs,
+    required Map<String, AccountModel> accountById,
+    required Map<String, DebtModel> debtById,
+  }) {
+    if (nonSystemPostings.isNotEmpty) return false;
+    if (entryPostings.length < 2) return false;
+    if (settlementAllocs.isEmpty) return false;
+
+    var expenseDebitTotal = 0;
+    var receivableCreditTotal = 0;
+    for (final p in entryPostings) {
+      if (p.amountCents <= 0) return false;
+      if (_isLegacyClearingAccountId(p.accountId, accountById)) return false;
+      if (_isEquityAccountId(p.accountId, accountById)) return false;
+      if (_isPayableAccountId(p.accountId, accountById)) return false;
+      if (_isIncomeAccountId(p.accountId, accountById)) return false;
+
+      final acc = accountById[p.accountId];
+      final isNominalExpense = p.accountId == SystemControlAccounts.expense ||
+          acc?.subType == AccountSubType.nominalExpense;
+      if (isNominalExpense && !DoubleEntryEngine.isExpenseFeePosting(p)) {
+        if (p.direction != PostingDirection.debit) return false;
+        expenseDebitTotal += p.amountCents;
+      } else if (_isReceivableAccountId(p.accountId, accountById)) {
+        if (p.direction != PostingDirection.credit) return false;
+        receivableCreditTotal += p.amountCents;
+      } else {
+        return false;
+      }
+    }
+    if (expenseDebitTotal <= 0 || expenseDebitTotal != receivableCreditTotal) {
+      return false;
+    }
+
+    var allocTotal = 0;
+    for (final alloc in settlementAllocs) {
+      if (alloc.allocatedCents <= 0) return false;
+      final debt = debtById[alloc.debtId];
+      if (debt == null || debt.debtType != DebtType.receivable) return false;
+      allocTotal += alloc.allocatedCents;
+    }
+    return allocTotal == receivableCreditTotal;
   }
 
   static bool _isInterestPosting(
@@ -2240,12 +2296,16 @@ class UnifiedTransactionPresenter {
           )
           .toList(growable: false);
 
-      final isReceivableSettledExpense = nonSystemPostings.isEmpty &&
-          !hasEquityLeg &&
-          !hasPayableLeg &&
-          hasReceivableLeg &&
-          nonFeeExpenseDebits.isNotEmpty;
-      final isNonCash = nonSystemPostings.isEmpty &&
+      final isReceivableSettledExpense =
+          _isValidReceivableSettledExpenseStructure(
+        entryPostings: entryPostings,
+        nonSystemPostings: nonSystemPostings,
+        settlementAllocs: settlementAllocs,
+        accountById: idx.accountById,
+        debtById: idx.debtById,
+      );
+      final isNonCash = !isReceivableSettledExpense &&
+          nonSystemPostings.isEmpty &&
           hasEquityLeg &&
           (hasReceivableLeg || hasPayableLeg);
 

@@ -1204,5 +1204,685 @@ void main() {
         },
       );
     });
+
+    group('Stage 2A.3.1.1 — Classification & Presenter Hardening', () {
+      test(
+        '1. Third-party-paid expense rejects non-system cash/bank expense '
+        'account when account list is empty/unavailable',
+        () {
+          expect(
+            () => DoubleEntryEngine.buildValidatedThirdPartyPaidExpense(
+              entryId: 'je-tp-no-acc',
+              debtId: 'debt-tp-no-acc',
+              partyId: personB.id,
+              amountCents: 2500,
+              occurrenceDate: '2026-12-08',
+              description: 'Shop item',
+              categoryId: 'cat-food',
+              expenseAccountId: bankEtb.id,
+              accounts: const <AccountModel>[],
+              categories: categories,
+            ),
+            throwsA(isA<DoubleEntryValidationError>()),
+          );
+
+          expect(
+            () => DoubleEntryEngine.buildValidatedThirdPartyPaidExpense(
+              entryId: 'je-tp-cash-no-acc',
+              debtId: 'debt-tp-cash-no-acc',
+              partyId: personB.id,
+              amountCents: 2500,
+              occurrenceDate: '2026-12-08',
+              description: 'Cash item',
+              categoryId: 'cat-food',
+              expenseAccountId: cashEtb.id,
+              accounts: const <AccountModel>[],
+              categories: categories,
+            ),
+            throwsA(isA<DoubleEntryValidationError>()),
+          );
+        },
+      );
+
+      test(
+        '2. Receivable-funded settlement linked to a payable debt is rejected '
+        'by currency classification',
+        () {
+          final payable = buildPayable(
+            entryId: 'je-h-pay',
+            debtId: 'debt-h-pay',
+            partyId: personA.id,
+            amountCents: 5000,
+            occurrenceDate: '2026-11-01',
+            createdAtUtc: DateTime.utc(2026, 11, 1, 9),
+          );
+          final tamperedEntry = JournalEntryModel(
+            id: 'je-tampered-pay-offset',
+            entryType: EntryType.settlement,
+            description: 'Tampered offset against payable',
+            occurrenceDate: '2026-12-08',
+          );
+          final tamperedPostings = <PostingModel>[
+            PostingModel(
+              id: 'je-tampered-pay-offset-dr-exp',
+              entryId: 'je-tampered-pay-offset',
+              accountId: SystemControlAccounts.expense,
+              amountCents: 3000,
+              direction: PostingDirection.debit,
+              accountMovementDate: '2026-12-08',
+              categoryId: 'cat-food',
+            ),
+            PostingModel(
+              id: 'je-tampered-pay-offset-cr-rec',
+              entryId: 'je-tampered-pay-offset',
+              accountId: SystemControlAccounts.receivable,
+              amountCents: 3000,
+              direction: PostingDirection.credit,
+              accountMovementDate: '2026-12-08',
+            ),
+          ];
+          final tamperedAlloc = SettlementAllocationModel(
+            id: 'alloc-tampered-pay-offset',
+            settlementEntryId: 'je-tampered-pay-offset',
+            debtId: payable.debt.id,
+            allocatedCents: 3000,
+            settlementDate: '2026-12-08',
+          );
+
+          final classes = DoubleEntryEngine.classifyAllEntries(
+            accounts: accounts,
+            entries: <JournalEntryModel>[payable.entry, tamperedEntry],
+            postings: <PostingModel>[...payable.postings, ...tamperedPostings],
+            debts: <DebtModel>[payable.debt],
+            allocations: <SettlementAllocationModel>[tamperedAlloc],
+          );
+          expect(
+            classes[tamperedEntry.id]?.status,
+            EntryCurrencyStatus.mixedOrAmbiguous,
+          );
+        },
+      );
+
+      test(
+        '3. Explicitly tagged third-party expense linked to a receivable debt '
+        'is rejected by currency classification',
+        () {
+          final entry = JournalEntryModel(
+            id: 'je-tp-wrong-type',
+            entryType: EntryType.debtIssuance,
+            description: 'Corrupted third-party debt type',
+            occurrenceDate: '2026-12-08',
+          );
+          final postings = <PostingModel>[
+            PostingModel(
+              id: 'je-tp-wrong-type-dr-exp',
+              entryId: 'je-tp-wrong-type',
+              accountId: SystemControlAccounts.expense,
+              amountCents: 3000,
+              direction: PostingDirection.debit,
+              accountMovementDate: '2026-12-08',
+              categoryId: 'cat-food',
+            ),
+            PostingModel(
+              id: 'je-tp-wrong-type-cr-payable',
+              entryId: 'je-tp-wrong-type',
+              accountId: SystemControlAccounts.payable,
+              amountCents: 3000,
+              direction: PostingDirection.credit,
+              accountMovementDate: '2026-12-08',
+            ),
+          ];
+          final corruptedDebt = DebtModel(
+            id: 'debt-tp-wrong-type',
+            originEntryId: 'je-tp-wrong-type',
+            partyId: personB.id,
+            debtType: DebtType.receivable,
+            principalCents: 3000,
+            outstandingCents: 3000,
+            sourceType: DoubleEntryEngine.thirdPartyExpenseSourceType,
+            currencyCode: 'ETB',
+          );
+
+          final classes = DoubleEntryEngine.classifyAllEntries(
+            accounts: accounts,
+            entries: <JournalEntryModel>[entry],
+            postings: postings,
+            debts: <DebtModel>[corruptedDebt],
+          );
+          expect(
+            classes[entry.id]?.status,
+            EntryCurrencyStatus.mixedOrAmbiguous,
+          );
+        },
+      );
+
+      test(
+        '4 & 5. Mixed ETB+USD and ETB+NULL allocations on a receivable-funded '
+        'settlement are rejected by currency classification',
+        () {
+          final etbLoan = buildReceivable(
+            entryId: 'je-mix-etb',
+            debtId: 'debt-mix-etb',
+            partyId: personA.id,
+            amountCents: 5000,
+            occurrenceDate: '2026-11-01',
+            createdAtUtc: DateTime.utc(2026, 11, 1, 9),
+          );
+          final usdLoan = buildReceivable(
+            entryId: 'je-mix-usd',
+            debtId: 'debt-mix-usd',
+            partyId: personA.id,
+            amountCents: 5000,
+            occurrenceDate: '2026-11-02',
+            createdAtUtc: DateTime.utc(2026, 11, 2, 9),
+            sourceAccountId: usdBank.id,
+            currencyCode: 'USD',
+          );
+          final nullEntry = JournalEntryModel(
+            id: 'je-mix-null',
+            entryType: EntryType.debtIssuance,
+            description: 'Ambiguous legacy receivable',
+            occurrenceDate: '2026-10-01',
+          );
+          final nullPostings = <PostingModel>[
+            PostingModel(
+              id: 'je-mix-null-dr-rec',
+              entryId: 'je-mix-null',
+              accountId: SystemControlAccounts.receivable,
+              amountCents: 5000,
+              direction: PostingDirection.debit,
+              accountMovementDate: '2026-10-01',
+            ),
+            PostingModel(
+              id: 'je-mix-null-cr-eq',
+              entryId: 'je-mix-null',
+              accountId: SystemControlAccounts.equity,
+              amountCents: 5000,
+              direction: PostingDirection.credit,
+              accountMovementDate: '2026-10-01',
+            ),
+          ];
+          final nullDebt = DebtModel(
+            id: 'debt-mix-null',
+            originEntryId: 'je-mix-null',
+            partyId: personA.id,
+            debtType: DebtType.receivable,
+            principalCents: 5000,
+            outstandingCents: 5000,
+            currencyCode: null,
+          );
+
+          final settleUsdEntry = JournalEntryModel(
+            id: 'je-settle-etb-usd',
+            entryType: EntryType.settlement,
+            description: 'Mixed ETB and USD offset',
+            occurrenceDate: '2026-12-08',
+          );
+          final settleUsdPostings = <PostingModel>[
+            PostingModel(
+              id: 'je-settle-etb-usd-dr-exp',
+              entryId: 'je-settle-etb-usd',
+              accountId: SystemControlAccounts.expense,
+              amountCents: 4000,
+              direction: PostingDirection.debit,
+              accountMovementDate: '2026-12-08',
+              categoryId: 'cat-food',
+            ),
+            PostingModel(
+              id: 'je-settle-etb-usd-cr-rec',
+              entryId: 'je-settle-etb-usd',
+              accountId: SystemControlAccounts.receivable,
+              amountCents: 4000,
+              direction: PostingDirection.credit,
+              accountMovementDate: '2026-12-08',
+            ),
+          ];
+          final usdAllocs = <SettlementAllocationModel>[
+            SettlementAllocationModel(
+              id: 'alloc-mix-1',
+              settlementEntryId: 'je-settle-etb-usd',
+              debtId: etbLoan.debt.id,
+              allocatedCents: 2000,
+              settlementDate: '2026-12-08',
+            ),
+            SettlementAllocationModel(
+              id: 'alloc-mix-2',
+              settlementEntryId: 'je-settle-etb-usd',
+              debtId: usdLoan.debt.id,
+              allocatedCents: 2000,
+              settlementDate: '2026-12-08',
+            ),
+          ];
+          final usdMixClasses = DoubleEntryEngine.classifyAllEntries(
+            accounts: accounts,
+            entries: <JournalEntryModel>[
+              etbLoan.entry,
+              usdLoan.entry,
+              settleUsdEntry,
+            ],
+            postings: <PostingModel>[
+              ...etbLoan.postings,
+              ...usdLoan.postings,
+              ...settleUsdPostings,
+            ],
+            debts: <DebtModel>[etbLoan.debt, usdLoan.debt],
+            allocations: usdAllocs,
+          );
+          expect(
+            usdMixClasses[settleUsdEntry.id]?.status,
+            EntryCurrencyStatus.mixedOrAmbiguous,
+          );
+
+          final settleNullEntry = JournalEntryModel(
+            id: 'je-settle-etb-null',
+            entryType: EntryType.settlement,
+            description: 'Mixed ETB and NULL offset',
+            occurrenceDate: '2026-12-08',
+          );
+          final settleNullPostings = <PostingModel>[
+            PostingModel(
+              id: 'je-settle-etb-null-dr-exp',
+              entryId: 'je-settle-etb-null',
+              accountId: SystemControlAccounts.expense,
+              amountCents: 4000,
+              direction: PostingDirection.debit,
+              accountMovementDate: '2026-12-08',
+              categoryId: 'cat-food',
+            ),
+            PostingModel(
+              id: 'je-settle-etb-null-cr-rec',
+              entryId: 'je-settle-etb-null',
+              accountId: SystemControlAccounts.receivable,
+              amountCents: 4000,
+              direction: PostingDirection.credit,
+              accountMovementDate: '2026-12-08',
+            ),
+          ];
+          final nullAllocs = <SettlementAllocationModel>[
+            SettlementAllocationModel(
+              id: 'alloc-mix-n1',
+              settlementEntryId: 'je-settle-etb-null',
+              debtId: etbLoan.debt.id,
+              allocatedCents: 2000,
+              settlementDate: '2026-12-08',
+            ),
+            SettlementAllocationModel(
+              id: 'alloc-mix-n2',
+              settlementEntryId: 'je-settle-etb-null',
+              debtId: nullDebt.id,
+              allocatedCents: 2000,
+              settlementDate: '2026-12-08',
+            ),
+          ];
+          final nullMixClasses = DoubleEntryEngine.classifyAllEntries(
+            accounts: accounts,
+            entries: <JournalEntryModel>[
+              etbLoan.entry,
+              nullEntry,
+              settleNullEntry,
+            ],
+            postings: <PostingModel>[
+              ...etbLoan.postings,
+              ...nullPostings,
+              ...settleNullPostings,
+            ],
+            debts: <DebtModel>[etbLoan.debt, nullDebt],
+            allocations: nullAllocs,
+          );
+          expect(
+            nullMixClasses[settleNullEntry.id]?.status,
+            EntryCurrencyStatus.mixedOrAmbiguous,
+          );
+        },
+      );
+
+      test(
+        '6 & 7. Malformed receivable direction and extra income/payable/'
+        'equity/legacy-clearing legs are not classified as '
+        'receivableSettledExpense',
+        () {
+          final loan = buildReceivable(
+            entryId: 'je-p-loan',
+            debtId: 'debt-p-loan',
+            partyId: personA.id,
+            amountCents: 10000,
+            occurrenceDate: '2026-11-01',
+            createdAtUtc: DateTime.utc(2026, 11, 1, 9),
+          );
+
+          UnifiedTransactionType presentCustom(
+            String entryId,
+            List<PostingModel> entryPostings, {
+            int allocCents = 2000,
+          }) {
+            final entry = JournalEntryModel(
+              id: entryId,
+              entryType: EntryType.settlement,
+              description: 'Malformed settlement $entryId',
+              occurrenceDate: '2026-12-08',
+            );
+            final alloc = SettlementAllocationModel(
+              id: 'alloc-$entryId',
+              settlementEntryId: entryId,
+              debtId: loan.debt.id,
+              allocatedCents: allocCents,
+              settlementDate: '2026-12-08',
+            );
+            final vms = UnifiedTransactionPresenter.presentAll(
+              accounts: accounts,
+              categories: categories,
+              parties: <PartyModel>[personA],
+              entries: <JournalEntryModel>[loan.entry, entry],
+              postings: <PostingModel>[...loan.postings, ...entryPostings],
+              debts: <DebtModel>[loan.debt],
+              allocations: <SettlementAllocationModel>[alloc],
+            );
+            return vms.firstWhere((v) => v.entryId == entryId).transactionType;
+          }
+
+          // 6. Malformed receivable direction (Dr receivable instead of Cr)
+          final reversedType = presentCustom(
+            'je-mal-dir',
+            <PostingModel>[
+              PostingModel(
+                id: 'je-mal-dir-dr-rec',
+                entryId: 'je-mal-dir',
+                accountId: SystemControlAccounts.receivable,
+                amountCents: 2000,
+                direction: PostingDirection.debit,
+                accountMovementDate: '2026-12-08',
+              ),
+              PostingModel(
+                id: 'je-mal-dir-dr-exp',
+                entryId: 'je-mal-dir',
+                accountId: SystemControlAccounts.expense,
+                amountCents: 2000,
+                direction: PostingDirection.debit,
+                accountMovementDate: '2026-12-08',
+                categoryId: 'cat-food',
+              ),
+            ],
+          );
+          expect(
+            reversedType,
+            isNot(UnifiedTransactionType.receivableSettledExpense),
+          );
+
+          // 7. Extra forbidden legs (income, payable, equity, legacy clearing)
+          for (final badAccountId in <String>[
+            SystemControlAccounts.income,
+            SystemControlAccounts.payable,
+            SystemControlAccounts.equity,
+            SystemControlAccounts.legacyOffset,
+          ]) {
+            final eid = 'je-mal-$badAccountId';
+            final badType = presentCustom(
+              eid,
+              <PostingModel>[
+                PostingModel(
+                  id: '$eid-dr-exp',
+                  entryId: eid,
+                  accountId: SystemControlAccounts.expense,
+                  amountCents: 2000,
+                  direction: PostingDirection.debit,
+                  accountMovementDate: '2026-12-08',
+                  categoryId: 'cat-food',
+                ),
+                PostingModel(
+                  id: '$eid-cr-rec',
+                  entryId: eid,
+                  accountId: SystemControlAccounts.receivable,
+                  amountCents: 1500,
+                  direction: PostingDirection.credit,
+                  accountMovementDate: '2026-12-08',
+                ),
+                PostingModel(
+                  id: '$eid-cr-bad',
+                  entryId: eid,
+                  accountId: badAccountId,
+                  amountCents: 500,
+                  direction: PostingDirection.credit,
+                  accountMovementDate: '2026-12-08',
+                ),
+              ],
+              allocCents: 1500,
+            );
+            expect(
+              badType,
+              isNot(UnifiedTransactionType.receivableSettledExpense),
+              reason: 'Forbidden leg $badAccountId should prevent match.',
+            );
+          }
+        },
+      );
+
+      test(
+        '8 & 9. Voiding a receivable-funded settlement restores outstanding '
+        'balance and restoring it reapplies allocations accurately',
+        () {
+          final loan = buildReceivable(
+            entryId: 'je-vr-loan',
+            debtId: 'debt-vr-loan',
+            partyId: personA.id,
+            amountCents: 10000,
+            occurrenceDate: '2026-11-01',
+            createdAtUtc: DateTime.utc(2026, 11, 1, 9),
+          );
+          final offset = DoubleEntryEngine.buildReceivableFundedExpense(
+            settlementEntryId: 'je-vr-offset',
+            partyId: personA.id,
+            expenseAmountCents: 6000,
+            expenseDate: '2026-12-08',
+            description: 'Offset lunch',
+            categoryId: 'cat-food',
+            debts: <DebtModel>[loan.debt],
+            entries: <JournalEntryModel>[loan.entry],
+            postings: loan.postings,
+            accounts: accounts,
+            categories: categories,
+          );
+
+          // Active offset leaves 4000 outstanding.
+          final afterOffsetPlan =
+              DoubleEntryEngine.planDebtSettlementAllocations(
+            partyId: personA.id,
+            debtType: DebtType.receivable,
+            repaymentPrincipalCents: 4000,
+            debts: <DebtModel>[offset.updatedDebts.single],
+            entries: <JournalEntryModel>[loan.entry, offset.entry],
+            postings: <PostingModel>[...loan.postings, ...offset.postings],
+            accounts: accounts,
+            existingAllocations: offset.allocations,
+          );
+          expect(afterOffsetPlan.totalEligibleOutstandingCents, 4000);
+
+          // 8. Voiding the offset entry restores the full 10000 receivable.
+          final voidedOffsetEntry = offset.entry.copyWith(
+            isVoided: true,
+            voidReason: 'Entered wrong',
+          );
+          final afterVoidPlan = DoubleEntryEngine.planDebtSettlementAllocations(
+            partyId: personA.id,
+            debtType: DebtType.receivable,
+            repaymentPrincipalCents: 10000,
+            debts: <DebtModel>[offset.updatedDebts.single],
+            entries: <JournalEntryModel>[loan.entry, voidedOffsetEntry],
+            postings: <PostingModel>[...loan.postings, ...offset.postings],
+            accounts: accounts,
+            existingAllocations: offset.allocations,
+          );
+          expect(afterVoidPlan.totalEligibleOutstandingCents, 10000);
+
+          // 9. Restoring the offset entry reapplies the 6000 allocation.
+          final restoredEntry = voidedOffsetEntry.copyWith(isVoided: false);
+          final afterRestorePlan =
+              DoubleEntryEngine.planDebtSettlementAllocations(
+            partyId: personA.id,
+            debtType: DebtType.receivable,
+            repaymentPrincipalCents: 4000,
+            debts: <DebtModel>[offset.updatedDebts.single],
+            entries: <JournalEntryModel>[loan.entry, restoredEntry],
+            postings: <PostingModel>[...loan.postings, ...offset.postings],
+            accounts: accounts,
+            existingAllocations: offset.allocations,
+          );
+          expect(afterRestorePlan.totalEligibleOutstandingCents, 4000);
+        },
+      );
+
+      test(
+        '10 & 11. Debt history distinguishes repayment, equity non-cash, and '
+        'receivable expense offset while Stage 2A.1 & single-loan stay intact',
+        () {
+          final loan = buildReceivable(
+            entryId: 'je-hist-loan',
+            debtId: 'debt-hist-loan',
+            partyId: personA.id,
+            amountCents: 15000,
+            occurrenceDate: '2026-10-01',
+            createdAtUtc: DateTime.utc(2026, 10, 1, 9),
+          );
+          final loan2 = buildReceivable(
+            entryId: 'je-hist-loan-2',
+            debtId: 'debt-hist-loan-2',
+            partyId: personA.id,
+            amountCents: 5000,
+            occurrenceDate: '2026-10-05',
+            createdAtUtc: DateTime.utc(2026, 10, 5, 9),
+          );
+
+          final cashRepay = DoubleEntryEngine.buildDebtSettlement(
+            settlementEntryId: 'je-hist-cash',
+            debt: loan.debt,
+            settlementAssetAccountId: bankEtb.id,
+            debtAccountId: SystemControlAccounts.receivable,
+            allocatedPrincipalCents: 3000,
+            settlementDate: '2026-11-01',
+            description: 'Cash repayment',
+          );
+          final cashEntry = cashRepay['entry'] as JournalEntryModel;
+          final cashPostings = cashRepay['postings'] as List<PostingModel>;
+          final cashAlloc =
+              cashRepay['allocation'] as SettlementAllocationModel;
+
+          final equityForgive = DoubleEntryEngine.buildNonCashDebtSettlement(
+            settlementEntryId: 'je-hist-eq',
+            debt: loan.debt,
+            allocatedPrincipalCents: 2000,
+            settlementDate: '2026-11-05',
+            description: 'Partial forgiveness',
+          );
+
+          final offset = DoubleEntryEngine.buildReceivableFundedExpense(
+            settlementEntryId: 'je-hist-off',
+            partyId: personA.id,
+            expenseAmountCents: 4000,
+            expenseDate: '2026-11-10',
+            description: 'Shared supplies offset',
+            categoryId: 'cat-food',
+            debts: <DebtModel>[loan.debt],
+            entries: <JournalEntryModel>[
+              loan.entry,
+              cashEntry,
+              equityForgive.entry,
+            ],
+            postings: <PostingModel>[
+              ...loan.postings,
+              ...cashPostings,
+              ...equityForgive.postings,
+            ],
+            accounts: accounts,
+            categories: categories,
+            existingAllocations: <SettlementAllocationModel>[
+              cashAlloc,
+              equityForgive.allocation,
+            ],
+          );
+
+          final history =
+              UnifiedTransactionPresenter.resolveDebtHistoryTransactions(
+            debt: offset.updatedDebts.single,
+            accounts: accounts,
+            categories: categories,
+            parties: <PartyModel>[personA],
+            entries: <JournalEntryModel>[
+              loan.entry,
+              cashEntry,
+              equityForgive.entry,
+              offset.entry,
+            ],
+            postings: <PostingModel>[
+              ...loan.postings,
+              ...cashPostings,
+              ...equityForgive.postings,
+              ...offset.postings,
+            ],
+            debts: <DebtModel>[offset.updatedDebts.single],
+            allocations: <SettlementAllocationModel>[
+              cashAlloc,
+              equityForgive.allocation,
+              ...offset.allocations,
+            ],
+          );
+
+          final cashRes = history.settlements.firstWhere(
+            (s) => s.resolvedEntryId == 'je-hist-cash',
+          );
+          final eqRes = history.settlements.firstWhere(
+            (s) => s.resolvedEntryId == 'je-hist-eq',
+          );
+          final offRes = history.settlements.firstWhere(
+            (s) => s.resolvedEntryId == 'je-hist-off',
+          );
+
+          expect(cashRes.kind, UnifiedDebtHistoryEntryKind.repayment);
+          expect(cashRes.isNonCash, isFalse);
+          expect(eqRes.kind, UnifiedDebtHistoryEntryKind.nonCashSettlement);
+          expect(eqRes.isNonCash, isTrue);
+          expect(
+            offRes.kind,
+            UnifiedDebtHistoryEntryKind.receivableExpenseOffset,
+          );
+          expect(offRes.isNonCash, isTrue);
+
+          // Stage 2A.1 multi-loan cash repayment still settles oldest-first.
+          final multiCash = DoubleEntryEngine.buildMultiDebtSettlement(
+            settlementEntryId: 'je-hist-multi-cash',
+            partyId: personA.id,
+            debtType: DebtType.receivable,
+            settlementAssetAccountId: bankEtb.id,
+            repaymentPrincipalCents: 7000,
+            debts: <DebtModel>[loan.debt, loan2.debt],
+            entries: <JournalEntryModel>[
+              loan.entry,
+              loan2.entry,
+              cashEntry,
+              equityForgive.entry,
+              offset.entry,
+            ],
+            postings: <PostingModel>[
+              ...loan.postings,
+              ...loan2.postings,
+              ...cashPostings,
+              ...equityForgive.postings,
+              ...offset.postings,
+            ],
+            accounts: accounts,
+            existingAllocations: <SettlementAllocationModel>[
+              cashAlloc,
+              equityForgive.allocation,
+              ...offset.allocations,
+            ],
+            settlementDate: '2026-11-20',
+            description: 'Multi-loan cash repayment',
+          );
+          expect(multiCash.allocations.length, 2);
+          expect(multiCash.allocations[0].debtId, 'debt-hist-loan');
+          expect(multiCash.allocations[0].allocatedCents, 6000);
+          expect(multiCash.allocations[1].debtId, 'debt-hist-loan-2');
+          expect(multiCash.allocations[1].allocatedCents, 1000);
+        },
+      );
+    });
   });
 }
