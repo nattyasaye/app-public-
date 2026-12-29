@@ -163,6 +163,8 @@ List<UnifiedTransactionViewModel> filterOverviewTransactions({
           vm.transactionType == UnifiedTransactionType.manualSplitExpense ||
           vm.transactionType == UnifiedTransactionType.smsSplitExpense ||
           vm.transactionType == UnifiedTransactionType.thirdPartyPaidExpense ||
+          vm.transactionType ==
+              UnifiedTransactionType.receivableSettledExpense ||
           vm.transactionType == UnifiedTransactionType.commitmentPayment ||
           (vm.personalExpenseCents != null && vm.personalExpenseCents! > 0);
       if (!isExpenseType) return false;

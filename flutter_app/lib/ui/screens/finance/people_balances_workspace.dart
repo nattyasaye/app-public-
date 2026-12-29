@@ -358,11 +358,16 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
       for (final rec in item.settlements) {
         final sRes = resolution.settlementForAllocation(rec.allocation.id);
         final sVm = sRes?.vm;
-        final isNonCash = sRes?.isNonCash ?? rec.isNonCash;
+        final isExpenseOffset =
+            sRes?.kind == UnifiedDebtHistoryEntryKind.receivableExpenseOffset;
+        final isNonCash = isExpenseOffset || (sRes?.isNonCash ?? rec.isNonCash);
+        final settlementKindLabel = isExpenseOffset
+            ? 'Expense Offset (Non-Cash)'
+            : (isNonCash ? 'Non-Cash Settlement' : 'Cash Repayment');
         addEvent(
           PersonFinancialHistoryEntry(
             keyId: 'settlement_${rec.allocation.id}',
-            kindLabel: isNonCash ? 'Non-Cash Settlement' : 'Cash Repayment',
+            kindLabel: settlementKindLabel,
             title:
                 sVm?.title ?? rec.settlementEntry?.description ?? fallbackTitle,
             dateIso: sVm?.occurrenceDate ?? rec.allocation.settlementDate,
@@ -1295,6 +1300,20 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
                             controller: widget.controller,
                             item: item,
                           ),
+                          onCollectRepayment: () =>
+                              PeopleBalancesSheets.showMultiDebtSettlementSheet(
+                            context,
+                            controller: widget.controller,
+                            person: selectedPerson,
+                            debtType: DebtType.receivable,
+                          ),
+                          onPayBackDebt: () =>
+                              PeopleBalancesSheets.showMultiDebtSettlementSheet(
+                            context,
+                            controller: widget.controller,
+                            person: selectedPerson,
+                            debtType: DebtType.payable,
+                          ),
                           financialHistory:
                               _buildPersonFinancialHistory(selectedPerson),
                           onInspectTransaction: _inspectTransactionDetail,
@@ -1380,6 +1399,20 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
                 context,
                 controller: widget.controller,
                 item: item,
+              ),
+              onCollectRepayment: () =>
+                  PeopleBalancesSheets.showMultiDebtSettlementSheet(
+                context,
+                controller: widget.controller,
+                person: selectedPerson,
+                debtType: DebtType.receivable,
+              ),
+              onPayBackDebt: () =>
+                  PeopleBalancesSheets.showMultiDebtSettlementSheet(
+                context,
+                controller: widget.controller,
+                person: selectedPerson,
+                debtType: DebtType.payable,
               ),
               financialHistory: _buildPersonFinancialHistory(selectedPerson),
               onInspectTransaction: _inspectTransactionDetail,

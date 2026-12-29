@@ -2250,6 +2250,9 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       return DaywellIcons.transfer;
     }
     if (vm.isSplitPortion || vm.isManualSplit) return DaywellIcons.split;
+    if (vm.transactionType == UnifiedTransactionType.receivableSettledExpense) {
+      return DaywellIcons.receipt;
+    }
     if (vm.rawEntryType == EntryType.debtIssuance || vm.isSettlement) {
       return DaywellIcons.people;
     }
@@ -2413,6 +2416,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
           vm.transactionType == UnifiedTransactionType.smsSplitExpense ||
           vm.transactionType == UnifiedTransactionType.commitmentPayment ||
           vm.transactionType == UnifiedTransactionType.thirdPartyPaidExpense ||
+          vm.transactionType ==
+              UnifiedTransactionType.receivableSettledExpense ||
           (vm.rawEntryType == EntryType.adjustment &&
               vm.direction == UnifiedFinancialDirection.outflow);
     }
@@ -2451,6 +2456,8 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       UnifiedTransactionType.lend => 'Lent',
       UnifiedTransactionType.borrow => 'Borrowed',
       UnifiedTransactionType.thirdPartyPaidExpense => 'Paid by other',
+      UnifiedTransactionType.receivableSettledExpense =>
+        'Offset from receivable',
       UnifiedTransactionType.cashSettlement ||
       UnifiedTransactionType.nonCashSettlement =>
         vm.typeLabel,

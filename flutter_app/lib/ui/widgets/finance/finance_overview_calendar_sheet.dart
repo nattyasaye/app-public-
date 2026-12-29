@@ -1030,6 +1030,8 @@ class _FinanceOverviewCalendarSheetState
       UnifiedTransactionType.transfer ||
       UnifiedTransactionType.smsSplitTransfer =>
         DaywellIcons.transfer,
+      UnifiedTransactionType.thirdPartyPaidExpense => DaywellIcons.people,
+      UnifiedTransactionType.receivableSettledExpense => DaywellIcons.receipt,
       UnifiedTransactionType.lend ||
       UnifiedTransactionType.borrow ||
       UnifiedTransactionType.cashSettlement ||

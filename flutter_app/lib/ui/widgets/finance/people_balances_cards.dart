@@ -905,6 +905,17 @@ class DebtTimelineCard extends StatelessWidget {
                 showIcon: false,
                 compact: true,
               ),
+              if (!item.isExcludedHistoricalOrNonEtb &&
+                  debt.status == DebtStatus.active &&
+                  item.activeSettledCents > 0 &&
+                  debt.outstandingCents > 0)
+                const DaywellStatusBadge.finance(
+                  label: 'Partially Settled',
+                  tone: DaywellStatusTone.info,
+                  quiet: true,
+                  showIcon: false,
+                  compact: true,
+                ),
               if (PeopleBalancesUiHelpers.isSmsOriginated(item))
                 const DaywellStatusBadge.finance(
                   label: 'SMS',
@@ -1105,6 +1116,8 @@ class PersonDetailContent extends StatefulWidget {
   final ValueChanged<DebtTimelineItem> onNonCashSettle;
   final ValueChanged<DebtTimelineItem> onEditDebtMetadata;
   final ValueChanged<DebtTimelineItem> onWriteOffDebt;
+  final VoidCallback? onCollectRepayment;
+  final VoidCallback? onPayBackDebt;
   final List<PersonFinancialHistoryEntry> financialHistory;
   final void Function(String entryId, {int? manualPortionIndex})?
       onInspectTransaction;
@@ -1121,6 +1134,8 @@ class PersonDetailContent extends StatefulWidget {
     required this.onNonCashSettle,
     required this.onEditDebtMetadata,
     required this.onWriteOffDebt,
+    this.onCollectRepayment,
+    this.onPayBackDebt,
     this.financialHistory = const <PersonFinancialHistoryEntry>[],
     this.onInspectTransaction,
   });
@@ -1172,6 +1187,10 @@ class _PersonDetailContentState extends State<PersonDetailContent> {
       iconData = DaywellIcons.history;
       fg = semantic.textSecondary;
       bg = semantic.fillTertiary;
+    } else if (event.kindLabel == 'Expense Offset (Non-Cash)') {
+      iconData = DaywellIcons.receipt;
+      fg = semantic.tint;
+      bg = semantic.tint.withValues(alpha: 0.12);
     } else if (event.isNonCash) {
       iconData = DaywellIcons.handshake;
       fg = semantic.tint;
@@ -1211,6 +1230,8 @@ class _PersonDetailContentState extends State<PersonDetailContent> {
     final onNonCashSettle = widget.onNonCashSettle;
     final onEditDebtMetadata = widget.onEditDebtMetadata;
     final onWriteOffDebt = widget.onWriteOffDebt;
+    final onCollectRepayment = widget.onCollectRepayment;
+    final onPayBackDebt = widget.onPayBackDebt;
     final financialHistory = widget.financialHistory;
     final onInspectTransaction = widget.onInspectTransaction;
     final semantic = context.daywellColors;
@@ -1421,7 +1442,13 @@ class _PersonDetailContentState extends State<PersonDetailContent> {
           const SizedBox(height: SharedDesignTokens.spacingMd),
           DaywellSectionHeader(
             title: 'They owe me',
+            subtitle: FinanceUiFormatters.formatEtbCents(
+              summary.grossReceivablesCents,
+            ),
             count: theyOweMe.length,
+            actionLabel: onCollectRepayment != null ? 'Collect Repayment' : null,
+            actionKey: const ValueKey<String>('pb_collect_repayment_btn'),
+            onActionPressed: onCollectRepayment,
           ),
           const SizedBox(height: SharedDesignTokens.spacingSm),
           for (final item in theyOweMe) ...[
@@ -1441,7 +1468,13 @@ class _PersonDetailContentState extends State<PersonDetailContent> {
           const SizedBox(height: SharedDesignTokens.spacingMd),
           DaywellSectionHeader(
             title: 'I owe them',
+            subtitle: FinanceUiFormatters.formatEtbCents(
+              summary.grossPayablesCents,
+            ),
             count: iOweThem.length,
+            actionLabel: onPayBackDebt != null ? 'Pay Back Debt' : null,
+            actionKey: const ValueKey<String>('pb_pay_back_debt_btn'),
+            onActionPressed: onPayBackDebt,
           ),
           const SizedBox(height: SharedDesignTokens.spacingSm),
           for (final item in iOweThem) ...[
