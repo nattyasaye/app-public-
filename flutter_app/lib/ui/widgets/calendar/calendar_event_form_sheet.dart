@@ -12,11 +12,13 @@ import '../../../domain/calendar/calendar_models.dart';
 import '../../../domain/calendar/calendar_reminder_engine.dart';
 import '../../../domain/calendar/calendar_view_helpers.dart';
 import '../shared_ui_widgets.dart';
+import 'calendar_dual_date_picker.dart';
 import 'calendar_linked_notes.dart';
 
-/// Opens the Add / Edit Calendar Event modal bottom sheet preserving existing
-/// validation, progressive disclosure, unsaved-changes guard, reminder notice,
-/// delete confirmation, and linked Notes integration.
+/// Opens the Add / Edit Calendar Event modal bottom sheet organized into
+/// grouped sections (Event details, Date and time, Additional details,
+/// Reminder) while preserving validation, safe writes, unsaved-changes guard,
+/// reminder notice, delete confirmation, and linked Notes integration.
 Future<void> showCalendarEventFormSheet({
   required BuildContext context,
   required CalendarController calendarController,
@@ -30,6 +32,7 @@ Future<void> showCalendarEventFormSheet({
   final isEditing = existingEvent != null;
   final titleCtrl = TextEditingController(text: existing?.title ?? '');
   final notesCtrl = TextEditingController(text: existing?.notes ?? '');
+  final locationCtrl = TextEditingController(text: existing?.location ?? '');
   var eventDate = existing?.startDate ??
       initialDate ??
       calendarController.state.selectedCalendarDate;
@@ -49,17 +52,21 @@ Future<void> showCalendarEventFormSheet({
           : rawExistingCategory;
   final formCategoryOptions =
       CalendarViewHelpers.buildFormCategoryOptions(category);
-  var hasReminder = existing?.hasReminder ?? true;
+  var recurrence =
+      CalendarEventRecurrence.normalize(existing?.recurrence) ?? 'none';
+  var hasReminder = existing?.hasReminder ?? false;
   String? titleError;
   String? timeError;
   final initialTitle = titleCtrl.text;
   final initialNotes = notesCtrl.text;
+  final initialLocation = locationCtrl.text;
   final initialEventDate = eventDate;
   final initialEndDate = endDate;
   final initialIsAllDay = isAllDay;
   final initialStartTime = startTime;
   final initialEndTime = endTime;
   final initialCategory = category;
+  final initialRecurrence = recurrence;
   final initialHasReminder = hasReminder;
   final pendingCreateId =
       isEditing ? null : calendarController.generateEventId();
@@ -72,18 +79,21 @@ Future<void> showCalendarEventFormSheet({
   String? saveErrorTitle;
   var hasCreateConflict = false;
   var hasDeleteError = false;
-  var showMoreDetails =
-      isEditing && (endDate != null || notesCtrl.text.trim().isNotEmpty);
 
-  Future<CalendarDate?> pickDate(CalendarDate initial) async {
-    final picked = await showDatePicker(
+  Future<CalendarDate?> pickDate(
+    CalendarDate initial, {
+    CalendarDate? firstDate,
+    CalendarDate? lastDate,
+    String? title,
+  }) async {
+    return showCalendarDualDatePicker(
       context: context,
-      initialDate: initial.toGregorianUtcMidnight(),
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100),
+      initialDate: initial,
+      primarySystem: calendarController.state.primaryCalendarSystem,
+      firstDate: firstDate ?? CalendarDate(year: 2000, month: 1, day: 1),
+      lastDate: lastDate ?? CalendarDate(year: 2100, month: 12, day: 31),
+      title: title,
     );
-    if (picked == null) return null;
-    return CalendarDate.fromDateComponents(picked);
   }
 
   Future<String?> pickTime(String? initial) async {
@@ -105,12 +115,14 @@ Future<void> showCalendarEventFormSheet({
     if (didCommitOrDelete) return false;
     return titleCtrl.text != initialTitle ||
         notesCtrl.text != initialNotes ||
+        locationCtrl.text != initialLocation ||
         eventDate != initialEventDate ||
         endDate != initialEndDate ||
         isAllDay != initialIsAllDay ||
         startTime != initialStartTime ||
         endTime != initialEndTime ||
         category != initialCategory ||
+        recurrence != initialRecurrence ||
         hasReminder != initialHasReminder;
   }
 
@@ -121,6 +133,7 @@ Future<void> showCalendarEventFormSheet({
     controllersDisposed = true;
     titleCtrl.dispose();
     notesCtrl.dispose();
+    locationCtrl.dispose();
     scrollCtrl.dispose();
   }
 
@@ -159,6 +172,10 @@ Future<void> showCalendarEventFormSheet({
                 formCategoryOptions.any((o) => o.key == category)
                     ? category
                     : SharedCalendarContracts.defaultCategory;
+            final selectedRecurrence =
+                _eventRecurrenceOptions.any((o) => o.key == recurrence)
+                    ? recurrence
+                    : 'none';
             final calendarState = calendarController.state;
             final showPermissionWarning = hasReminder &&
                 calendarState.notificationPermissionStatus ==
@@ -213,6 +230,9 @@ Future<void> showCalendarEventFormSheet({
                 hasDeleteError = false;
               }
               final trimmedNotes = notesCtrl.text.trim();
+              final trimmedLocation = locationCtrl.text.trim();
+              final normalizedRecurrence =
+                  CalendarEventRecurrence.normalize(recurrence);
               try {
                 bool saved;
                 if (existingEvent != null) {
@@ -230,6 +250,10 @@ Future<void> showCalendarEventFormSheet({
                     hasReminder: hasReminder,
                     notes: trimmedNotes.isEmpty ? null : trimmedNotes,
                     clearNotes: trimmedNotes.isEmpty,
+                    location: trimmedLocation.isEmpty ? null : trimmedLocation,
+                    clearLocation: trimmedLocation.isEmpty,
+                    recurrence: normalizedRecurrence,
+                    clearRecurrence: normalizedRecurrence == null,
                   );
                   saved = await calendarController.updateEvent(updated);
                 } else {
@@ -244,6 +268,8 @@ Future<void> showCalendarEventFormSheet({
                     category: category,
                     hasReminder: hasReminder,
                     notes: trimmedNotes.isEmpty ? null : trimmedNotes,
+                    location: trimmedLocation.isEmpty ? null : trimmedLocation,
+                    recurrence: normalizedRecurrence,
                   );
                   saved = created != null;
                   if (saved) {
@@ -407,6 +433,8 @@ Future<void> showCalendarEventFormSheet({
                       const SizedBox(
                         height: SharedDesignTokens.spacingCompact,
                       ),
+                      const _EventFormSectionHeader(title: 'Event details'),
+                      const SizedBox(height: SharedDesignTokens.spacingSm),
                       DaywellTextField(
                         controller: titleCtrl,
                         autofocus: !isEditing,
@@ -425,53 +453,46 @@ Future<void> showCalendarEventFormSheet({
                       const SizedBox(
                         height: SharedDesignTokens.spacingCompact,
                       ),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Expanded(
-                            child: DaywellButton(
-                              label: 'Date: ${eventDate.toIsoString()}',
-                              variant: DaywellButtonVariant.outlined,
-                              size: DaywellButtonSize.compact,
-                              leadingIcon: Icons.calendar_today_outlined,
-                              onPressed: () async {
-                                final picked = await pickDate(eventDate);
-                                if (picked != null &&
-                                    ctx.mounted &&
-                                    modalContext.mounted) {
-                                  setModalState(() {
-                                    eventDate = picked;
-                                    if (endDate != null &&
-                                        endDate!.isBefore(eventDate)) {
-                                      endDate = null;
-                                    }
-                                  });
-                                }
-                              },
+                      DaywellDropdownField<String>(
+                        label: 'Category',
+                        value: selectedCategory,
+                        items: [
+                          for (final opt in formCategoryOptions)
+                            DropdownMenuItem(
+                              value: opt.key,
+                              child: Text(opt.label),
                             ),
-                          ),
-                          const SizedBox(width: SharedDesignTokens.spacingSm),
-                          Expanded(
-                            child: DaywellDropdownField<String>(
-                              label: 'Category',
-                              value: selectedCategory,
-                              items: [
-                                for (final opt in formCategoryOptions)
-                                  DropdownMenuItem(
-                                    value: opt.key,
-                                    child: Text(opt.label),
-                                  ),
-                              ],
-                              onChanged: (v) {
-                                if (v != null) {
-                                  setModalState(() => category = v);
-                                }
-                              },
-                            ),
-                          ),
                         ],
+                        onChanged: (v) {
+                          if (v != null) {
+                            setModalState(() {
+                              category = v;
+                              lastDirty = hasUnsavedChanges();
+                            });
+                          }
+                        },
                       ),
-                      const SizedBox(height: SharedDesignTokens.spacingSm),
+                      const SizedBox(
+                        height: SharedDesignTokens.spacingCompact,
+                      ),
+                      DaywellTextField(
+                        controller: notesCtrl,
+                        label: 'Notes (optional)',
+                        hintText: 'Add notes or details...',
+                        maxLines: 2,
+                        onChanged: (_) {
+                          final nowDirty = hasUnsavedChanges();
+                          if (nowDirty != lastDirty) {
+                            lastDirty = nowDirty;
+                            setModalState(() {});
+                          }
+                        },
+                      ),
+                      Divider(
+                        height: SharedDesignTokens.spacingLg,
+                        color: semantic.divider,
+                      ),
+                      const _EventFormSectionHeader(title: 'Date and time'),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('All Day'),
@@ -479,51 +500,177 @@ Future<void> showCalendarEventFormSheet({
                         onChanged: (val) => setModalState(() {
                           isAllDay = val;
                           timeError = null;
+                          lastDirty = hasUnsavedChanges();
                         }),
                       ),
+                      const SizedBox(height: SharedDesignTokens.spacingXs),
+                      LayoutBuilder(
+                        builder: (layoutCtx, constraints) {
+                          final textScale = MediaQuery.textScalerOf(layoutCtx)
+                              .scale(1.0);
+                          final stackDates = constraints.maxWidth < 400 ||
+                              textScale >= 1.3;
+                          final startDateButton = DaywellButton(
+                            label: 'Date: ${eventDate.toIsoString()}',
+                            variant: DaywellButtonVariant.outlined,
+                            size: DaywellButtonSize.compact,
+                            leadingIcon: Icons.calendar_today_outlined,
+                            onPressed: () async {
+                              final picked = await pickDate(
+                                eventDate,
+                                title: 'Select start date',
+                              );
+                              if (picked != null &&
+                                  ctx.mounted &&
+                                  modalContext.mounted) {
+                                setModalState(() {
+                                  eventDate = picked;
+                                  if (endDate != null &&
+                                      endDate!.isBefore(eventDate)) {
+                                    endDate = null;
+                                  }
+                                  lastDirty = hasUnsavedChanges();
+                                });
+                              }
+                            },
+                          );
+                          final endDateControls = Row(
+                            mainAxisSize: stackDates
+                                ? MainAxisSize.max
+                                : MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                fit: stackDates ? FlexFit.tight : FlexFit.loose,
+                                child: DaywellButton(
+                                  label: endDate != null
+                                      ? 'End: ${endDate!.toIsoString()}'
+                                      : 'Multi-day End',
+                                  variant: DaywellButtonVariant.outlined,
+                                  size: DaywellButtonSize.compact,
+                                  leadingIcon: Icons.event_outlined,
+                                  onPressed: () async {
+                                    final picked = await pickDate(
+                                      endDate ?? eventDate,
+                                      firstDate: eventDate,
+                                      title: 'Select end date',
+                                    );
+                                    if (picked != null &&
+                                        !picked.isBefore(eventDate) &&
+                                        ctx.mounted &&
+                                        modalContext.mounted) {
+                                      setModalState(() {
+                                        endDate = picked;
+                                        lastDirty = hasUnsavedChanges();
+                                      });
+                                    }
+                                  },
+                                ),
+                              ),
+                              if (endDate != null) ...[
+                                const SizedBox(
+                                  width: SharedDesignTokens.spacingXs,
+                                ),
+                                DaywellIconButton(
+                                  icon: Icons.clear,
+                                  tooltip: 'Clear end date',
+                                  onPressed: () => setModalState(() {
+                                    endDate = null;
+                                    lastDirty = hasUnsavedChanges();
+                                  }),
+                                ),
+                              ],
+                            ],
+                          );
+                          if (stackDates) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                startDateButton,
+                                const SizedBox(
+                                  height: SharedDesignTokens.spacingSm,
+                                ),
+                                endDateControls,
+                              ],
+                            );
+                          }
+                          return Row(
+                            children: [
+                              Expanded(child: startDateButton),
+                              const SizedBox(
+                                width: SharedDesignTokens.spacingSm,
+                              ),
+                              Expanded(child: endDateControls),
+                            ],
+                          );
+                        },
+                      ),
                       if (!isAllDay) ...[
-                        Row(
-                          children: [
-                            Expanded(
-                              child: DaywellButton(
-                                label: 'Start: $startTime',
-                                variant: DaywellButtonVariant.outlined,
-                                size: DaywellButtonSize.compact,
-                                leadingIcon: Icons.schedule_outlined,
-                                onPressed: () async {
-                                  final picked = await pickTime(startTime);
-                                  if (picked != null &&
-                                      ctx.mounted &&
-                                      modalContext.mounted) {
-                                    setModalState(() {
-                                      startTime = picked;
-                                      timeError = null;
-                                    });
-                                  }
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: SharedDesignTokens.spacingSm),
-                            Expanded(
-                              child: DaywellButton(
-                                label: 'End: $endTime',
-                                variant: DaywellButtonVariant.outlined,
-                                size: DaywellButtonSize.compact,
-                                leadingIcon: Icons.schedule,
-                                onPressed: () async {
-                                  final picked = await pickTime(endTime);
-                                  if (picked != null &&
-                                      ctx.mounted &&
-                                      modalContext.mounted) {
-                                    setModalState(() {
-                                      endTime = picked;
-                                      timeError = null;
-                                    });
-                                  }
-                                },
-                              ),
-                            ),
-                          ],
+                        const SizedBox(height: SharedDesignTokens.spacingSm),
+                        LayoutBuilder(
+                          builder: (layoutCtx, constraints) {
+                            final textScale = MediaQuery.textScalerOf(layoutCtx)
+                                .scale(1.0);
+                            final stackTimes = constraints.maxWidth < 300 ||
+                                (constraints.maxWidth < 360 &&
+                                    textScale >= 1.3);
+                            final startTimeButton = DaywellButton(
+                              label: 'Start: $startTime',
+                              variant: DaywellButtonVariant.outlined,
+                              size: DaywellButtonSize.compact,
+                              leadingIcon: Icons.schedule_outlined,
+                              onPressed: () async {
+                                final picked = await pickTime(startTime);
+                                if (picked != null &&
+                                    ctx.mounted &&
+                                    modalContext.mounted) {
+                                  setModalState(() {
+                                    startTime = picked;
+                                    timeError = null;
+                                    lastDirty = hasUnsavedChanges();
+                                  });
+                                }
+                              },
+                            );
+                            final endTimeButton = DaywellButton(
+                              label: 'End: $endTime',
+                              variant: DaywellButtonVariant.outlined,
+                              size: DaywellButtonSize.compact,
+                              leadingIcon: Icons.schedule,
+                              onPressed: () async {
+                                final picked = await pickTime(endTime);
+                                if (picked != null &&
+                                    ctx.mounted &&
+                                    modalContext.mounted) {
+                                  setModalState(() {
+                                    endTime = picked;
+                                    timeError = null;
+                                    lastDirty = hasUnsavedChanges();
+                                  });
+                                }
+                              },
+                            );
+                            if (stackTimes) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  startTimeButton,
+                                  const SizedBox(
+                                    height: SharedDesignTokens.spacingSm,
+                                  ),
+                                  endTimeButton,
+                                ],
+                              );
+                            }
+                            return Row(
+                              children: [
+                                Expanded(child: startTimeButton),
+                                const SizedBox(
+                                  width: SharedDesignTokens.spacingSm,
+                                ),
+                                Expanded(child: endTimeButton),
+                              ],
+                            );
+                          },
                         ),
                         if (timeError != null) ...[
                           const SizedBox(height: SharedDesignTokens.spacingXs),
@@ -536,6 +683,55 @@ Future<void> showCalendarEventFormSheet({
                           ),
                         ],
                       ],
+                      Divider(
+                        height: SharedDesignTokens.spacingLg,
+                        color: semantic.divider,
+                      ),
+                      const _EventFormSectionHeader(
+                        title: 'Additional details',
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingSm),
+                      DaywellTextField(
+                        controller: locationCtrl,
+                        label: 'Location (optional)',
+                        hintText: 'Add a location...',
+                        prefixIcon: const Icon(Icons.location_on_outlined),
+                        onChanged: (_) {
+                          final nowDirty = hasUnsavedChanges();
+                          if (nowDirty != lastDirty) {
+                            lastDirty = nowDirty;
+                            setModalState(() {});
+                          }
+                        },
+                      ),
+                      const SizedBox(
+                        height: SharedDesignTokens.spacingCompact,
+                      ),
+                      DaywellDropdownField<String>(
+                        label: 'Recurrence',
+                        value: selectedRecurrence,
+                        prefixIcon: const Icon(Icons.repeat_outlined),
+                        items: [
+                          for (final opt in _eventRecurrenceOptions)
+                            DropdownMenuItem(
+                              value: opt.key,
+                              child: Text(opt.label),
+                            ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) {
+                            setModalState(() {
+                              recurrence = v;
+                              lastDirty = hasUnsavedChanges();
+                            });
+                          }
+                        },
+                      ),
+                      Divider(
+                        height: SharedDesignTokens.spacingLg,
+                        color: semantic.divider,
+                      ),
+                      const _EventFormSectionHeader(title: 'Reminder'),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Reminder'),
@@ -551,8 +747,10 @@ Future<void> showCalendarEventFormSheet({
                               ?.copyWith(color: semantic.textSecondary),
                         ),
                         value: hasReminder,
-                        onChanged: (val) =>
-                            setModalState(() => hasReminder = val),
+                        onChanged: (val) => setModalState(() {
+                          hasReminder = val;
+                          lastDirty = hasUnsavedChanges();
+                        }),
                       ),
                       if (showPermissionWarning) ...[
                         Padding(
@@ -566,102 +764,6 @@ Future<void> showCalendarEventFormSheet({
                                 .bodySmall
                                 ?.copyWith(color: semantic.warning),
                           ),
-                        ),
-                      ],
-                      InkWell(
-                        borderRadius: BorderRadius.circular(
-                          SharedDesignTokens.radiusSm,
-                        ),
-                        onTap: () => setModalState(
-                          () => showMoreDetails = !showMoreDetails,
-                        ),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(minHeight: 48),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: SharedDesignTokens.spacingXs,
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    showMoreDetails
-                                        ? 'Fewer details'
-                                        : 'More details (Multi-day, Notes)',
-                                    style: Theme.of(modalContext)
-                                        .textTheme
-                                        .labelLarge
-                                        ?.copyWith(
-                                          color: Theme.of(modalContext)
-                                              .colorScheme
-                                              .primary,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                  ),
-                                ),
-                                Icon(
-                                  showMoreDetails
-                                      ? Icons.expand_less
-                                      : Icons.expand_more,
-                                  color: Theme.of(modalContext)
-                                      .colorScheme
-                                      .primary,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (showMoreDetails) ...[
-                        const SizedBox(height: SharedDesignTokens.spacingXs),
-                        Wrap(
-                          spacing: SharedDesignTokens.spacingSm,
-                          runSpacing: SharedDesignTokens.spacingSm,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            DaywellButton(
-                              label: endDate != null
-                                  ? 'End: ${endDate!.toIsoString()}'
-                                  : 'Multi-day End',
-                              variant: DaywellButtonVariant.outlined,
-                              size: DaywellButtonSize.compact,
-                              leadingIcon: Icons.event_outlined,
-                              onPressed: () async {
-                                final picked =
-                                    await pickDate(endDate ?? eventDate);
-                                if (picked != null &&
-                                    !picked.isBefore(eventDate) &&
-                                    ctx.mounted &&
-                                    modalContext.mounted) {
-                                  setModalState(() => endDate = picked);
-                                }
-                              },
-                            ),
-                            if (endDate != null)
-                              DaywellIconButton(
-                                icon: Icons.clear,
-                                tooltip: 'Clear end date',
-                                onPressed: () =>
-                                    setModalState(() => endDate = null),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(
-                          height: SharedDesignTokens.spacingCompact,
-                        ),
-                        DaywellTextField(
-                          controller: notesCtrl,
-                          label: 'Notes (optional)',
-                          hintText: 'Add notes or details...',
-                          maxLines: 2,
-                          onChanged: (_) {
-                            final nowDirty = hasUnsavedChanges();
-                            if (nowDirty != lastDirty) {
-                              lastDirty = nowDirty;
-                              setModalState(() {});
-                            }
-                          },
                         ),
                       ],
                       if (existingEvent != null && notesController != null) ...[
@@ -678,51 +780,79 @@ Future<void> showCalendarEventFormSheet({
                         ),
                       ],
                       const SizedBox(height: SharedDesignTokens.spacingMd),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          if (existingEvent != null)
-                            DaywellButton(
-                              label: 'Delete',
-                              variant: DaywellButtonVariant.destructive,
-                              size: DaywellButtonSize.compact,
-                              leadingIcon: Icons.delete_outline,
-                              onPressed: isSaving
-                                  ? null
-                                  : () async {
-                                      final confirmed =
-                                          await DaywellConfirmationDialog.show(
-                                        modalContext,
-                                        title: 'Delete event?',
-                                        message:
-                                            'Delete "${existingEvent.title}" from Calendar?',
-                                        confirmLabel: 'Delete',
-                                        isDestructive: true,
-                                        icon: Icons.delete_outline,
-                                      );
-                                      if (!confirmed ||
-                                          isSaving ||
-                                          didCommitOrDelete ||
-                                          !ctx.mounted ||
-                                          !modalContext.mounted) {
-                                        return;
-                                      }
-                                      setModalState(() {
-                                        isSaving = true;
-                                        saveError = null;
-                                        saveErrorTitle = null;
-                                        hasCreateConflict = false;
-                                        hasDeleteError = false;
-                                      });
-                                      try {
-                                        final deleted = await calendarController
-                                            .deleteEvent(existingEvent.id);
-                                        if (!deleted) {
+                      SizedBox(
+                        width: double.infinity,
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: SharedDesignTokens.spacingSm,
+                          runSpacing: SharedDesignTokens.spacingSm,
+                          children: [
+                            if (existingEvent != null)
+                              DaywellButton(
+                                label: 'Delete',
+                                variant: DaywellButtonVariant.destructive,
+                                size: DaywellButtonSize.compact,
+                                leadingIcon: Icons.delete_outline,
+                                onPressed: isSaving
+                                    ? null
+                                    : () async {
+                                        final confirmed =
+                                            await DaywellConfirmationDialog
+                                                .show(
+                                          modalContext,
+                                          title: 'Delete event?',
+                                          message:
+                                              'Delete "${existingEvent.title}" from Calendar?',
+                                          confirmLabel: 'Delete',
+                                          isDestructive: true,
+                                          icon: Icons.delete_outline,
+                                        );
+                                        if (!confirmed ||
+                                            isSaving ||
+                                            didCommitOrDelete ||
+                                            !ctx.mounted ||
+                                            !modalContext.mounted) {
+                                          return;
+                                        }
+                                        setModalState(() {
+                                          isSaving = true;
+                                          saveError = null;
+                                          saveErrorTitle = null;
+                                          hasCreateConflict = false;
+                                          hasDeleteError = false;
+                                        });
+                                        try {
+                                          final deleted =
+                                              await calendarController
+                                                  .deleteEvent(
+                                            existingEvent.id,
+                                          );
+                                          if (!deleted) {
+                                            if (ctx.mounted &&
+                                                modalContext.mounted) {
+                                              final msg = calendarController
+                                                  .lastWriteErrorMessage;
+                                              setModalState(() {
+                                                saveError = msg ??
+                                                    'Could not delete this event. Please try again.';
+                                                saveErrorTitle =
+                                                    'Could not delete event';
+                                                hasCreateConflict = false;
+                                                hasDeleteError = true;
+                                                isSaving = false;
+                                              });
+                                              scrollToErrorBanner();
+                                            }
+                                            return;
+                                          }
+                                          didCommitOrDelete = true;
+                                          if (ctx.mounted) Navigator.pop(ctx);
+                                        } catch (_) {
                                           if (ctx.mounted &&
                                               modalContext.mounted) {
                                             setModalState(() {
-                                              saveError = calendarController
-                                                      .lastWriteErrorMessage ??
+                                              saveError =
                                                   'Could not delete this event. Please try again.';
                                               saveErrorTitle =
                                                   'Could not delete event';
@@ -732,64 +862,47 @@ Future<void> showCalendarEventFormSheet({
                                             });
                                             scrollToErrorBanner();
                                           }
-                                          return;
-                                        }
-                                        didCommitOrDelete = true;
-                                        if (ctx.mounted) Navigator.pop(ctx);
-                                      } catch (_) {
-                                        if (ctx.mounted &&
-                                            modalContext.mounted) {
-                                          setModalState(() {
-                                            saveError =
-                                                'Could not delete this event. Please try again.';
-                                            saveErrorTitle =
-                                                'Could not delete event';
-                                            hasCreateConflict = false;
-                                            hasDeleteError = true;
+                                        } finally {
+                                          if (isSaving && !didCommitOrDelete) {
                                             isSaving = false;
-                                          });
-                                          scrollToErrorBanner();
-                                        }
-                                      } finally {
-                                        if (isSaving && !didCommitOrDelete) {
-                                          isSaving = false;
-                                          if (ctx.mounted &&
-                                              modalContext.mounted) {
-                                            setModalState(() {});
+                                            if (ctx.mounted &&
+                                                modalContext.mounted) {
+                                              setModalState(() {});
+                                            }
                                           }
                                         }
-                                      }
-                                    },
-                            )
-                          else
-                            const SizedBox.shrink(),
-                          Row(
-                            children: [
-                              DaywellButton(
-                                label: 'Cancel',
-                                variant: DaywellButtonVariant.text,
-                                size: DaywellButtonSize.compact,
-                                onPressed: isSaving
-                                    ? null
-                                    : () => unawaited(
-                                          Navigator.of(ctx).maybePop(),
-                                        ),
-                              ),
-                              const SizedBox(
-                                width: SharedDesignTokens.spacingSm,
-                              ),
-                              DaywellButton(
-                                label: isEditing ? 'Save' : 'Add Event',
-                                variant: DaywellButtonVariant.primary,
-                                size: DaywellButtonSize.compact,
-                                isLoading: isSaving,
-                                onPressed: isSaving
-                                    ? null
-                                    : () => unawaited(commitEvent()),
-                              ),
-                            ],
-                          ),
-                        ],
+                                      },
+                              )
+                            else
+                              const SizedBox.shrink(),
+                            Wrap(
+                              spacing: SharedDesignTokens.spacingSm,
+                              runSpacing: SharedDesignTokens.spacingSm,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                DaywellButton(
+                                  label: 'Cancel',
+                                  variant: DaywellButtonVariant.text,
+                                  size: DaywellButtonSize.compact,
+                                  onPressed: isSaving
+                                      ? null
+                                      : () => unawaited(
+                                            Navigator.of(ctx).maybePop(),
+                                          ),
+                                ),
+                                DaywellButton(
+                                  label: isEditing ? 'Save' : 'Add Event',
+                                  variant: DaywellButtonVariant.primary,
+                                  size: DaywellButtonSize.compact,
+                                  isLoading: isSaving,
+                                  onPressed: isSaving
+                                      ? null
+                                      : () => unawaited(commitEvent()),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -830,4 +943,40 @@ class _CalendarModalDisposeScopeState
 
   @override
   Widget build(BuildContext context) => widget.child;
+}
+
+class _EventRecurrenceOption {
+  final String key;
+  final String label;
+
+  const _EventRecurrenceOption(this.key, this.label);
+}
+
+const List<_EventRecurrenceOption> _eventRecurrenceOptions = [
+  _EventRecurrenceOption('none', 'None'),
+  _EventRecurrenceOption('daily', 'Daily'),
+  _EventRecurrenceOption('weekly', 'Weekly'),
+  _EventRecurrenceOption('monthly', 'Monthly'),
+  _EventRecurrenceOption('yearly', 'Yearly'),
+];
+
+class _EventFormSectionHeader extends StatelessWidget {
+  final String title;
+
+  const _EventFormSectionHeader({required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.daywellColors;
+    return Semantics(
+      header: true,
+      child: Text(
+        title,
+        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+              color: semantic.textSecondary,
+              fontWeight: FontWeight.w600,
+            ),
+      ),
+    );
+  }
 }

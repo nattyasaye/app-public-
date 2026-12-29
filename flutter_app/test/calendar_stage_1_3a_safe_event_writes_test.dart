@@ -11,6 +11,7 @@ import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/calendar_repository.dart';
 import 'package:personal_management_app/ui/widgets/calendar/calendar_event_form_sheet.dart';
+import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -184,9 +185,12 @@ void main() {
           find.byType(TextField).first,
           'Clinic Follow-Up',
         );
-        await tester.tap(find.text('Date: 2026-12-15'));
+        final dateButton = find.text('Date: 2026-12-15');
+        await tester.ensureVisible(dateButton);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('17'));
+        await tester.tap(dateButton);
+        await tester.pumpAndSettle();
+        await tester.tap(find.bySemanticsLabel(RegExp(r'^2026-12-17,')));
         await tester.tap(find.text('OK'));
         await tester.pumpAndSettle();
 
@@ -195,22 +199,30 @@ void main() {
         await tester.tap(find.text('Health').last);
         await tester.pumpAndSettle();
 
-        await tester.tap(find.widgetWithText(SwitchListTile, 'All Day'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(SwitchListTile, 'Reminder'));
+        final notesField = find.descendant(
+          of: find.widgetWithText(DaywellTextField, 'Notes (optional)'),
+          matching: find.byType(TextField),
+        );
+        await tester.ensureVisible(notesField);
+        await tester.enterText(notesField, 'Bring lab results and ID');
+
+        final allDaySwitch = find.widgetWithText(SwitchListTile, 'All Day');
+        await tester.ensureVisible(allDaySwitch);
+        await tester.tap(allDaySwitch);
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('More details (Multi-day, Notes)'));
+        final multiDayButton = find.text('Multi-day End');
+        await tester.ensureVisible(multiDayButton);
+        await tester.tap(multiDayButton);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Multi-day End'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('19'));
+        await tester.tap(find.bySemanticsLabel(RegExp(r'^2026-12-19,')));
         await tester.tap(find.text('OK'));
         await tester.pumpAndSettle();
-        await tester.enterText(
-          find.byType(TextField).last,
-          'Bring lab results and ID',
-        );
+
+        final reminderSwitch = find.widgetWithText(SwitchListTile, 'Reminder');
+        await tester.ensureVisible(reminderSwitch);
+        await tester.tap(reminderSwitch);
+        await tester.pumpAndSettle();
 
         final addEventButton = find.widgetWithText(FilledButton, 'Add Event');
         await tester.ensureVisible(addEventButton);
@@ -258,7 +270,7 @@ void main() {
         expect(saved.isAllDay, isTrue);
         expect(saved.startTime, isNull);
         expect(saved.endTime, isNull);
-        expect(saved.hasReminder, isFalse);
+        expect(saved.hasReminder, isTrue);
         expect(ctrl.lastWriteErrorMessage, isNull);
         expect(ctrl.state.selectedCalendarDate, expectedDate);
       },
@@ -309,12 +321,16 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Work').last);
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(SwitchListTile, 'Reminder'));
-        await tester.pumpAndSettle();
-        await tester.enterText(
-          find.byType(TextField).last,
-          'Updated notes draft',
+        final notesField = find.descendant(
+          of: find.widgetWithText(DaywellTextField, 'Notes (optional)'),
+          matching: find.byType(TextField),
         );
+        await tester.ensureVisible(notesField);
+        await tester.enterText(notesField, 'Updated notes draft');
+        final reminderSwitch = find.widgetWithText(SwitchListTile, 'Reminder');
+        await tester.ensureVisible(reminderSwitch);
+        await tester.tap(reminderSwitch);
+        await tester.pumpAndSettle();
 
         final saveButton = find.widgetWithText(FilledButton, 'Save');
         await tester.ensureVisible(saveButton);
@@ -384,6 +400,8 @@ void main() {
         await tester.enterText(find.byType(TextField).first, 'Once Only');
 
         final addButton = find.widgetWithText(FilledButton, 'Add Event');
+        await tester.ensureVisible(addButton);
+        await tester.pumpAndSettle();
         await tester.tap(addButton);
         await tester.pump();
         await tester.tap(addButton, warnIfMissed: false);
@@ -565,7 +583,10 @@ void main() {
 
         // Attempt 1: Draft A commits, response + read-back both fail.
         await tester.enterText(find.byType(TextField).first, 'Draft A');
-        await tester.tap(find.widgetWithText(FilledButton, 'Add Event'));
+        final firstAddButton = find.widgetWithText(FilledButton, 'Add Event');
+        await tester.ensureVisible(firstAddButton);
+        await tester.pumpAndSettle();
+        await tester.tap(firstAddButton);
         await tester.pumpAndSettle();
 
         expect(find.text('Could not add event'), findsOneWidget);
@@ -796,7 +817,10 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.enterText(find.byType(TextField).first, 'Transient Title');
-        await tester.tap(find.widgetWithText(FilledButton, 'Add Event'));
+        final initialAddButton = find.widgetWithText(FilledButton, 'Add Event');
+        await tester.ensureVisible(initialAddButton);
+        await tester.pumpAndSettle();
+        await tester.tap(initialAddButton);
         await tester.pumpAndSettle();
         expect(find.text('Could not add event'), findsOneWidget);
 
@@ -840,7 +864,10 @@ void main() {
         await tester.tap(find.text('Open Form'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Delete'));
+        final deleteButton = find.text('Delete');
+        await tester.ensureVisible(deleteButton);
+        await tester.pumpAndSettle();
+        await tester.tap(deleteButton);
         await tester.pumpAndSettle();
         await tester.tap(
           find.descendant(
@@ -908,7 +935,10 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.enterText(find.byType(TextField).first, 'Edited Draft');
-        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        final saveButton = find.widgetWithText(FilledButton, 'Save');
+        await tester.ensureVisible(saveButton);
+        await tester.pumpAndSettle();
+        await tester.tap(saveButton);
         await tester.pumpAndSettle();
 
         expect(find.text('Could not save changes'), findsOneWidget);

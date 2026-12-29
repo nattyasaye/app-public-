@@ -870,7 +870,10 @@ void main() {
           find.byTooltip('Clear end date'),
           'clearEndDate',
         );
-        await tester.tap(find.text('Cancel'));
+        final cancelButton = find.text('Cancel');
+        await tester.ensureVisible(cancelButton);
+        await tester.pumpAndSettle();
+        await tester.tap(cancelButton);
         await tester.pumpAndSettle();
 
         // Month/Year Jump Dialog

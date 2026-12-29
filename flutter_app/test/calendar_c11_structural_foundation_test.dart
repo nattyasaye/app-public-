@@ -16,6 +16,7 @@ import 'package:personal_management_app/ui/widgets/calendar/calendar_event_cards
 import 'package:personal_management_app/ui/widgets/calendar/calendar_header_controls.dart';
 import 'package:personal_management_app/ui/widgets/calendar/calendar_month_grid.dart';
 import 'package:personal_management_app/ui/widgets/calendar/calendar_week_view.dart';
+import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 class _InMemoryCalendarRepository implements ICalendarRepository {
   final List<CalendarEventEntity> _events;
@@ -292,7 +293,7 @@ void main() {
     );
 
     testWidgets(
-      '7. Event form Notes input uses corrected hint and More details toggle meets 48dp height',
+      '7. Event form Notes input uses corrected hint and grouped fields meet 48dp height',
       (WidgetTester tester) async {
         final ctrl = CalendarController(
           repository: _InMemoryCalendarRepository(),
@@ -313,17 +314,26 @@ void main() {
         await tester.tap(find.byTooltip('Add Event'));
         await tester.pumpAndSettle();
 
-        final moreToggle = find.text('More details (Multi-day, Notes)');
-        expect(moreToggle, findsOneWidget);
-        final toggleInkWell =
-            find.ancestor(of: moreToggle, matching: find.byType(InkWell)).first;
-        expect(tester.getSize(toggleInkWell).height, greaterThanOrEqualTo(48));
-
-        await tester.tap(moreToggle);
-        await tester.pumpAndSettle();
-
+        expect(find.text('More details (Multi-day, Notes)'), findsNothing);
         expect(find.text('Add notes or details...'), findsOneWidget);
         expect(find.text('Location or details...'), findsNothing);
+
+        final locationField = find.descendant(
+          of: find.widgetWithText(DaywellTextField, 'Location (optional)'),
+          matching: find.byType(TextFormField),
+        );
+        await tester.ensureVisible(locationField);
+        expect(tester.getSize(locationField).height, greaterThanOrEqualTo(48));
+
+        final recurrenceField = find.descendant(
+          of: find.widgetWithText(DaywellDropdownField<String>, 'Recurrence'),
+          matching: find.byType(DropdownButtonFormField<String>),
+        );
+        await tester.ensureVisible(recurrenceField);
+        expect(
+          tester.getSize(recurrenceField).height,
+          greaterThanOrEqualTo(48),
+        );
       },
     );
 

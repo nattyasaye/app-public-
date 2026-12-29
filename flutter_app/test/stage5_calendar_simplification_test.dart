@@ -216,7 +216,7 @@ void main() {
     );
 
     testWidgets(
-      '2. Event modal progressively discloses Multi-day End and Notes under More details and auto-expands on populated edit',
+      '2. Event modal groups Event details, Date and time, Additional details, and Reminder and populates existing notes on edit',
       (WidgetTester tester) async {
         final calendarRepo = _InMemoryCalendarRepo([
           CalendarEventEntity(
@@ -248,29 +248,25 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Create modal: optional Multi-day & Notes hidden until toggled
+        // Create modal: Stage 2.1 groups show fields directly without toggle
         await tester.tap(find.byTooltip('Add Event'));
         await tester.pumpAndSettle();
 
-        expect(find.text('More details (Multi-day, Notes)'), findsOneWidget);
-        expect(find.text('Multi-day End'), findsNothing);
-        expect(find.text('Notes (optional)'), findsNothing);
-
-        await tester.ensureVisible(
-          find.text('More details (Multi-day, Notes)'),
-        );
-        await tester.tap(find.text('More details (Multi-day, Notes)'));
-        await tester.pumpAndSettle();
-
+        expect(find.text('More details (Multi-day, Notes)'), findsNothing);
+        expect(find.text('Event details'), findsOneWidget);
+        expect(find.text('Date and time'), findsOneWidget);
+        expect(find.text('Additional details'), findsOneWidget);
         expect(find.text('Multi-day End'), findsOneWidget);
         expect(find.text('Notes (optional)'), findsOneWidget);
+        expect(find.text('Location (optional)'), findsOneWidget);
+        expect(find.text('Recurrence'), findsOneWidget);
 
         await tester.ensureVisible(find.text('Cancel'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
 
-        // Edit modal with existing notes auto-expands optional details
+        // Edit modal populates existing notes directly inside grouped form
         await tester.scrollUntilVisible(
           find.text('Architecture Workshop'),
           200,
