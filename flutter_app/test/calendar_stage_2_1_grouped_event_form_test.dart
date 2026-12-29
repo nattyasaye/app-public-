@@ -132,6 +132,28 @@ Future<void> _selectRecurrence(
   await tester.pumpAndSettle();
 }
 
+Future<void> _pumpUntil(
+  WidgetTester tester,
+  bool Function() condition, {
+  required String reason,
+}) async {
+  final watch = Stopwatch()..start();
+  while (!condition()) {
+    if (watch.elapsed > const Duration(seconds: 10)) {
+      fail(reason);
+    }
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
+    );
+  }
+  await tester.pumpAndSettle(
+    const Duration(milliseconds: 100),
+    EnginePhase.sendSemanticsUpdate,
+    const Duration(seconds: 5),
+  );
+}
+
 void main() {
   setUpAll(configureSqliteForHostTests);
 
@@ -324,7 +346,15 @@ void main() {
         await tester.ensureVisible(addButton);
         await tester.pumpAndSettle();
         await tester.tap(addButton);
-        await tester.pumpAndSettle();
+        await _pumpUntil(
+          tester,
+          () =>
+              (ctrl.state.events.length == 1 &&
+                  find.text('Event details').evaluate().isEmpty) ||
+              ctrl.lastWriteErrorMessage != null,
+          reason: 'Creating calendar event in SQLite did not finish.',
+        );
+        expect(ctrl.lastWriteErrorMessage, isNull);
 
         final stored = (await tester.runAsync(repo.getEvents))!.single;
         expect(stored.location, 'Bole Medical Center');
@@ -355,7 +385,20 @@ void main() {
         await tester.ensureVisible(saveButton);
         await tester.pumpAndSettle();
         await tester.tap(saveButton);
-        await tester.pumpAndSettle();
+        await _pumpUntil(
+          tester,
+          () =>
+              (ctrl.state.events.any(
+                    (e) =>
+                        e.id == stored.id &&
+                        e.location == null &&
+                        e.recurrence == null,
+                  ) &&
+                  find.text('Event details').evaluate().isEmpty) ||
+              ctrl.lastWriteErrorMessage != null,
+          reason: 'Updating calendar event in SQLite did not finish.',
+        );
+        expect(ctrl.lastWriteErrorMessage, isNull);
 
         final cleared = await tester.runAsync(
           () => repo.getEventById(stored.id),

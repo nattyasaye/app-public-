@@ -841,75 +841,79 @@ void main() {
       '18 & 19. Renders without overflow at 320dp and 1.5x text scale (light/dark) with >=48dp touch targets and semantics',
       (WidgetTester tester) async {
         final handle = tester.ensureSemantics();
-        addTearDown(handle.dispose);
+        try {
+          tester.view.physicalSize = const Size(320, 740);
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(() {
+            tester.view.resetPhysicalSize();
+            tester.view.resetDevicePixelRatio();
+          });
 
-        tester.view.physicalSize = const Size(320, 740);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(() {
-          tester.view.resetPhysicalSize();
-          tester.view.resetDevicePixelRatio();
-        });
-
-        final anchor = CalendarDate(year: 2026, month: 6, day: 15);
-        final calCtrl = CalendarController(
-          repository: _InMemoryCalendarRepository(<CalendarEventEntity>[
-            CalendarEventEntity(
-              id: 'evt-a11y',
-              title: 'Community Budget Planning Review Meeting',
-              dateIso: anchor.addDays(90).toIsoString(),
-              endDateIso: anchor.addDays(92).toIsoString(),
-              location: 'Main Conference Hall Downtown Addis Ababa',
-              notes: 'Bring printed quarterly financial summaries for review',
-              hasReminder: true,
-              recurrence: 'monthly',
-              category: 'finance',
-            ),
-          ]),
-          initialState: CalendarModuleState(
-            selectedCalendarDate: anchor,
-            viewMode: 'month',
-          ),
-        );
-        await calCtrl.loadAll();
-        addTearDown(calCtrl.dispose);
-
-        for (final theme in <ThemeData>[
-          DaywellTheme.light,
-          DaywellTheme.dark
-        ]) {
-          await tester.pumpWidget(
-            _wrapCalendar(
-              calendarController: calCtrl,
-              theme: theme,
-              textScale: 1.5,
+          final anchor = CalendarDate(year: 2026, month: 6, day: 15);
+          final calCtrl = CalendarController(
+            repository: _InMemoryCalendarRepository(<CalendarEventEntity>[
+              CalendarEventEntity(
+                id: 'evt-a11y',
+                title: 'Community Budget Planning Review Meeting',
+                dateIso: anchor.addDays(90).toIsoString(),
+                endDateIso: anchor.addDays(92).toIsoString(),
+                location: 'Main Conference Hall Downtown Addis Ababa',
+                notes: 'Bring printed quarterly financial summaries for review',
+                hasReminder: true,
+                recurrence: 'monthly',
+                category: 'finance',
+              ),
+            ]),
+            initialState: CalendarModuleState(
+              selectedCalendarDate: anchor,
+              viewMode: 'month',
             ),
           );
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
+          await calCtrl.loadAll();
+          addTearDown(calCtrl.dispose);
 
-          final searchBtnSize = tester
-              .getSize(find.byKey(CalendarMonthHeaderBar.searchButtonKey));
-          expect(searchBtnSize.width, greaterThanOrEqualTo(48.0));
-          expect(searchBtnSize.height, greaterThanOrEqualTo(48.0));
+          for (final theme in <ThemeData>[
+            DaywellTheme.light,
+            DaywellTheme.dark
+          ]) {
+            await tester.pumpWidget(
+              _wrapCalendar(
+                calendarController: calCtrl,
+                theme: theme,
+                textScale: 1.5,
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
 
-          await tester.tap(find.byKey(CalendarMonthHeaderBar.searchButtonKey));
-          await tester.pumpAndSettle();
-          await tester.enterText(find.byType(TextField).first, 'budget');
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
+            final searchBtnSize = tester
+                .getSize(find.byKey(CalendarMonthHeaderBar.searchButtonKey));
+            expect(searchBtnSize.width, greaterThanOrEqualTo(48.0));
+            expect(searchBtnSize.height, greaterThanOrEqualTo(48.0));
 
-          final cardFinder =
-              find.byKey(CalendarSearchResultsView.eventCardKey('evt-a11y'));
-          expect(cardFinder, findsOneWidget);
-          expect(tester.getSize(cardFinder).height, greaterThanOrEqualTo(48.0));
+            await tester
+                .tap(find.byKey(CalendarMonthHeaderBar.searchButtonKey));
+            await tester.pumpAndSettle();
+            await tester.enterText(find.byType(TextField).first, 'budget');
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
 
-          final cardSemantics = tester.getSemantics(cardFinder);
-          expect(cardSemantics.label, contains('Community Budget Planning'));
-          expect(cardSemantics.label, contains('3-day span'));
-          expect(cardSemantics.label, contains('Tap to view on Calendar'));
+            final cardFinder =
+                find.byKey(CalendarSearchResultsView.eventCardKey('evt-a11y'));
+            expect(cardFinder, findsOneWidget);
+            expect(
+                tester.getSize(cardFinder).height, greaterThanOrEqualTo(48.0));
 
-          await tester.tap(find.text('Cancel'));
-          await tester.pumpAndSettle();
+            final cardSemantics = tester.getSemantics(cardFinder);
+            expect(cardSemantics.label, contains('Community Budget Planning'));
+            expect(cardSemantics.label, contains('3-day span'));
+            expect(cardSemantics.label, contains('Tap to view on Calendar'));
+
+            await tester.tap(find.text('Cancel'));
+            await tester.pumpAndSettle();
+          }
+        } finally {
+          handle.dispose();
         }
       },
     );

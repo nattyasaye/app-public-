@@ -159,7 +159,10 @@ void main() {
         await tester.enterText(find.byType(TextField).first, 'Beta');
         await pumpUntil(
           tester,
-          () => find.text('Beta Errand').evaluate().isNotEmpty,
+          () =>
+              find.text('EVENTS (1)').evaluate().isNotEmpty &&
+              find.text('Beta Errand').evaluate().isNotEmpty &&
+              find.text('Alpha Meeting').evaluate().isEmpty,
           reason: 'Expected repository search results for Beta',
         );
 
