@@ -2208,46 +2208,46 @@ class _SmsTransactionReviewScreenState
                           _errorMessage = null;
                         });
                       },
-                      onApplyOldestFirstToManual:
-                          multiLoanEval.eligibleRows.length >= 2 &&
-                                  resolved.principalCents > 0 &&
-                                  resolved.principalCents <=
-                                      multiLoanEval.totalEligibleCents
-                              ? () {
-                                  try {
-                                    final autoPlan = DoubleEntryEngine
-                                        .planDebtSettlementAllocations(
-                                      partyId: values.partyId!,
-                                      debtType: multiLoanDebtType,
-                                      repaymentPrincipalCents:
-                                          resolved.principalCents,
-                                      debts: state.debts,
-                                      entries: state.journalEntries,
-                                      postings: state.postings,
-                                      accounts: state.accounts,
-                                      existingAllocations:
-                                          state.settlementAllocations,
-                                      strategy:
-                                          DebtAllocationStrategy.oldestFirst,
-                                    );
-                                    final nextInputs = <String, String>{
-                                      for (final alloc in autoPlan.allocations)
-                                        alloc.debt.id: FinanceUiFormatters
-                                            .formatCentsAsInput(
-                                          alloc.allocatedCents,
-                                        ),
-                                    };
-                                    setState(() {
-                                      _buffer = values.copyWith(
-                                        manualDebtInputs: nextInputs,
-                                      );
-                                      _errorMessage = null;
-                                    });
-                                  } on DoubleEntryValidationError {
-                                    // Keep current manual values intact.
-                                  }
-                                }
-                              : null,
+                      onApplyOldestFirstToManual: multiLoanEval
+                                      .eligibleRows.length >=
+                                  2 &&
+                              resolved.principalCents > 0 &&
+                              resolved.principalCents <=
+                                  multiLoanEval.totalEligibleCents
+                          ? () {
+                              try {
+                                final autoPlan = DoubleEntryEngine
+                                    .planDebtSettlementAllocations(
+                                  partyId: values.partyId!,
+                                  debtType: multiLoanDebtType,
+                                  repaymentPrincipalCents:
+                                      resolved.principalCents,
+                                  debts: state.debts,
+                                  entries: state.journalEntries,
+                                  postings: state.postings,
+                                  accounts: state.accounts,
+                                  existingAllocations:
+                                      state.settlementAllocations,
+                                  strategy: DebtAllocationStrategy.oldestFirst,
+                                );
+                                final nextInputs = <String, String>{
+                                  for (final alloc in autoPlan.allocations)
+                                    alloc.debt.id:
+                                        FinanceUiFormatters.formatCentsAsInput(
+                                      alloc.allocatedCents,
+                                    ),
+                                };
+                                setState(() {
+                                  _buffer = values.copyWith(
+                                    manualDebtInputs: nextInputs,
+                                  );
+                                  _errorMessage = null;
+                                });
+                              } on DoubleEntryValidationError {
+                                // Keep current manual values intact.
+                              }
+                            }
+                          : null,
                     ),
                   ),
               ],
