@@ -4264,6 +4264,7 @@ class PeopleBalancesSheets {
                                       value: loan.hasNonPositiveAllocation
                                           ? '$formattedAmount (invalid)'
                                           : formattedAmount,
+                                      intrinsicSafe: true,
                                     );
                                   }(),
                                 ],
@@ -4276,6 +4277,7 @@ class PeopleBalancesSheets {
                                           inspection.totalAllocatedCents,
                                         ),
                                   isBold: true,
+                                  intrinsicSafe: true,
                                 ),
                               ],
                             ),
@@ -4327,6 +4329,7 @@ class PeopleBalancesSheets {
                                     value: FinanceUiFormatters.formatEtbCents(
                                       loan.allocatedCents,
                                     ),
+                                    intrinsicSafe: true,
                                   );
                                 }(),
                               ],
@@ -4337,6 +4340,7 @@ class PeopleBalancesSheets {
                                   inspection.totalAllocatedCents,
                                 ),
                                 isBold: true,
+                                intrinsicSafe: true,
                               ),
                             ],
                           ),
@@ -5180,20 +5184,77 @@ class _SummaryLine extends StatelessWidget {
   final String label;
   final String value;
   final bool isBold;
+  final bool intrinsicSafe;
 
   const _SummaryLine({
     required this.label,
     required this.value,
     this.isBold = false,
+    this.intrinsicSafe = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    return FinanceMetricRow(
-      label: label,
-      value: value,
-      emphasize: isBold,
+    if (!intrinsicSafe) {
+      return FinanceMetricRow(
+        label: label,
+        value: value,
+        emphasize: isBold,
+        padding: const EdgeInsets.symmetric(vertical: 2),
+      );
+    }
+
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final double textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final bool stackVertically = textScale >= 1.6;
+
+    final TextStyle labelStyle = (isBold
+            ? DaywellTypography.subhead(color: semantic.labelPrimary)
+            : DaywellTypography.footnote(color: semantic.labelSecondary))
+        .copyWith(fontWeight: isBold ? FontWeight.w600 : FontWeight.w400);
+
+    final TextStyle valueStyle = DaywellTypography.withTabularFigures(
+      isBold
+          ? DaywellTypography.subhead(color: semantic.labelPrimary)
+          : DaywellTypography.footnote(color: semantic.labelPrimary),
+    ).copyWith(fontWeight: isBold ? FontWeight.w700 : FontWeight.w600);
+
+    final Widget labelText = Text(label, style: labelStyle);
+    final Widget valueText = Text(
+      value,
+      textAlign: stackVertically ? TextAlign.start : TextAlign.end,
+      style: valueStyle,
+    );
+
+    final Widget content = stackVertically
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              labelText,
+              SizedBox(height: metrics.spacingXxs),
+              valueText,
+            ],
+          )
+        : Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Flexible(
+                flex: 2,
+                child: Padding(
+                  padding: EdgeInsets.only(right: metrics.spacingSm),
+                  child: labelText,
+                ),
+              ),
+              Flexible(flex: 3, child: valueText),
+            ],
+          );
+
+    return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
+      child: content,
     );
   }
 }
