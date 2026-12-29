@@ -542,10 +542,17 @@ void main() {
       }
 
       IconButton findNavIconButton(WidgetTester tester, IconData icon) {
+        final jumpDialog = find.ancestor(
+          of: find.textContaining('Month & Year'),
+          matching: find.byType(Dialog),
+        );
         return tester.widget<IconButton>(
-          find.ancestor(
-            of: find.byIcon(icon),
-            matching: find.byType(IconButton),
+          find.descendant(
+            of: jumpDialog,
+            matching: find.ancestor(
+              of: find.byIcon(icon),
+              matching: find.byType(IconButton),
+            ),
           ),
         );
       }

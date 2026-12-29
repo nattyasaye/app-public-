@@ -779,7 +779,10 @@ void main() {
         expect(find.text('Tap Target Event'), findsWidgets);
 
         // Close Edit Event sheet
-        await tester.tap(find.text('Cancel'));
+        final cancelButton = find.text('Cancel');
+        await tester.ensureVisible(cancelButton);
+        await settle(tester);
+        await tester.tap(cancelButton);
         await settle(tester);
         expect(find.text('Edit Event'), findsNothing);
 

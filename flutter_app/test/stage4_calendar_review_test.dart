@@ -76,9 +76,24 @@ void main() {
         harness.calendarCtrl.dispose();
         harness.tasksCtrl.dispose();
         harness.notesCtrl.dispose();
-        await tester.runAsync(
-          () => harness.db.close().timeout(const Duration(seconds: 10)),
-        );
+        var closed = false;
+        final closeFuture = harness.db.close().whenComplete(() {
+          closed = true;
+        });
+        final closeWatch = Stopwatch()..start();
+        while (!closed && closeWatch.elapsed < const Duration(seconds: 10)) {
+          await tester.pump(const Duration(milliseconds: 20));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)),
+          );
+        }
+        if (closed) {
+          await closeFuture;
+        } else {
+          await tester.runAsync(
+            () => closeFuture.timeout(const Duration(seconds: 5)),
+          );
+        }
         await tester.binding.setSurfaceSize(null);
       });
 
@@ -142,7 +157,11 @@ void main() {
         await tester.tap(find.text('Agenda'));
         await tester.pumpAndSettle();
         await tester.enterText(find.byType(TextField).first, 'Beta');
-        await tester.pumpAndSettle();
+        await pumpUntil(
+          tester,
+          () => find.text('Beta Errand').evaluate().isNotEmpty,
+          reason: 'Expected repository search results for Beta',
+        );
 
         expect(find.text('Beta Errand'), findsOneWidget);
         expect(find.text('Alpha Meeting'), findsNothing);

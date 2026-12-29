@@ -155,8 +155,12 @@ void main() {
         expect(_cellText(editorState, 1, 0), equals('Gamma'));
         expect(_cellText(editorState, 1, 1), equals('Delta'));
 
-        // Switch to cell (1, 0) and edit it independently.
-        await tester.tap(_cellFinder(1, 0));
+        // Switch to cell (1, 0), tap past its text (clear of the handle),
+        // and edit it independently.
+        final cell10Rect = tester.getRect(_cellFinder(1, 0));
+        await tester.tapAt(
+          Offset(cell10Rect.right - 20.0, cell10Rect.center.dy),
+        );
         await tester.pumpAndSettle();
         final gammaPara = _cellParagraph(table, 1, 0);
         expect(editorState.selection!.start.path, equals(gammaPara.path));

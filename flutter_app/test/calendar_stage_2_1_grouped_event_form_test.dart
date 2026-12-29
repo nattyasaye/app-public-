@@ -41,6 +41,9 @@ class _FakeCalendarRepository implements ICalendarRepository {
   @override
   Future<CalendarEventEntity> createEvent(CalendarEventEntity event) async {
     if (onCreate != null) return onCreate!(event);
+    if (events.any((e) => e.id == event.id)) {
+      throw StateError('UNIQUE constraint failed: calendar_events.id');
+    }
     events.add(event);
     return event;
   }
@@ -119,6 +122,7 @@ Future<void> _selectRecurrence(
   WidgetTester tester,
   String optionLabel,
 ) async {
+  await tester.pumpAndSettle();
   final dropdown = _recurrenceDropdown();
   await tester.ensureVisible(dropdown);
   await tester.pumpAndSettle();
@@ -167,6 +171,7 @@ void main() {
         );
 
         await tester.enterText(_fieldByLabel('Event Title *'), 'Quick Errand');
+        await tester.pumpAndSettle();
         final addButton = find.widgetWithText(FilledButton, 'Add Event');
         await tester.ensureVisible(addButton);
         await tester.pumpAndSettle();
@@ -289,9 +294,6 @@ void main() {
       '6, 7 & 8. Location and recurrence round-trip through SQLite and clear cleanly when empty or None',
       (WidgetTester tester) async {
         final db = AppDatabase(NativeDatabase.memory());
-        await db.ensureInitialized();
-        addTearDown(db.close);
-
         final repo = DriftCalendarRepository(db);
         final ctrl = CalendarController(
           repository: repo,
@@ -299,7 +301,13 @@ void main() {
             selectedCalendarDate: CalendarDate(year: 2026, month: 12, day: 15),
           ),
         );
-        addTearDown(ctrl.dispose);
+        addTearDown(() async {
+          ctrl.dispose();
+          await tester.runAsync(
+            () => db.close().timeout(const Duration(seconds: 10)),
+          );
+        });
+        await tester.runAsync(db.ensureInitialized);
 
         // Create with location & weekly recurrence
         await tester.pumpWidget(_buildHost(controller: ctrl));
@@ -318,7 +326,7 @@ void main() {
         await tester.tap(addButton);
         await tester.pumpAndSettle();
 
-        final stored = (await repo.getEvents()).single;
+        final stored = (await tester.runAsync(repo.getEvents))!.single;
         expect(stored.location, 'Bole Medical Center');
         expect(stored.recurrence, 'weekly');
 
@@ -349,7 +357,9 @@ void main() {
         await tester.tap(saveButton);
         await tester.pumpAndSettle();
 
-        final cleared = await repo.getEventById(stored.id);
+        final cleared = await tester.runAsync(
+          () => repo.getEventById(stored.id),
+        );
         expect(cleared, isNotNull);
         expect(cleared!.location, isNull);
         expect(cleared.recurrence, isNull);

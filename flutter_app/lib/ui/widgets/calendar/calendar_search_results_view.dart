@@ -353,23 +353,25 @@ class _CalendarSearchEventCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              event.title,
-                              style: textTheme.titleSmall?.copyWith(
-                                color: semantic.textPrimary,
-                                fontWeight: FontWeight.w700,
-                              ),
+                      LayoutBuilder(
+                        builder: (BuildContext context, BoxConstraints box) {
+                          final textScale =
+                              MediaQuery.textScalerOf(context).scale(1.0);
+                          final stackBadges =
+                              box.maxWidth < 320 || textScale >= 1.3;
+                          final titleText = Text(
+                            event.title,
+                            style: textTheme.titleSmall?.copyWith(
+                              color: semantic.textPrimary,
+                              fontWeight: FontWeight.w700,
                             ),
-                          ),
-                          const SizedBox(width: SharedDesignTokens.spacingSm),
-                          Wrap(
+                          );
+                          final badges = Wrap(
                             spacing: SharedDesignTokens.spacingXs,
                             runSpacing: SharedDesignTokens.spacingXs,
-                            alignment: WrapAlignment.end,
+                            alignment: stackBadges
+                                ? WrapAlignment.start
+                                : WrapAlignment.end,
                             children: [
                               if (multiDay.isMultiDay)
                                 DaywellStatusBadge(
@@ -383,8 +385,30 @@ class _CalendarSearchEventCard extends StatelessWidget {
                                 showIcon: false,
                               ),
                             ],
-                          ),
-                        ],
+                          );
+                          if (stackBadges) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                titleText,
+                                const SizedBox(
+                                  height: SharedDesignTokens.spacingXs,
+                                ),
+                                badges,
+                              ],
+                            );
+                          }
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: titleText),
+                              const SizedBox(
+                                width: SharedDesignTokens.spacingSm,
+                              ),
+                              Flexible(child: badges),
+                            ],
+                          );
+                        },
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -539,32 +563,54 @@ class _CalendarSearchTaskCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              task.title,
-                              style: textTheme.titleSmall?.copyWith(
-                                color: task.isCompleted
-                                    ? semantic.textDisabled
-                                    : semantic.onInfoContainer,
-                                decoration: task.isCompleted
-                                    ? TextDecoration.lineThrough
-                                    : null,
-                                fontWeight: FontWeight.w600,
-                              ),
+                      LayoutBuilder(
+                        builder: (BuildContext context, BoxConstraints box) {
+                          final textScale =
+                              MediaQuery.textScalerOf(context).scale(1.0);
+                          final stackBadge =
+                              box.maxWidth < 320 || textScale >= 1.3;
+                          final titleText = Text(
+                            task.title,
+                            style: textTheme.titleSmall?.copyWith(
+                              color: task.isCompleted
+                                  ? semantic.textDisabled
+                                  : semantic.onInfoContainer,
+                              decoration: task.isCompleted
+                                  ? TextDecoration.lineThrough
+                                  : null,
+                              fontWeight: FontWeight.w600,
                             ),
-                          ),
-                          const SizedBox(width: SharedDesignTokens.spacingSm),
-                          DaywellStatusBadge(
+                          );
+                          final badge = DaywellStatusBadge(
                             label: dateKindLabel,
                             tone: task.scheduledDate != null
                                 ? DaywellStatusTone.info
                                 : DaywellStatusTone.warning,
                             showIcon: false,
-                          ),
-                        ],
+                          );
+                          if (stackBadge) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                titleText,
+                                const SizedBox(
+                                  height: SharedDesignTokens.spacingXs,
+                                ),
+                                badge,
+                              ],
+                            );
+                          }
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: titleText),
+                              const SizedBox(
+                                width: SharedDesignTokens.spacingSm,
+                              ),
+                              Flexible(child: badge),
+                            ],
+                          );
+                        },
                       ),
                       const SizedBox(height: 2),
                       Text(

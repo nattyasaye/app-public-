@@ -587,7 +587,10 @@ void main() {
         expect(calCtrl.state.selectedCalendarDate, farPast);
         expect(find.byType(CalendarSearchBar), findsNothing);
         expect(find.text('Edit Event'), findsOneWidget);
-        await tester.tap(find.text('Cancel').last);
+        final cancelButton = find.text('Cancel').last;
+        await tester.ensureVisible(cancelButton);
+        await tester.pumpAndSettle();
+        await tester.tap(cancelButton);
         await tester.pumpAndSettle();
 
         // Reopen search and select task result
@@ -1132,10 +1135,15 @@ void main() {
         await tester.tap(find.byKey(CalendarMonthHeaderBar.searchButtonKey));
         await tester.pumpAndSettle();
 
+        Finder resultText(String text) => find.descendant(
+              of: find.byType(CalendarSearchResultsView),
+              matching: find.text(text),
+            );
+
         // Initial search succeeds and populates results.
         await tester.enterText(find.byType(TextField).first, 'Design Review');
         await tester.pumpAndSettle();
-        expect(find.text('Design Review'), findsOneWidget);
+        expect(resultText('Design Review'), findsOneWidget);
 
         // Subsequent search fails -> obsolete results cleared from widget props.
         repo.nextError = StateError('search read failure');
@@ -1157,8 +1165,8 @@ void main() {
         repo.holdNextGetEvents = false;
         await tester.enterText(find.byType(TextField).first, 'Design Workshop');
         await tester.pumpAndSettle();
-        expect(find.text('Design Workshop'), findsOneWidget);
-        expect(find.text('Design Review'), findsNothing);
+        expect(resultText('Design Workshop'), findsOneWidget);
+        expect(resultText('Design Review'), findsNothing);
 
         // Stale completer resolves with obsolete data -> ignored.
         staleCompleter.complete(<CalendarEventEntity>[
@@ -1169,8 +1177,8 @@ void main() {
           ),
         ]);
         await tester.pumpAndSettle();
-        expect(find.text('Design Workshop'), findsOneWidget);
-        expect(find.text('Design Work Stale'), findsNothing);
+        expect(resultText('Design Workshop'), findsOneWidget);
+        expect(resultText('Design Work Stale'), findsNothing);
 
         // Fail again, tap Retry, verify success.
         repo.nextError = StateError('transient error');
@@ -1180,8 +1188,8 @@ void main() {
 
         await tester.tap(find.text('Retry'));
         await tester.pumpAndSettle();
-        expect(find.text('Design Review'), findsOneWidget);
-        expect(find.text('Design Workshop'), findsNothing);
+        expect(resultText('Design Review'), findsOneWidget);
+        expect(resultText('Design Workshop'), findsNothing);
       },
     );
 

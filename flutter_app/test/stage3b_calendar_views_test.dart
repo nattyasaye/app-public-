@@ -257,7 +257,10 @@ void main() {
         await tester.enterText(titleField.first, 'Week Sync');
         await tester.pumpAndSettle();
 
-        await tester.tap(find.widgetWithText(FilledButton, 'Add Event'));
+        final submitButton = find.widgetWithText(FilledButton, 'Add Event');
+        await tester.ensureVisible(submitButton);
+        await tester.pumpAndSettle();
+        await tester.tap(submitButton);
         await pumpUntil(
           tester,
           () => harness.calendarCtrl.state.events
