@@ -905,4 +905,404 @@ void main() {
       },
     );
   });
+
+  group('Stage 2.4 Regression Tests — Search Reliability (F1, F2, F3)', () {
+    testWidgets(
+      'F1. Event-list refresh immediately clears prior results, shows loading, ignores stale responses, and handles disposal safely',
+      (WidgetTester tester) async {
+        final anchor = CalendarDate(year: 2026, month: 6, day: 15);
+        final repo = _ControllableCalendarRepository(<CalendarEventEntity>[
+          CalendarEventEntity(
+            id: 'evt-old',
+            title: 'Sprint Review Old',
+            dateIso: anchor.addDays(90).toIsoString(),
+          ),
+        ]);
+        final calCtrl = CalendarController(
+          repository: repo,
+          initialState: CalendarModuleState(
+            selectedCalendarDate: anchor,
+            viewMode: 'month',
+          ),
+        );
+        await calCtrl.loadAll();
+        addTearDown(calCtrl.dispose);
+
+        await tester.pumpWidget(_wrapCalendar(calendarController: calCtrl));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(CalendarMonthHeaderBar.searchButtonKey));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).first, 'Sprint Review');
+        await tester.pumpAndSettle();
+        expect(find.text('Sprint Review Old'), findsOneWidget);
+
+        // Hold async searches triggered by repository event changes.
+        repo.holdNextGetEvents = true;
+        final createdEvent = CalendarEventEntity(
+          id: 'evt-new',
+          title: 'Sprint Review New',
+          dateIso: anchor.addDays(91).toIsoString(),
+        );
+        // Trigger createEvent -> updates state.events -> triggers search refresh.
+        // Note: createEvent calls _finalizeSavedEventState which also calls
+        // getEvents(), so capture completers cleanly by updating state via loadAll.
+        repo.events.add(createdEvent);
+        final refreshFuture = calCtrl.loadAll();
+        await tester.pump();
+
+        // While loadAll is pending, prior search results remain until events change;
+        // once loadAll completes, search refresh enters loading and hides stale results.
+        repo.pendingCompleters.first.complete(
+          List<CalendarEventEntity>.from(repo.events),
+        );
+        await refreshFuture;
+        await tester.pump();
+
+        expect(find.text('Searching calendar...'), findsOneWidget);
+        expect(find.text('Sprint Review Old'), findsNothing);
+        expect(repo.pendingCompleters.length, 2);
+
+        // Trigger a second event refresh so completers[1] becomes stale.
+        repo.events.add(
+          CalendarEventEntity(
+            id: 'evt-latest',
+            title: 'Sprint Review Latest',
+            dateIso: anchor.addDays(92).toIsoString(),
+          ),
+        );
+        final refreshFuture2 = calCtrl.loadAll();
+        await tester.pump();
+        repo.pendingCompleters[2].complete(
+          List<CalendarEventEntity>.from(repo.events),
+        );
+        await refreshFuture2;
+        await tester.pump();
+        expect(repo.pendingCompleters.length, 4);
+
+        // Complete latest search first.
+        repo.pendingCompleters[3].complete(
+          List<CalendarEventEntity>.from(repo.events),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Sprint Review Latest'), findsOneWidget);
+
+        // Completing stale refresh must NOT overwrite latest results.
+        repo.pendingCompleters[1].complete(<CalendarEventEntity>[
+          CalendarEventEntity(
+            id: 'evt-stale',
+            title: 'Sprint Review Stale',
+            dateIso: anchor.addDays(93).toIsoString(),
+          ),
+        ]);
+        await tester.pumpAndSettle();
+        expect(find.text('Sprint Review Latest'), findsOneWidget);
+        expect(find.text('Sprint Review Stale'), findsNothing);
+
+        // Disposal while a refresh is in flight must not throw.
+        final refreshFuture3 = calCtrl.loadAll();
+        await tester.pump();
+        repo.pendingCompleters[4].complete(
+          List<CalendarEventEntity>.from(repo.events),
+        );
+        await refreshFuture3;
+        await tester.pump();
+        final pendingAfterMount = repo.pendingCompleters.last;
+        await tester.pumpWidget(const SizedBox.shrink());
+        pendingAfterMount.complete(List<CalendarEventEntity>.from(repo.events));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'F1. Controller replacement immediately hides old results, shows loading, ignores old controller completion, and publishes new controller results',
+      (WidgetTester tester) async {
+        final anchor = CalendarDate(year: 2026, month: 6, day: 15);
+        final oldRepo = _ControllableCalendarRepository(<CalendarEventEntity>[
+          CalendarEventEntity(
+            id: 'evt-ctrl-old',
+            title: 'Board Sync Alpha',
+            dateIso: anchor.addDays(40).toIsoString(),
+          ),
+        ]);
+        final newRepo = _ControllableCalendarRepository(<CalendarEventEntity>[
+          CalendarEventEntity(
+            id: 'evt-ctrl-new',
+            title: 'Board Sync Beta',
+            dateIso: anchor.addDays(45).toIsoString(),
+          ),
+        ]);
+        final oldCtrl = CalendarController(
+          repository: oldRepo,
+          initialState: CalendarModuleState(
+            selectedCalendarDate: anchor,
+            viewMode: 'month',
+          ),
+        );
+        final newCtrl = CalendarController(
+          repository: newRepo,
+          initialState: CalendarModuleState(
+            selectedCalendarDate: anchor,
+            viewMode: 'month',
+          ),
+        );
+        await Future.wait([oldCtrl.loadAll(), newCtrl.loadAll()]);
+        addTearDown(() {
+          oldCtrl.dispose();
+          newCtrl.dispose();
+        });
+
+        await tester.pumpWidget(_wrapCalendar(calendarController: oldCtrl));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(CalendarMonthHeaderBar.searchButtonKey));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).first, 'Board Sync');
+        await tester.pumpAndSettle();
+        expect(find.text('Board Sync Alpha'), findsOneWidget);
+
+        // Start a slow search on oldCtrl, then swap to newCtrl while pending.
+        oldRepo.holdNextGetEvents = true;
+        newRepo.holdNextGetEvents = true;
+        await tester.enterText(find.byType(TextField).first, 'Board Sync ');
+        await tester.pump();
+        final staleOldCompleter = oldRepo.pendingCompleters.single;
+
+        await tester.pumpWidget(_wrapCalendar(calendarController: newCtrl));
+        await tester.pump();
+
+        // Must immediately show loading and hide oldCtrl's result.
+        expect(find.text('Searching calendar...'), findsOneWidget);
+        expect(find.text('Board Sync Alpha'), findsNothing);
+        expect(newRepo.pendingCompleters.length, 1);
+
+        // Resolve newCtrl first, then stale oldCtrl.
+        newRepo.pendingCompleters.single.complete(
+          List<CalendarEventEntity>.from(newRepo.events),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Board Sync Beta'), findsOneWidget);
+        expect(find.text('Board Sync Alpha'), findsNothing);
+
+        staleOldCompleter.complete(
+          List<CalendarEventEntity>.from(oldRepo.events),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Board Sync Beta'), findsOneWidget);
+        expect(find.text('Board Sync Alpha'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'F2. Search failure clears obsolete results in view state and Retry supersedes stale requests',
+      (WidgetTester tester) async {
+        final anchor = CalendarDate(year: 2026, month: 6, day: 15);
+        final repo = _ControllableCalendarRepository(<CalendarEventEntity>[
+          CalendarEventEntity(
+            id: 'evt-f2-one',
+            title: 'Design Review',
+            dateIso: anchor.addDays(15).toIsoString(),
+          ),
+          CalendarEventEntity(
+            id: 'evt-f2-two',
+            title: 'Design Workshop',
+            dateIso: anchor.addDays(16).toIsoString(),
+          ),
+        ]);
+        final calCtrl = CalendarController(
+          repository: repo,
+          initialState: CalendarModuleState(
+            selectedCalendarDate: anchor,
+            viewMode: 'month',
+          ),
+        );
+        await calCtrl.loadAll();
+        addTearDown(calCtrl.dispose);
+
+        await tester.pumpWidget(_wrapCalendar(calendarController: calCtrl));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(CalendarMonthHeaderBar.searchButtonKey));
+        await tester.pumpAndSettle();
+
+        // Initial search succeeds and populates results.
+        await tester.enterText(find.byType(TextField).first, 'Design Review');
+        await tester.pumpAndSettle();
+        expect(find.text('Design Review'), findsOneWidget);
+
+        // Subsequent search fails -> obsolete results cleared from widget props.
+        repo.nextError = StateError('search read failure');
+        await tester.enterText(find.byType(TextField).first, 'Design Workshop');
+        await tester.pumpAndSettle();
+
+        expect(find.text('Could not search calendar'), findsOneWidget);
+        final errorView = tester.widget<CalendarSearchResultsView>(
+          find.byType(CalendarSearchResultsView),
+        );
+        expect(errorView.events, isEmpty);
+
+        // Start a held query, then retry -> stale held query must not overwrite retry.
+        repo.holdNextGetEvents = true;
+        await tester.enterText(find.byType(TextField).first, 'Design Work');
+        await tester.pump();
+        final staleCompleter = repo.pendingCompleters.single;
+
+        repo.holdNextGetEvents = false;
+        await tester.enterText(find.byType(TextField).first, 'Design Workshop');
+        await tester.pumpAndSettle();
+        expect(find.text('Design Workshop'), findsOneWidget);
+        expect(find.text('Design Review'), findsNothing);
+
+        // Stale completer resolves with obsolete data -> ignored.
+        staleCompleter.complete(<CalendarEventEntity>[
+          CalendarEventEntity(
+            id: 'evt-f2-stale',
+            title: 'Design Work Stale',
+            dateIso: anchor.addDays(17).toIsoString(),
+          ),
+        ]);
+        await tester.pumpAndSettle();
+        expect(find.text('Design Workshop'), findsOneWidget);
+        expect(find.text('Design Work Stale'), findsNothing);
+
+        // Fail again, tap Retry, verify success.
+        repo.nextError = StateError('transient error');
+        await tester.enterText(find.byType(TextField).first, 'Design Review');
+        await tester.pumpAndSettle();
+        expect(find.text('Could not search calendar'), findsOneWidget);
+
+        await tester.tap(find.text('Retry'));
+        await tester.pumpAndSettle();
+        expect(find.text('Design Review'), findsOneWidget);
+        expect(find.text('Design Workshop'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'F3. Deleting last custom-category event clears invisible filter and refreshes search, while valid custom and built-in filters remain active',
+      (WidgetTester tester) async {
+        final anchor = CalendarDate(year: 2026, month: 6, day: 15);
+        final repo = _InMemoryCalendarRepository(<CalendarEventEntity>[
+          CalendarEventEntity(
+            id: 'evt-errand-only',
+            title: 'Market Run Milk',
+            dateIso: anchor.addDays(50).toIsoString(),
+            category: 'errands',
+          ),
+          CalendarEventEntity(
+            id: 'evt-personal-milk',
+            title: 'Home Grocery Milk',
+            dateIso: anchor.addDays(55).toIsoString(),
+            category: 'personal',
+          ),
+          CalendarEventEntity(
+            id: 'evt-work-only',
+            title: 'Quarterly Deck Milk',
+            dateIso: anchor.addDays(60).toIsoString(),
+            category: 'work',
+          ),
+        ]);
+        final calCtrl = CalendarController(
+          repository: repo,
+          initialState: CalendarModuleState(
+            selectedCalendarDate: anchor,
+            viewMode: 'month',
+          ),
+        );
+        await calCtrl.loadAll();
+        addTearDown(calCtrl.dispose);
+
+        await tester.pumpWidget(_wrapCalendar(calendarController: calCtrl));
+        await tester.pumpAndSettle();
+
+        // Select custom category 'errands'.
+        await tester.tap(find.byKey(CalendarMonthHeaderBar.optionsButtonKey));
+        await tester.pumpAndSettle();
+        final errandsRow = find.byKey(
+          const ValueKey<String>('calendar_options_category_errands'),
+        );
+        await tester.ensureVisible(errandsRow);
+        await tester.pumpAndSettle();
+        await tester.tap(errandsRow);
+        await tester.pumpAndSettle();
+        expect(find.text('Category: Errands'), findsOneWidget);
+
+        // Search 'milk' -> only the 'errands' event matches initially.
+        await tester.tap(find.byKey(CalendarMonthHeaderBar.searchButtonKey));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).first, 'milk');
+        await tester.pumpAndSettle();
+        expect(find.text('Market Run Milk'), findsOneWidget);
+        expect(find.text('Home Grocery Milk'), findsNothing);
+        expect(find.text('Quarterly Deck Milk'), findsNothing);
+
+        // Delete the last 'errands' event -> obsolete filter clears automatically
+        // and search refreshes to include remaining 'milk' events.
+        await calCtrl.deleteEvent('evt-errand-only');
+        await tester.pumpAndSettle();
+        expect(find.text('Category: Errands'), findsNothing);
+        expect(find.text('Market Run Milk'), findsNothing);
+        expect(find.text('Home Grocery Milk'), findsOneWidget);
+        expect(find.text('Quarterly Deck Milk'), findsOneWidget);
+
+        // Built-in category 'work' remains active even after its last event is deleted.
+        await tester.tap(find.byKey(CalendarMonthHeaderBar.optionsButtonKey));
+        await tester.pumpAndSettle();
+        final workRow = find.byKey(
+          const ValueKey<String>('calendar_options_category_work'),
+        );
+        await tester.ensureVisible(workRow);
+        await tester.pumpAndSettle();
+        await tester.tap(workRow);
+        await tester.pumpAndSettle();
+        expect(find.text('Category: Work'), findsOneWidget);
+        expect(find.text('Quarterly Deck Milk'), findsOneWidget);
+        expect(find.text('Home Grocery Milk'), findsNothing);
+
+        await calCtrl.deleteEvent('evt-work-only');
+        await tester.pumpAndSettle();
+        expect(find.text('Category: Work'), findsOneWidget);
+        expect(find.text('No matching events or tasks'), findsOneWidget);
+        expect(find.text('Home Grocery Milk'), findsNothing);
+
+        // Still-valid custom category filter stays active when another event in it exists.
+        final extraA = CalendarEventEntity(
+          id: 'evt-study-a',
+          title: 'Study Milk A',
+          dateIso: anchor.addDays(70).toIsoString(),
+          category: 'study',
+        );
+        final extraB = CalendarEventEntity(
+          id: 'evt-study-b',
+          title: 'Study Milk B',
+          dateIso: anchor.addDays(71).toIsoString(),
+          category: 'study',
+        );
+        repo.events.addAll(<CalendarEventEntity>[extraA, extraB]);
+        await calCtrl.loadAll();
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(CalendarMonthHeaderBar.optionsButtonKey));
+        await tester.pumpAndSettle();
+        final studyRow = find.byKey(
+          const ValueKey<String>('calendar_options_category_study'),
+        );
+        await tester.ensureVisible(studyRow);
+        await tester.pumpAndSettle();
+        await tester.tap(studyRow);
+        await tester.pumpAndSettle();
+        expect(find.text('Category: Study'), findsOneWidget);
+        expect(find.text('Study Milk A'), findsOneWidget);
+        expect(find.text('Study Milk B'), findsOneWidget);
+
+        await calCtrl.deleteEvent('evt-study-a');
+        await tester.pumpAndSettle();
+        expect(find.text('Category: Study'), findsOneWidget);
+        expect(find.text('Study Milk A'), findsNothing);
+        expect(find.text('Study Milk B'), findsOneWidget);
+        expect(find.text('Home Grocery Milk'), findsNothing);
+      },
+    );
+  });
 }

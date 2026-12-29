@@ -220,6 +220,18 @@ class _CalendarViewState extends State<CalendarView> {
 
   void _onCalendarStateChanged() => _syncFromController();
 
+  String _resolveEffectiveCategoryFilter(
+    String rawFilter,
+    Iterable<CalendarEventEntity> events,
+  ) {
+    if (rawFilter == 'all') return 'all';
+    final categoryOptions =
+        CalendarViewHelpers.buildCategoryFilterOptions(events);
+    return categoryOptions.any((opt) => opt.key == rawFilter)
+        ? rawFilter
+        : 'all';
+  }
+
   void _syncFromController({bool controllerSwapped = false}) {
     final state = widget.calendarController.state;
     final selected = state.selectedCalendarDate;
@@ -229,8 +241,36 @@ class _CalendarViewState extends State<CalendarView> {
         !identical(state.events, _lastObservedControllerEvents);
     if (eventsChanged || controllerSwapped) {
       _lastObservedControllerEvents = state.events;
-      if (_searchQuery.trim().isNotEmpty && mounted) {
+      final effectiveCategory = _resolveEffectiveCategoryFilter(
+        _categoryFilter,
+        state.events,
+      );
+      final categoryInvalidated = effectiveCategory != _categoryFilter;
+      final hasActiveSearch = _searchQuery.trim().isNotEmpty;
+      if (controllerSwapped) {
+        if (categoryInvalidated) {
+          _categoryFilter = effectiveCategory;
+        }
+        if (hasActiveSearch && mounted) {
+          _searchEventResults = const <CalendarEventEntity>[];
+          _searchErrorMessage = null;
+          _isSearchLoading = true;
+          unawaited(_runRepositorySearch(_searchQuery));
+        }
+      } else if (hasActiveSearch && mounted) {
+        setState(() {
+          if (categoryInvalidated) {
+            _categoryFilter = effectiveCategory;
+          }
+          _searchEventResults = const <CalendarEventEntity>[];
+          _searchErrorMessage = null;
+          _isSearchLoading = true;
+        });
         unawaited(_runRepositorySearch(_searchQuery));
+      } else if (categoryInvalidated && mounted) {
+        setState(() {
+          _categoryFilter = effectiveCategory;
+        });
       }
     }
     final systemChanged = system != _lastPrimarySystem;
@@ -347,8 +387,11 @@ class _CalendarViewState extends State<CalendarView> {
     final trimmed = rawValue.trim();
     if (trimmed.isEmpty) return;
     final requestId = ++_searchRequestId;
-    final activeCategory = _categoryFilter;
     final controller = widget.calendarController;
+    final activeCategory = _resolveEffectiveCategoryFilter(
+      _categoryFilter,
+      controller.state.events,
+    );
     try {
       final results = await controller.searchEvents(
         trimmed,
@@ -367,6 +410,7 @@ class _CalendarViewState extends State<CalendarView> {
     } catch (_) {
       if (!mounted || requestId != _searchRequestId) return;
       setState(() {
+        _searchEventResults = const <CalendarEventEntity>[];
         _isSearchLoading = false;
         _searchErrorMessage =
             'Unable to search saved calendar events. Please try again.';
@@ -377,6 +421,7 @@ class _CalendarViewState extends State<CalendarView> {
   void _retrySearch() {
     if (_searchQuery.trim().isEmpty) return;
     setState(() {
+      _searchEventResults = const <CalendarEventEntity>[];
       _isSearchLoading = true;
       _searchErrorMessage = null;
     });
