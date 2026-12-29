@@ -2530,6 +2530,157 @@ class DriftFinanceRepository implements IFinanceRepository {
   }
 
   @override
+  Future<MultiDebtSettlementBuildResult> recordMultiDebtSettlement({
+    required String settlementEntryId,
+    required String partyId,
+    required DebtType debtType,
+    required String settlementAssetAccountId,
+    required int repaymentPrincipalCents,
+    DebtAllocationStrategy strategy = DebtAllocationStrategy.oldestFirst,
+    List<ManualDebtAllocationInput>? manualAllocations,
+    int interestCents = 0,
+    String? interestAccountId,
+    int feeCents = 0,
+    String? feeAccountId,
+    String? feeCategoryId,
+    String? feeNote,
+    required String settlementDate,
+    required String description,
+    DateTime? createdAt,
+  }) async {
+    late MultiDebtSettlementBuildResult persistedResult;
+
+    await _db.transaction(() async {
+      await V6LedgerMigrator.ensureSystemControlAccounts(_db);
+
+      // Recompute authoritative balances from live allocations inside this
+      // transaction before planning/validating the new multi-loan settlement.
+      await V7LedgerHardener.reconcileAllDebtsV7(_db);
+
+      final accountRows = await _db.select(_db.accountsTable).get();
+      final entryRows = await _db.select(_db.journalEntriesTable).get();
+      final postingRows = await _db.select(_db.postingsTable).get();
+      final debtRows = await _db.select(_db.debtsTable).get();
+      final allocRows =
+          await _db.select(_db.settlementAllocationsTable).get();
+
+      final liveAccounts = accountRows.map(_mapAccountRow).toList();
+      final liveEntries = entryRows.map(_mapJournalEntryRow).toList();
+      final livePostings = postingRows
+          .map(
+            (r) => PostingModel(
+              id: r.id,
+              entryId: r.entryId,
+              accountId: r.accountId,
+              amountCents: r.amountCents,
+              direction: r.direction == 'debit'
+                  ? PostingDirection.debit
+                  : PostingDirection.credit,
+              accountMovementDate: r.accountMovementDate,
+              categoryId: r.categoryId,
+              note: r.note,
+            ),
+          )
+          .toList();
+      final liveDebts = debtRows.map(_mapDebtRow).toList();
+      final liveAllocations = allocRows
+          .map(
+            (r) => SettlementAllocationModel(
+              id: r.id,
+              settlementEntryId: r.settlementEntryId,
+              debtId: r.debtId,
+              allocatedCents: r.allocatedCents,
+              settlementDate: r.settlementDate,
+            ),
+          )
+          .toList();
+
+      await _assertSpendableEtbAccountsInTx(
+        <String>[settlementAssetAccountId.trim()],
+        roleLabel: 'Settlement account',
+      );
+
+      final built = DoubleEntryEngine.buildMultiDebtSettlement(
+        settlementEntryId: settlementEntryId,
+        partyId: partyId,
+        debtType: debtType,
+        settlementAssetAccountId: settlementAssetAccountId,
+        repaymentPrincipalCents: repaymentPrincipalCents,
+        debts: liveDebts,
+        entries: liveEntries,
+        postings: livePostings,
+        accounts: liveAccounts,
+        existingAllocations: liveAllocations,
+        strategy: strategy,
+        manualAllocations: manualAllocations,
+        interestCents: interestCents,
+        interestAccountId: interestAccountId,
+        feeCents: feeCents,
+        feeAccountId: feeAccountId,
+        feeCategoryId: feeCategoryId,
+        feeNote: feeNote,
+        settlementDate: settlementDate,
+        description: description,
+        createdAt: createdAt,
+      );
+
+      for (final planned in built.plan.allocations) {
+        await _assertEtbDebtInTx(
+          planned.debt.id,
+          debtOverride: planned.debt,
+        );
+      }
+
+      await _assertSpendableEtbAccountsInTx(
+        built.postings.map((p) => p.accountId),
+        roleLabel: 'Settlement account',
+      );
+
+      await _insertEntryAndPostingsInTx(built.entry, built.postings);
+
+      for (final alloc in built.allocations) {
+        await _db.into(_db.settlementAllocationsTable).insert(
+              SettlementAllocationsTableCompanion.insert(
+                id: alloc.id,
+                settlementEntryId: alloc.settlementEntryId,
+                debtId: alloc.debtId,
+                allocatedCents: alloc.allocatedCents,
+                settlementDate: alloc.settlementDate,
+              ),
+            );
+      }
+
+      await V7LedgerHardener.reconcileAllDebtsV7(_db);
+
+      final targetIds = built.allocations.map((a) => a.debtId).toList();
+      final updatedRows = await (_db.select(_db.debtsTable)
+            ..where((tbl) => tbl.id.isIn(targetIds)))
+          .get();
+      final updatedById = {
+        for (final row in updatedRows) row.id: _mapDebtRow(row),
+      };
+      final reconciledUpdatedDebts = <DebtModel>[
+        for (final alloc in built.allocations)
+          updatedById[alloc.debtId] ??
+              (throw DoubleEntryValidationError(
+                'Persisted debt "${alloc.debtId}" missing after '
+                'reconciliation.',
+              )),
+      ];
+
+      persistedResult = MultiDebtSettlementBuildResult(
+        entry: built.entry,
+        postings: built.postings,
+        allocations: built.allocations,
+        updatedDebts: List<DebtModel>.unmodifiable(reconciledUpdatedDebts),
+        plan: built.plan,
+      );
+    });
+
+    return persistedResult;
+  }
+
+  @override
   Future<SettlementAllocationModel> recordNonCashSettlement({
     required SettlementAllocationModel allocation,
     required JournalEntryModel settlementEntry,

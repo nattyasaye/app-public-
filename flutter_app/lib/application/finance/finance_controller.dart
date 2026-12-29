@@ -1648,6 +1648,59 @@ class FinanceController extends ChangeNotifier {
     }
   }
 
+  Future<MultiDebtSettlementBuildResult?> recordMultiDebtSettlement({
+    required String partyId,
+    required DebtType debtType,
+    required String settlementAssetAccountId,
+    required int repaymentPrincipalCents,
+    DebtAllocationStrategy strategy = DebtAllocationStrategy.oldestFirst,
+    List<ManualDebtAllocationInput>? manualAllocations,
+    int interestCents = 0,
+    int feeCents = 0,
+    String? feeCategoryId,
+    String? feeNote,
+    required String settlementDate,
+    required String description,
+    DateTime? createdAt,
+  }) async {
+    _state = _state.copyWith(clearError: true);
+    try {
+      _preflightAssertSpendableEtbAccountIfLoaded(
+        settlementAssetAccountId,
+        roleLabel: 'Settlement account',
+      );
+      final settlementEntryId = 'entry-settle-${_uuid.v4()}';
+      final result = await _repository.recordMultiDebtSettlement(
+        settlementEntryId: settlementEntryId,
+        partyId: partyId,
+        debtType: debtType,
+        settlementAssetAccountId: settlementAssetAccountId,
+        repaymentPrincipalCents: repaymentPrincipalCents,
+        strategy: strategy,
+        manualAllocations: manualAllocations,
+        interestCents: interestCents,
+        interestAccountId: interestCents > 0
+            ? (debtType == DebtType.payable
+                ? SystemControlAccounts.expense
+                : SystemControlAccounts.income)
+            : null,
+        feeCents: feeCents,
+        feeAccountId: feeCents > 0 ? SystemControlAccounts.expense : null,
+        feeCategoryId: feeCategoryId,
+        feeNote: feeNote,
+        settlementDate: settlementDate,
+        description: description,
+        createdAt: createdAt,
+      );
+      await _refreshAccountsAndLedger();
+      return result;
+    } catch (e) {
+      _state = _state.copyWith(errorMessage: e.toString());
+      notifyListeners();
+      return null;
+    }
+  }
+
   Future<bool> recordNonCashSettlement({
     required DebtModel debt,
     required int allocatedCents,

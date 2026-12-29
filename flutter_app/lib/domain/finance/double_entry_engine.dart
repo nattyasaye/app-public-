@@ -1013,6 +1013,114 @@ class SettlementAllocationModel {
       );
 }
 
+/// Strategy used to distribute one repayment across a person's eligible debts.
+enum DebtAllocationStrategy {
+  /// Default: allocate oldest outstanding debt first (date, createdAt, id).
+  oldestFirst,
+
+  /// Caller supplies explicit positive integer-cent amounts per debt ID.
+  manual,
+}
+
+/// Explicit per-debt principal allocation supplied by a caller in manual mode.
+class ManualDebtAllocationInput {
+  final String debtId;
+  final int allocatedCents;
+
+  const ManualDebtAllocationInput({
+    required this.debtId,
+    required this.allocatedCents,
+  });
+}
+
+/// Resolved allocation preview for a single eligible debt inside a repayment.
+class PlannedDebtAllocation {
+  final DebtModel debt;
+  final String originOccurrenceDate;
+  final int reconciledOutstandingBeforeCents;
+  final int allocatedCents;
+  final int remainingOutstandingAfterCents;
+  final DebtStatus resultingStatus;
+
+  const PlannedDebtAllocation({
+    required this.debt,
+    required this.originOccurrenceDate,
+    required this.reconciledOutstandingBeforeCents,
+    required this.allocatedCents,
+    required this.remainingOutstandingAfterCents,
+    required this.resultingStatus,
+  });
+}
+
+/// Validated allocation plan for settling one or more debts in one repayment.
+class MultiDebtSettlementPlan {
+  final String partyId;
+  final DebtType debtType;
+  final DebtAllocationStrategy strategy;
+  final int repaymentPrincipalCents;
+  final int totalEligibleOutstandingCents;
+  final int remainingPersonOutstandingCents;
+  final List<PlannedDebtAllocation> allocations;
+
+  const MultiDebtSettlementPlan({
+    required this.partyId,
+    required this.debtType,
+    required this.strategy,
+    required this.repaymentPrincipalCents,
+    required this.totalEligibleOutstandingCents,
+    required this.remainingPersonOutstandingCents,
+    required this.allocations,
+  });
+}
+
+/// Result of building one balanced settlement entry with 1..N debt allocations.
+class MultiDebtSettlementBuildResult {
+  final JournalEntryModel entry;
+  final List<PostingModel> postings;
+  final List<SettlementAllocationModel> allocations;
+  final List<DebtModel> updatedDebts;
+  final MultiDebtSettlementPlan plan;
+
+  const MultiDebtSettlementBuildResult({
+    required this.entry,
+    required this.postings,
+    required this.allocations,
+    required this.updatedDebts,
+    required this.plan,
+  });
+}
+
+/// Result of building a validated ETB third-party-paid expense entry and debt.
+class ThirdPartyPaidExpenseBuildResult {
+  final JournalEntryModel entry;
+  final List<PostingModel> postings;
+  final DebtModel debt;
+
+  const ThirdPartyPaidExpenseBuildResult({
+    required this.entry,
+    required this.postings,
+    required this.debt,
+  });
+}
+
+/// Result of building one receivable-funded expense settlement entry with
+/// 1..N receivable debt allocations.
+class ReceivableFundedExpenseBuildResult {
+  final JournalEntryModel entry;
+  final List<PostingModel> postings;
+  final List<SettlementAllocationModel> allocations;
+  final List<DebtModel> updatedDebts;
+  final MultiDebtSettlementPlan plan;
+
+  const ReceivableFundedExpenseBuildResult({
+    required this.entry,
+    required this.postings,
+    required this.allocations,
+    required this.updatedDebts,
+    required this.plan,
+  });
+}
+
 // ----------------------------------------------------------------------------
 // Double-Entry Engine & Calculation Formulas
 // ----------------------------------------------------------------------------
@@ -2246,6 +2354,10 @@ class DoubleEntryEngine {
       final isOpeningBalanceDebt = originDebt.sourceType == 'opening_balance' &&
           rawDeclaredCurrency != null &&
           rawDeclaredCurrency.isNotEmpty;
+      final isExplicitThirdPartyExpense =
+          originDebt.sourceType == thirdPartyExpenseSourceType &&
+              rawDeclaredCurrency != null &&
+              rawDeclaredCurrency.isNotEmpty;
 
       final List<SettlementAllocationModel> linkedAllocs =
           allocationsByDebtId != null
@@ -2373,6 +2485,65 @@ class DoubleEntryEngine {
         return res;
       }
 
+      if (isExplicitThirdPartyExpense) {
+        if (!_isCleanThirdPartyPaidExpenseStructure(
+          entryPostings,
+          accountById,
+        )) {
+          final res = EntryCurrencyClassification(
+            entryId: entry.id,
+            status: EntryCurrencyStatus.mixedOrAmbiguous,
+            reason:
+                'Third-party expense postings must strictly pair expense and payable control.',
+          );
+          if (!ignoreVoidFlag && cache != null) cache[entry.id] = res;
+          return res;
+        }
+        final tier = classifyCurrencyCode(rawDeclaredCurrency);
+        if (tier == CurrencyValidationTier.unverified) {
+          final res = EntryCurrencyClassification(
+            entryId: entry.id,
+            status: EntryCurrencyStatus.mixedOrAmbiguous,
+            reason:
+                'Third-party expense has missing or unverified currency code.',
+          );
+          if (!ignoreVoidFlag && cache != null) cache[entry.id] = res;
+          return res;
+        }
+        final declaredCurrency = normalizeCurrencyCode(rawDeclaredCurrency);
+        if (settlementCurrencies.isNotEmpty &&
+            settlementCurrencies.first != declaredCurrency) {
+          final res = EntryCurrencyClassification(
+            entryId: entry.id,
+            status: EntryCurrencyStatus.mixedOrAmbiguous,
+            touchedCurrencies: {
+              declaredCurrency,
+              settlementCurrencies.first,
+            },
+            reason:
+                'Third-party expense ($declaredCurrency) has conflicting settlement currency (${settlementCurrencies.first}).',
+          );
+          if (!ignoreVoidFlag && cache != null) cache[entry.id] = res;
+          return res;
+        }
+        final res = declaredCurrency == 'ETB'
+            ? EntryCurrencyClassification(
+                entryId: entry.id,
+                status: EntryCurrencyStatus.eligibleEtb,
+                nativeCurrencyCode: 'ETB',
+                touchedCurrencies: const {'ETB'},
+              )
+            : EntryCurrencyClassification(
+                entryId: entry.id,
+                status: EntryCurrencyStatus.excludedNonEtb,
+                nativeCurrencyCode: declaredCurrency,
+                touchedCurrencies: {declaredCurrency},
+                reason: 'Non-ETB ($declaredCurrency) third-party expense.',
+              );
+        if (!ignoreVoidFlag && cache != null) cache[entry.id] = res;
+        return res;
+      }
+
       if (settlementCurrencies.length == 1) {
         final sc = settlementCurrencies.first;
         final res = sc == 'ETB'
@@ -2412,7 +2583,11 @@ class DoubleEntryEngine {
         entryById != null) {
       final allocs = allocationsBySettlementEntryId[entry.id] ?? const [];
       if (allocs.isNotEmpty &&
-          _isCleanNonCashSettlementStructure(entryPostings, accountById)) {
+          (_isCleanNonCashSettlementStructure(entryPostings, accountById) ||
+              _isCleanReceivableExpenseSettlementStructure(
+                entryPostings,
+                accountById,
+              ))) {
         final originCurrencies = <String>{};
         for (final alloc in allocs) {
           final debt = debtById[alloc.debtId];
@@ -2598,6 +2773,71 @@ class DoubleEntryEngine {
     }
     return matchesDirection(DebtType.payable) ||
         matchesDirection(DebtType.receivable);
+  }
+
+  static bool _isNominalExpenseAccount(
+    AccountModel? acc,
+    String accountId,
+  ) {
+    if (_isLegacyClearingAccount(acc, accountId)) return false;
+    return accountId == SystemControlAccounts.expense ||
+        acc?.subType == AccountSubType.nominalExpense;
+  }
+
+  static bool _isCleanThirdPartyPaidExpenseStructure(
+    List<PostingModel> entryPostings,
+    Map<String, AccountModel> accountById,
+  ) {
+    if (entryPostings.length < 2) return false;
+    var expenseTotal = 0;
+    var payableTotal = 0;
+    for (final p in entryPostings) {
+      if (p.amountCents <= 0) return false;
+      final acc = accountById[p.accountId];
+      if (_isLegacyClearingAccount(acc, p.accountId)) return false;
+      if (_isNominalExpenseAccount(acc, p.accountId)) {
+        if (p.direction != PostingDirection.debit) return false;
+        expenseTotal += p.amountCents;
+      } else if (_isDebtControlAccount(
+        acc,
+        p.accountId,
+        expectedDebtType: DebtType.payable,
+      )) {
+        if (p.direction != PostingDirection.credit) return false;
+        payableTotal += p.amountCents;
+      } else {
+        return false;
+      }
+    }
+    return expenseTotal > 0 && expenseTotal == payableTotal;
+  }
+
+  static bool _isCleanReceivableExpenseSettlementStructure(
+    List<PostingModel> entryPostings,
+    Map<String, AccountModel> accountById,
+  ) {
+    if (entryPostings.length < 2) return false;
+    var expenseTotal = 0;
+    var receivableTotal = 0;
+    for (final p in entryPostings) {
+      if (p.amountCents <= 0) return false;
+      final acc = accountById[p.accountId];
+      if (_isLegacyClearingAccount(acc, p.accountId)) return false;
+      if (_isNominalExpenseAccount(acc, p.accountId)) {
+        if (p.direction != PostingDirection.debit) return false;
+        expenseTotal += p.amountCents;
+      } else if (_isDebtControlAccount(
+        acc,
+        p.accountId,
+        expectedDebtType: DebtType.receivable,
+      )) {
+        if (p.direction != PostingDirection.credit) return false;
+        receivableTotal += p.amountCents;
+      } else {
+        return false;
+      }
+    }
+    return expenseTotal > 0 && expenseTotal == receivableTotal;
   }
 
   /// Classifies a single journal entry by currency compatibility across its financial legs & lineage.
@@ -3965,6 +4205,401 @@ class DoubleEntryEngine {
     return {'entry': entry, 'postings': postings, 'debt': debt};
   }
 
+  /// Canonical `DebtModel.sourceType` value for newly recorded expenses paid
+  /// directly by another person on the user's behalf.
+  static const String thirdPartyExpenseSourceType = 'third_party_expense';
+
+  static String _validateExpenseCategoryAndAccount({
+    required String categoryId,
+    required String expenseAccountId,
+    required String counterpartAccountId,
+    List<AccountModel>? accounts,
+    List<TransactionCategoryModel>? categories,
+  }) {
+    final cleanCategoryId = categoryId.trim();
+    if (cleanCategoryId.isEmpty) {
+      throw DoubleEntryValidationError('Expense categoryId is required.');
+    }
+    final cleanExpenseAccountId = expenseAccountId.trim();
+    if (cleanExpenseAccountId.isEmpty) {
+      throw DoubleEntryValidationError('expenseAccountId is required.');
+    }
+    if (cleanExpenseAccountId == SystemControlAccounts.legacyOffset ||
+        cleanExpenseAccountId == counterpartAccountId) {
+      throw DoubleEntryValidationError(
+        'Expense account "$cleanExpenseAccountId" is invalid for this entry.',
+      );
+    }
+
+    if (accounts != null) {
+      assertEtbPostingAccounts(
+        accounts: accounts,
+        accountIds: <String?>[cleanExpenseAccountId],
+        roleLabels: const <String>['Expense account'],
+      );
+      final accountById = {for (final a in accounts) a.id: a};
+      final expAcc = accountById[cleanExpenseAccountId];
+      if (!_isNominalExpenseAccount(expAcc, cleanExpenseAccountId)) {
+        throw DoubleEntryValidationError(
+          'Expense account "$cleanExpenseAccountId" must be a nominal expense '
+          'account.',
+        );
+      }
+    } else if (cleanExpenseAccountId != SystemControlAccounts.expense &&
+        SystemControlAccounts.isSystemControlId(cleanExpenseAccountId)) {
+      throw DoubleEntryValidationError(
+        'Expense account "$cleanExpenseAccountId" cannot be used as an '
+        'expense posting account.',
+      );
+    }
+
+    final resolvedCategoryId = resolveCanonicalCategoryId(cleanCategoryId);
+    if (categories != null) {
+      TransactionCategoryModel? matched;
+      for (final c in categories) {
+        if (c.id == cleanCategoryId || c.id == resolvedCategoryId) {
+          matched = c;
+          break;
+        }
+      }
+      if (matched == null) {
+        throw DoubleEntryValidationError(
+          'Expense category "$cleanCategoryId" was not found.',
+        );
+      }
+      if (matched.isArchived) {
+        throw DoubleEntryValidationError(
+          'Expense category "$cleanCategoryId" is archived.',
+        );
+      }
+      if (matched.type.trim().toLowerCase() != 'expense') {
+        throw DoubleEntryValidationError(
+          'Category "$cleanCategoryId" must have type "expense", got '
+          '"${matched.type}".',
+        );
+      }
+      return matched.id;
+    }
+
+    return resolvedCategoryId;
+  }
+
+  /// Stage 2A.3.1 (Scenario A): Builds a strictly validated ETB expense paid
+  /// directly by another person on the user's behalf.
+  ///
+  /// Accounting:
+  /// - One `EntryType.debtIssuance` entry dated on [occurrenceDate].
+  /// - Dr nominal expense account (`categoryId`) for [amountCents].
+  /// - Cr payable control account for [amountCents].
+  /// - Zero cash, bank, mobile-money, or income postings.
+  /// - Creates one active ETB `DebtType.payable` debt linked to the entry with
+  ///   `sourceType == thirdPartyExpenseSourceType`.
+  static ThirdPartyPaidExpenseBuildResult buildValidatedThirdPartyPaidExpense({
+    required String entryId,
+    required String debtId,
+    required String partyId,
+    required int amountCents,
+    required String occurrenceDate,
+    required String description,
+    required String categoryId,
+    String expenseAccountId = SystemControlAccounts.expense,
+    String payableAccountId = SystemControlAccounts.payable,
+    List<AccountModel>? accounts,
+    List<TransactionCategoryModel>? categories,
+    String currencyCode = 'ETB',
+    String? dueDate,
+    String? sourceRef,
+    String? notes,
+    DateTime? createdAt,
+  }) {
+    final cleanEntryId = entryId.trim();
+    if (cleanEntryId.isEmpty) {
+      throw DoubleEntryValidationError('entryId is required.');
+    }
+    final cleanDebtId = debtId.trim();
+    if (cleanDebtId.isEmpty) {
+      throw DoubleEntryValidationError('debtId is required.');
+    }
+    final cleanPartyId = partyId.trim();
+    if (cleanPartyId.isEmpty) {
+      throw DoubleEntryValidationError(
+        'Payable debts require an assigned party.',
+      );
+    }
+    if (amountCents <= 0) {
+      throw DoubleEntryValidationError(
+        'Third-party expense amount must be positive, got $amountCents.',
+      );
+    }
+    final occCal = CalendarDate.tryParse(occurrenceDate.trim());
+    if (occCal == null) {
+      throw DoubleEntryValidationError(
+        'Occurrence date must be a valid YYYY-MM-DD date.',
+      );
+    }
+    String? cleanDueDate;
+    if (dueDate != null && dueDate.trim().isNotEmpty) {
+      final dueCal = CalendarDate.tryParse(dueDate.trim());
+      if (dueCal == null) {
+        throw DoubleEntryValidationError(
+          'Due date must be a valid YYYY-MM-DD date.',
+        );
+      }
+      cleanDueDate = dueCal.toIsoString();
+    }
+    final cleanDescription = description.trim();
+    if (cleanDescription.isEmpty) {
+      throw DoubleEntryValidationError(
+        'Third-party expense description is required.',
+      );
+    }
+    final normCurrency = normalizeCurrencyCode(currencyCode);
+    if (!isEtb(normCurrency)) {
+      throw DoubleEntryValidationError(
+        'First-release reporting supports ETB writes only; got '
+        '"${normCurrency.isEmpty ? 'EMPTY' : normCurrency}".',
+      );
+    }
+    final cleanPayableAccountId = payableAccountId.trim();
+    if (cleanPayableAccountId.isEmpty ||
+        cleanPayableAccountId == SystemControlAccounts.legacyOffset ||
+        cleanPayableAccountId != SystemControlAccounts.payable) {
+      throw DoubleEntryValidationError(
+        'Payable account "$cleanPayableAccountId" must be the payable control '
+        'account.',
+      );
+    }
+    final resolvedCategoryId = _validateExpenseCategoryAndAccount(
+      categoryId: categoryId,
+      expenseAccountId: expenseAccountId,
+      counterpartAccountId: cleanPayableAccountId,
+      accounts: accounts,
+      categories: categories,
+    );
+    final cleanExpenseAccountId = expenseAccountId.trim();
+    final occIso = occCal.toIsoString();
+    final effectiveCreatedAt = (createdAt ?? EthiopiaClock.nowUtc()).toUtc();
+    final cleanNotes =
+        (notes != null && notes.trim().isNotEmpty) ? notes.trim() : null;
+    final cleanSourceRef = (sourceRef != null && sourceRef.trim().isNotEmpty)
+        ? sourceRef.trim()
+        : null;
+
+    final entry = JournalEntryModel(
+      id: cleanEntryId,
+      entryType: EntryType.debtIssuance,
+      description: cleanDescription,
+      occurrenceDate: occIso,
+      createdAt: effectiveCreatedAt,
+    );
+
+    final postings = <PostingModel>[
+      PostingModel(
+        id: '$cleanEntryId-dr-exp',
+        entryId: cleanEntryId,
+        accountId: cleanExpenseAccountId,
+        amountCents: amountCents,
+        direction: PostingDirection.debit,
+        accountMovementDate: occIso,
+        categoryId: resolvedCategoryId,
+        note: cleanNotes,
+      ),
+      PostingModel(
+        id: '$cleanEntryId-cr-payable',
+        entryId: cleanEntryId,
+        accountId: cleanPayableAccountId,
+        amountCents: amountCents,
+        direction: PostingDirection.credit,
+        accountMovementDate: occIso,
+        note: cleanNotes,
+      ),
+    ];
+
+    validateBalancedEntry(postings);
+
+    final debt = DebtModel(
+      id: cleanDebtId,
+      originEntryId: cleanEntryId,
+      partyId: cleanPartyId,
+      debtType: DebtType.payable,
+      principalCents: amountCents,
+      outstandingCents: amountCents,
+      dueDate: cleanDueDate,
+      description: cleanDescription,
+      sourceType: thirdPartyExpenseSourceType,
+      sourceRef: cleanSourceRef,
+      notes: cleanNotes,
+      currencyCode: 'ETB',
+      status: DebtStatus.active,
+      createdAt: effectiveCreatedAt,
+      updatedAt: effectiveCreatedAt,
+    );
+
+    return ThirdPartyPaidExpenseBuildResult(
+      entry: entry,
+      postings: List<PostingModel>.unmodifiable(postings),
+      debt: debt,
+    );
+  }
+
+  /// Stage 2A.3.1 (Scenario B): Builds one balanced settlement entry recording
+  /// an expense funded purely by offsetting one or more active ETB receivables
+  /// belonging to [partyId].
+  ///
+  /// Accounting:
+  /// - One `EntryType.settlement` entry dated on [expenseDate].
+  /// - Dr nominal expense account (`categoryId`) for [expenseAmountCents].
+  /// - Cr receivable control account for [expenseAmountCents].
+  /// - Zero cash, bank, mobile-money, income, equity, or payable postings.
+  /// - Reuses [planDebtSettlementAllocations] and [buildMultiDebtAllocationId]
+  ///   so single-loan, oldest-first, and manual multi-loan allocation share one
+  ///   canonical validation and reconciliation engine.
+  static ReceivableFundedExpenseBuildResult buildReceivableFundedExpense({
+    required String settlementEntryId,
+    required String partyId,
+    required int expenseAmountCents,
+    required String expenseDate,
+    required String description,
+    required String categoryId,
+    required List<DebtModel> debts,
+    required List<JournalEntryModel> entries,
+    required List<PostingModel> postings,
+    required List<AccountModel> accounts,
+    List<SettlementAllocationModel> existingAllocations = const [],
+    DebtAllocationStrategy strategy = DebtAllocationStrategy.oldestFirst,
+    List<ManualDebtAllocationInput>? manualAllocations,
+    List<TransactionCategoryModel>? categories,
+    String expenseAccountId = SystemControlAccounts.expense,
+    String receivableAccountId = SystemControlAccounts.receivable,
+    String? note,
+    DateTime? createdAt,
+  }) {
+    final cleanEntryId = settlementEntryId.trim();
+    if (cleanEntryId.isEmpty) {
+      throw DoubleEntryValidationError('settlementEntryId is required.');
+    }
+    final cleanDescription = description.trim();
+    if (cleanDescription.isEmpty) {
+      throw DoubleEntryValidationError(
+        'Receivable-funded expense description is required.',
+      );
+    }
+    final expCal = CalendarDate.tryParse(expenseDate.trim());
+    if (expCal == null) {
+      throw DoubleEntryValidationError(
+        'Expense date must be a valid YYYY-MM-DD date.',
+      );
+    }
+    final cleanReceivableAccountId = receivableAccountId.trim();
+    if (cleanReceivableAccountId.isEmpty ||
+        cleanReceivableAccountId == SystemControlAccounts.legacyOffset ||
+        cleanReceivableAccountId != SystemControlAccounts.receivable) {
+      throw DoubleEntryValidationError(
+        'Receivable account "$cleanReceivableAccountId" must be the receivable '
+        'control account.',
+      );
+    }
+    final resolvedCategoryId = _validateExpenseCategoryAndAccount(
+      categoryId: categoryId,
+      expenseAccountId: expenseAccountId,
+      counterpartAccountId: cleanReceivableAccountId,
+      accounts: accounts,
+      categories: categories,
+    );
+    final cleanExpenseAccountId = expenseAccountId.trim();
+
+    final plan = planDebtSettlementAllocations(
+      partyId: partyId,
+      debtType: DebtType.receivable,
+      repaymentPrincipalCents: expenseAmountCents,
+      debts: debts,
+      entries: entries,
+      postings: postings,
+      accounts: accounts,
+      existingAllocations: existingAllocations,
+      strategy: strategy,
+      manualAllocations: manualAllocations,
+    );
+
+    final expIso = expCal.toIsoString();
+    final effectiveCreatedAt = (createdAt ?? EthiopiaClock.nowUtc()).toUtc();
+    final cleanNote =
+        (note != null && note.trim().isNotEmpty) ? note.trim() : null;
+
+    final entry = JournalEntryModel(
+      id: cleanEntryId,
+      entryType: EntryType.settlement,
+      description: cleanDescription,
+      occurrenceDate: expIso,
+      createdAt: effectiveCreatedAt,
+    );
+
+    final builtPostings = <PostingModel>[
+      PostingModel(
+        id: '$cleanEntryId-dr-exp',
+        entryId: cleanEntryId,
+        accountId: cleanExpenseAccountId,
+        amountCents: expenseAmountCents,
+        direction: PostingDirection.debit,
+        accountMovementDate: expIso,
+        categoryId: resolvedCategoryId,
+        note: cleanNote,
+      ),
+      PostingModel(
+        id: '$cleanEntryId-cr-rec',
+        entryId: cleanEntryId,
+        accountId: cleanReceivableAccountId,
+        amountCents: expenseAmountCents,
+        direction: PostingDirection.credit,
+        accountMovementDate: expIso,
+        note: cleanNote,
+      ),
+    ];
+
+    validateBalancedEntry(builtPostings);
+
+    final builtAllocations = <SettlementAllocationModel>[];
+    final builtAllocationIds = <String>{};
+    final updatedDebts = <DebtModel>[];
+
+    for (final item in plan.allocations) {
+      final allocId = buildMultiDebtAllocationId(
+        settlementEntryId: cleanEntryId,
+        debtId: item.debt.id,
+      );
+      if (!builtAllocationIds.add(allocId)) {
+        throw DoubleEntryValidationError(
+          'Duplicate generated allocation ID "$allocId".',
+        );
+      }
+      builtAllocations.add(
+        SettlementAllocationModel(
+          id: allocId,
+          settlementEntryId: cleanEntryId,
+          debtId: item.debt.id,
+          allocatedCents: item.allocatedCents,
+          settlementDate: expIso,
+        ),
+      );
+      updatedDebts.add(
+        item.debt.copyWith(
+          outstandingCents: item.remainingOutstandingAfterCents,
+          status: item.resultingStatus,
+          updatedAt: effectiveCreatedAt,
+        ),
+      );
+    }
+
+    return ReceivableFundedExpenseBuildResult(
+      entry: entry,
+      postings: List<PostingModel>.unmodifiable(builtPostings),
+      allocations:
+          List<SettlementAllocationModel>.unmodifiable(builtAllocations),
+      updatedDebts: List<DebtModel>.unmodifiable(updatedDebts),
+      plan: plan,
+    );
+  }
+
   /// Independent receivable issuance (e.g. a split SMS portion advanced/lent)
   /// with optional bank transfer fee borne strictly by the user (`cat-fees`).
   ///
@@ -4824,13 +5459,356 @@ class DoubleEntryEngine {
     );
   }
 
-  /// Example E: Debt Settlement with optional separate interest and settlement fee.
-  static Map<String, dynamic> buildDebtSettlement({
+  /// Generates a deterministic, collision-free allocation ID for a
+  /// `(settlementEntryId, debtId)` pair inside a multi-debt settlement.
+  ///
+  /// Uses percent-encoding with a `:` separator so distinct ID pairs cannot
+  /// collide regardless of delimiters inside either identifier.
+  static String buildMultiDebtAllocationId({
     required String settlementEntryId,
-    required DebtModel debt,
+    required String debtId,
+  }) {
+    final cleanEntryId = settlementEntryId.trim();
+    final cleanDebtId = debtId.trim();
+    if (cleanEntryId.isEmpty) {
+      throw DoubleEntryValidationError('settlementEntryId is required.');
+    }
+    if (cleanDebtId.isEmpty) {
+      throw DoubleEntryValidationError('debtId is required.');
+    }
+    return 'alloc-${Uri.encodeComponent(cleanEntryId)}'
+        ':${Uri.encodeComponent(cleanDebtId)}';
+  }
+
+  /// Plans and validates distributing [repaymentPrincipalCents] across one or
+  /// more eligible ETB debts belonging to [partyId] with type [debtType].
+  ///
+  /// Rules:
+  /// - [DebtAllocationStrategy.oldestFirst] (default) orders eligible debts
+  ///   deterministically by original occurrence date ascending, then
+  ///   `createdAt` UTC ascending, then `debt.id` ascending.
+  /// - [DebtAllocationStrategy.manual] validates caller-supplied allocations:
+  ///   non-empty, unique debt IDs, positive integer cents, exact sum equal to
+  ///   [repaymentPrincipalCents], same party, compatible debt type, active and
+  ///   ETB-eligible, and never exceeding reconciled outstanding balances.
+  /// - Existing voided/written-off/settled debts and historical NULL-currency
+  ///   or non-ETB debts are never allocated against.
+  static MultiDebtSettlementPlan planDebtSettlementAllocations({
+    required String partyId,
+    required DebtType debtType,
+    required int repaymentPrincipalCents,
+    required List<DebtModel> debts,
+    required List<JournalEntryModel> entries,
+    required List<PostingModel> postings,
+    required List<AccountModel> accounts,
+    List<SettlementAllocationModel> existingAllocations = const [],
+    DebtAllocationStrategy strategy = DebtAllocationStrategy.oldestFirst,
+    List<ManualDebtAllocationInput>? manualAllocations,
+  }) {
+    final cleanPartyId = partyId.trim();
+    if (cleanPartyId.isEmpty) {
+      throw DoubleEntryValidationError(
+        'A valid person/party ID is required for debt settlement allocation.',
+      );
+    }
+    if (repaymentPrincipalCents <= 0) {
+      throw DoubleEntryValidationError(
+        'Repayment principal must be positive, got $repaymentPrincipalCents.',
+      );
+    }
+    if (strategy == DebtAllocationStrategy.oldestFirst &&
+        manualAllocations != null &&
+        manualAllocations.isNotEmpty) {
+      throw DoubleEntryValidationError(
+        'Manual allocations cannot be provided when strategy is oldestFirst.',
+      );
+    }
+    if (strategy == DebtAllocationStrategy.manual &&
+        (manualAllocations == null || manualAllocations.isEmpty)) {
+      throw DoubleEntryValidationError(
+        'At least one manual allocation is required in manual mode.',
+      );
+    }
+
+    final entryById = {for (final e in entries) e.id: e};
+    final voidedEntryIds = {
+      for (final e in entries)
+        if (e.isVoided) e.id,
+    };
+    final debtById = {for (final d in debts) d.id: d};
+    final allocsByDebtId = <String, List<SettlementAllocationModel>>{};
+    for (final alloc in existingAllocations) {
+      allocsByDebtId
+          .putIfAbsent(alloc.debtId, () => <SettlementAllocationModel>[])
+          .add(alloc);
+    }
+    final classifications = classifyAllEntries(
+      accounts: accounts,
+      entries: entries,
+      postings: postings,
+      debts: debts,
+      allocations: existingAllocations,
+    );
+
+    bool isDebtEligibleEtb(DebtModel debt, JournalEntryModel? originEntry) {
+      if (originEntry == null || originEntry.isVoided) return false;
+      final explicitCode = debt.currencyCode;
+      if (explicitCode != null && explicitCode.trim().isNotEmpty) {
+        if (!isEtb(explicitCode)) return false;
+      }
+      final originClass = classifications[debt.originEntryId];
+      return originClass != null && originClass.isEligibleEtb;
+    }
+
+    String resolveOriginOccurrenceDate(JournalEntryModel originEntry) {
+      final raw = originEntry.occurrenceDate.trim();
+      final parsed = CalendarDate.tryParse(raw);
+      return parsed != null ? parsed.toIsoString() : raw;
+    }
+
+    int reconcileOutstanding(DebtModel debt, JournalEntryModel? originEntry) {
+      final originVoided = originEntry == null || originEntry.isVoided;
+      final linkedWriteOffId = debt.writeOffEntryId;
+      final writeOffEntry =
+          linkedWriteOffId == null ? null : entryById[linkedWriteOffId];
+      final writeOffActive = writeOffEntry != null && !writeOffEntry.isVoided;
+      final isLegacyWrittenOffWithoutLink =
+          linkedWriteOffId == null && debt.status == DebtStatus.writtenOff;
+      final isWrittenOff = writeOffActive || isLegacyWrittenOffWithoutLink;
+      if (originVoided || isWrittenOff) {
+        return 0;
+      }
+      final debtAllocs = allocsByDebtId[debt.id] ?? const [];
+      if (debtAllocs.isNotEmpty) {
+        final activePaid = debtAllocs
+            .where((a) => !voidedEntryIds.contains(a.settlementEntryId))
+            .fold<int>(0, (sum, a) => sum + a.allocatedCents);
+        return max(0, debt.principalCents - activePaid);
+      }
+      return min(max(0, debt.outstandingCents), max(0, debt.principalCents));
+    }
+
+    bool isDebtInactiveOrWrittenOff(
+      DebtModel debt,
+      JournalEntryModel? originEntry,
+    ) {
+      if (debt.status != DebtStatus.active) return true;
+      if (originEntry == null || originEntry.isVoided) return true;
+      final linkedWriteOffId = debt.writeOffEntryId;
+      if (linkedWriteOffId != null) {
+        final writeOffEntry = entryById[linkedWriteOffId];
+        if (writeOffEntry != null && !writeOffEntry.isVoided) return true;
+      }
+      return false;
+    }
+
+    final eligibleCandidates = <_EligibleDebtCandidate>[];
+    var totalEligibleOutstandingCents = 0;
+
+    for (final debt in debts) {
+      if (debt.partyId != cleanPartyId) continue;
+      if (debt.debtType != debtType) continue;
+      final originEntry = entryById[debt.originEntryId];
+      if (isDebtInactiveOrWrittenOff(debt, originEntry)) continue;
+      if (!isDebtEligibleEtb(debt, originEntry)) continue;
+      final reconciled = reconcileOutstanding(debt, originEntry);
+      if (reconciled <= 0) continue;
+      eligibleCandidates.add(
+        _EligibleDebtCandidate(
+          debt: debt,
+          originOccurrenceDate: resolveOriginOccurrenceDate(originEntry!),
+          reconciledOutstandingCents: reconciled,
+        ),
+      );
+      totalEligibleOutstandingCents += reconciled;
+    }
+
+    eligibleCandidates.sort(_compareOldestOutstandingFirst);
+
+    final planned = <PlannedDebtAllocation>[];
+    if (strategy == DebtAllocationStrategy.oldestFirst) {
+      if (eligibleCandidates.isEmpty) {
+        throw DoubleEntryValidationError(
+          'No eligible active ETB debts found for party "$cleanPartyId" '
+          'and type "${debtType.name}".',
+        );
+      }
+      if (repaymentPrincipalCents > totalEligibleOutstandingCents) {
+        throw DoubleEntryValidationError(
+          'Overpayment rejected: repayment $repaymentPrincipalCents exceeds '
+          'total eligible outstanding $totalEligibleOutstandingCents.',
+        );
+      }
+      var remaining = repaymentPrincipalCents;
+      for (final candidate in eligibleCandidates) {
+        if (remaining <= 0) break;
+        final allocated = min(remaining, candidate.reconciledOutstandingCents);
+        if (allocated <= 0) continue;
+        final after = candidate.reconciledOutstandingCents - allocated;
+        planned.add(
+          PlannedDebtAllocation(
+            debt: candidate.debt,
+            originOccurrenceDate: candidate.originOccurrenceDate,
+            reconciledOutstandingBeforeCents:
+                candidate.reconciledOutstandingCents,
+            allocatedCents: allocated,
+            remainingOutstandingAfterCents: after,
+            resultingStatus:
+                after == 0 ? DebtStatus.settled : DebtStatus.active,
+          ),
+        );
+        remaining -= allocated;
+      }
+      if (remaining != 0) {
+        throw DoubleEntryValidationError(
+          'Allocation incomplete: unallocated remainder $remaining cents.',
+        );
+      }
+    } else {
+      final seenDebtIds = <String>{};
+      var manualSum = 0;
+      for (final input in manualAllocations!) {
+        final cleanDebtId = input.debtId.trim();
+        if (cleanDebtId.isEmpty) {
+          throw DoubleEntryValidationError(
+            'Manual allocation debt ID cannot be empty.',
+          );
+        }
+        if (!seenDebtIds.add(cleanDebtId)) {
+          throw DoubleEntryValidationError(
+            'Duplicate debt ID "$cleanDebtId" in manual allocations.',
+          );
+        }
+        if (input.allocatedCents <= 0) {
+          throw DoubleEntryValidationError(
+            'Allocation for debt "$cleanDebtId" must be positive, '
+            'got ${input.allocatedCents}.',
+          );
+        }
+        final debt = debtById[cleanDebtId];
+        if (debt == null) {
+          throw DoubleEntryValidationError(
+            'Referenced debt "$cleanDebtId" not found.',
+          );
+        }
+        if (debt.partyId != cleanPartyId) {
+          throw DoubleEntryValidationError(
+            'Cross-person allocation rejected: debt "$cleanDebtId" does not '
+            'belong to party "$cleanPartyId".',
+          );
+        }
+        if (debt.debtType != debtType) {
+          throw DoubleEntryValidationError(
+            'Incompatible debt type for "$cleanDebtId": expected '
+            '"${debtType.name}", got "${debt.debtType.name}".',
+          );
+        }
+        final originEntry = entryById[debt.originEntryId];
+        if (debt.status != DebtStatus.active) {
+          throw DoubleEntryValidationError(
+            'Cannot settle debt "$cleanDebtId" in status '
+            '"${debt.status.name}".',
+          );
+        }
+        if (originEntry == null || originEntry.isVoided) {
+          throw DoubleEntryValidationError(
+            'Cannot settle debt "$cleanDebtId" because its origin entry is '
+            'missing or voided.',
+          );
+        }
+        if (isDebtInactiveOrWrittenOff(debt, originEntry)) {
+          throw DoubleEntryValidationError(
+            'Cannot settle debt "$cleanDebtId" because it has an active '
+            'write-off.',
+          );
+        }
+        if (!isDebtEligibleEtb(debt, originEntry)) {
+          throw DoubleEntryValidationError(
+            'Debt "$cleanDebtId" is not eligible for ETB settlement '
+            '(non-ETB or unverified historical currency).',
+          );
+        }
+        final reconciled = reconcileOutstanding(debt, originEntry);
+        if (reconciled <= 0) {
+          throw DoubleEntryValidationError(
+            'Cannot settle debt "$cleanDebtId": reconciled outstanding balance '
+            'is 0.',
+          );
+        }
+        if (input.allocatedCents > reconciled) {
+          throw DoubleEntryValidationError(
+            'Over-allocation rejected for debt "$cleanDebtId": '
+            '${input.allocatedCents} exceeds reconciled outstanding '
+            '$reconciled.',
+          );
+        }
+        manualSum += input.allocatedCents;
+        final after = reconciled - input.allocatedCents;
+        planned.add(
+          PlannedDebtAllocation(
+            debt: debt,
+            originOccurrenceDate: resolveOriginOccurrenceDate(originEntry),
+            reconciledOutstandingBeforeCents: reconciled,
+            allocatedCents: input.allocatedCents,
+            remainingOutstandingAfterCents: after,
+            resultingStatus:
+                after == 0 ? DebtStatus.settled : DebtStatus.active,
+          ),
+        );
+      }
+      if (manualSum != repaymentPrincipalCents) {
+        throw DoubleEntryValidationError(
+          'Manual allocations sum ($manualSum) must exactly equal '
+          'repayment principal ($repaymentPrincipalCents).',
+        );
+      }
+    }
+
+    return MultiDebtSettlementPlan(
+      partyId: cleanPartyId,
+      debtType: debtType,
+      strategy: strategy,
+      repaymentPrincipalCents: repaymentPrincipalCents,
+      totalEligibleOutstandingCents: totalEligibleOutstandingCents,
+      remainingPersonOutstandingCents:
+          totalEligibleOutstandingCents - repaymentPrincipalCents,
+      allocations: List<PlannedDebtAllocation>.unmodifiable(planned),
+    );
+  }
+
+  static int _compareOldestOutstandingFirst(
+    _EligibleDebtCandidate a,
+    _EligibleDebtCandidate b,
+  ) {
+    final dateCmp = a.originOccurrenceDate.compareTo(b.originOccurrenceDate);
+    if (dateCmp != 0) return dateCmp;
+    final createdCmp =
+        a.debt.createdAt.toUtc().compareTo(b.debt.createdAt.toUtc());
+    if (createdCmp != 0) return createdCmp;
+    return a.debt.id.compareTo(b.debt.id);
+  }
+
+  /// Builds one balanced cash settlement journal entry distributing
+  /// [repaymentPrincipalCents] across one or more eligible ETB debts belonging
+  /// to [partyId].
+  ///
+  /// Reuses the same double-entry posting direction as [buildDebtSettlement]:
+  /// - Collecting a receivable: Dr settlement asset account, Cr receivables.
+  /// - Paying back a payable: Dr payables, Cr settlement asset account.
+  static MultiDebtSettlementBuildResult buildMultiDebtSettlement({
+    required String settlementEntryId,
+    required String partyId,
+    required DebtType debtType,
     required String settlementAssetAccountId,
-    required String debtAccountId, // Receivable (Asset) or Payable (Liability)
-    required int allocatedPrincipalCents,
+    required int repaymentPrincipalCents,
+    required List<DebtModel> debts,
+    required List<JournalEntryModel> entries,
+    required List<PostingModel> postings,
+    required List<AccountModel> accounts,
+    List<SettlementAllocationModel> existingAllocations = const [],
+    DebtAllocationStrategy strategy = DebtAllocationStrategy.oldestFirst,
+    List<ManualDebtAllocationInput>? manualAllocations,
+    String? debtAccountId,
     int interestCents = 0,
     String? interestAccountId,
     int feeCents = 0,
@@ -4839,21 +5817,20 @@ class DoubleEntryEngine {
     String? feeNote,
     required String settlementDate,
     required String description,
+    DateTime? createdAt,
   }) {
-    if (debt.status != DebtStatus.active) {
-      throw DoubleEntryValidationError(
-        'Cannot settle debt in status "${debt.status.name}".',
-      );
+    final cleanEntryId = settlementEntryId.trim();
+    if (cleanEntryId.isEmpty) {
+      throw DoubleEntryValidationError('settlementEntryId is required.');
     }
-    if (allocatedPrincipalCents <= 0) {
-      throw DoubleEntryValidationError(
-        'Allocated principal must be positive, got $allocatedPrincipalCents.',
-      );
+    final cleanDescription = description.trim();
+    if (cleanDescription.isEmpty) {
+      throw DoubleEntryValidationError('Settlement description is required.');
     }
-    if (allocatedPrincipalCents > debt.outstandingCents) {
+    final setCal = CalendarDate.tryParse(settlementDate.trim());
+    if (setCal == null) {
       throw DoubleEntryValidationError(
-        'Over-allocation rejected: $allocatedPrincipalCents exceeds '
-        'outstanding ${debt.outstandingCents}.',
+        'Settlement date must be a valid YYYY-MM-DD date.',
       );
     }
     if (interestCents < 0 || feeCents < 0) {
@@ -4861,17 +5838,144 @@ class DoubleEntryEngine {
         'Interest and fee cents must be non-negative.',
       );
     }
-    if (interestCents > 0 && interestAccountId == null) {
+    if (interestCents > 0 &&
+        (interestAccountId == null || interestAccountId.trim().isEmpty)) {
       throw DoubleEntryValidationError(
         'interestAccountId is required when interestCents > 0.',
       );
     }
-    if (feeCents > 0 && feeAccountId == null) {
+    if (feeCents > 0 &&
+        (feeAccountId == null || feeAccountId.trim().isEmpty)) {
       throw DoubleEntryValidationError(
         'feeAccountId is required when feeCents > 0.',
       );
     }
 
+    final expectedControlAccountId = debtType == DebtType.payable
+        ? SystemControlAccounts.payable
+        : SystemControlAccounts.receivable;
+    final resolvedDebtAccountId =
+        (debtAccountId != null && debtAccountId.trim().isNotEmpty)
+            ? debtAccountId.trim()
+            : expectedControlAccountId;
+    final resolvedAssetAccountId = settlementAssetAccountId.trim();
+    final resolvedInterestAccountId = interestAccountId?.trim();
+    final resolvedFeeAccountId = feeAccountId?.trim();
+
+    if (resolvedDebtAccountId == SystemControlAccounts.legacyOffset ||
+        resolvedDebtAccountId == resolvedAssetAccountId ||
+        resolvedDebtAccountId != expectedControlAccountId) {
+      throw DoubleEntryValidationError(
+        'Debt control account "$resolvedDebtAccountId" is incompatible with '
+        '"${debtType.name}" settlement.',
+      );
+    }
+
+    assertEtbPostingAccounts(
+      accounts: accounts,
+      accountIds: <String?>[
+        resolvedAssetAccountId,
+        if (interestCents > 0) resolvedInterestAccountId,
+        if (feeCents > 0) resolvedFeeAccountId,
+      ],
+      roleLabels: <String>[
+        'Settlement account',
+        if (interestCents > 0) 'Interest account',
+        if (feeCents > 0) 'Fee account',
+      ],
+    );
+
+    final plan = planDebtSettlementAllocations(
+      partyId: partyId,
+      debtType: debtType,
+      repaymentPrincipalCents: repaymentPrincipalCents,
+      debts: debts,
+      entries: entries,
+      postings: postings,
+      accounts: accounts,
+      existingAllocations: existingAllocations,
+      strategy: strategy,
+      manualAllocations: manualAllocations,
+    );
+
+    final setIso = setCal.toIsoString();
+    final effectiveCreatedAt = (createdAt ?? EthiopiaClock.nowUtc()).toUtc();
+    final built = _buildCashSettlementEntryAndPostings(
+      settlementEntryId: cleanEntryId,
+      isPayable: debtType == DebtType.payable,
+      settlementAssetAccountId: resolvedAssetAccountId,
+      debtAccountId: resolvedDebtAccountId,
+      principalCents: repaymentPrincipalCents,
+      interestCents: interestCents,
+      interestAccountId: resolvedInterestAccountId,
+      feeCents: feeCents,
+      feeAccountId: resolvedFeeAccountId,
+      feeCategoryId: feeCategoryId,
+      feeNote: feeNote,
+      settlementDate: setIso,
+      description: cleanDescription,
+      createdAt: effectiveCreatedAt,
+    );
+
+    final builtAllocations = <SettlementAllocationModel>[];
+    final builtAllocationIds = <String>{};
+    final updatedDebts = <DebtModel>[];
+
+    for (final item in plan.allocations) {
+      final allocId = buildMultiDebtAllocationId(
+        settlementEntryId: cleanEntryId,
+        debtId: item.debt.id,
+      );
+      if (!builtAllocationIds.add(allocId)) {
+        throw DoubleEntryValidationError(
+          'Duplicate generated allocation ID "$allocId".',
+        );
+      }
+      builtAllocations.add(
+        SettlementAllocationModel(
+          id: allocId,
+          settlementEntryId: cleanEntryId,
+          debtId: item.debt.id,
+          allocatedCents: item.allocatedCents,
+          settlementDate: setIso,
+        ),
+      );
+      updatedDebts.add(
+        item.debt.copyWith(
+          outstandingCents: item.remainingOutstandingAfterCents,
+          status: item.resultingStatus,
+          updatedAt: effectiveCreatedAt,
+        ),
+      );
+    }
+
+    return MultiDebtSettlementBuildResult(
+      entry: built.entry,
+      postings: List<PostingModel>.unmodifiable(built.postings),
+      allocations:
+          List<SettlementAllocationModel>.unmodifiable(builtAllocations),
+      updatedDebts: List<DebtModel>.unmodifiable(updatedDebts),
+      plan: plan,
+    );
+  }
+
+  static ({JournalEntryModel entry, List<PostingModel> postings})
+      _buildCashSettlementEntryAndPostings({
+    required String settlementEntryId,
+    required bool isPayable,
+    required String settlementAssetAccountId,
+    required String debtAccountId,
+    required int principalCents,
+    int interestCents = 0,
+    String? interestAccountId,
+    int feeCents = 0,
+    String? feeAccountId,
+    String? feeCategoryId,
+    String? feeNote,
+    required String settlementDate,
+    required String description,
+    DateTime? createdAt,
+  }) {
     final resolvedFeeCatId =
         (feeCategoryId != null && feeCategoryId.trim().isNotEmpty)
             ? feeCategoryId.trim()
@@ -4884,18 +5988,17 @@ class DoubleEntryEngine {
       entryType: EntryType.settlement,
       description: description,
       occurrenceDate: settlementDate,
+      createdAt: createdAt,
     );
 
     final postings = <PostingModel>[];
-    final isPayable = debt.debtType == DebtType.payable;
-
     if (isPayable) {
       postings.add(
         PostingModel(
           id: '$settlementEntryId-dr-payable',
           entryId: settlementEntryId,
           accountId: debtAccountId,
-          amountCents: allocatedPrincipalCents,
+          amountCents: principalCents,
           direction: PostingDirection.debit,
           accountMovementDate: settlementDate,
         ),
@@ -4935,7 +6038,7 @@ class DoubleEntryEngine {
           id: '$settlementEntryId-cr-asset',
           entryId: settlementEntryId,
           accountId: settlementAssetAccountId,
-          amountCents: allocatedPrincipalCents + interestCents + feeCents,
+          amountCents: principalCents + interestCents + feeCents,
           direction: PostingDirection.credit,
           accountMovementDate: settlementDate,
         ),
@@ -4946,7 +6049,7 @@ class DoubleEntryEngine {
           id: '$settlementEntryId-dr-asset',
           entryId: settlementEntryId,
           accountId: settlementAssetAccountId,
-          amountCents: allocatedPrincipalCents + interestCents,
+          amountCents: principalCents + interestCents,
           direction: PostingDirection.debit,
           accountMovementDate: settlementDate,
         ),
@@ -4957,7 +6060,7 @@ class DoubleEntryEngine {
           id: '$settlementEntryId-cr-rec',
           entryId: settlementEntryId,
           accountId: debtAccountId,
-          amountCents: allocatedPrincipalCents,
+          amountCents: principalCents,
           direction: PostingDirection.credit,
           accountMovementDate: settlementDate,
         ),
@@ -5005,6 +6108,73 @@ class DoubleEntryEngine {
     }
 
     validateBalancedEntry(postings);
+    return (entry: entry, postings: postings);
+  }
+
+  /// Example E: Debt Settlement with optional separate interest and
+  /// settlement fee.
+  static Map<String, dynamic> buildDebtSettlement({
+    required String settlementEntryId,
+    required DebtModel debt,
+    required String settlementAssetAccountId,
+    required String debtAccountId, // Receivable (Asset) or Payable (Liability)
+    required int allocatedPrincipalCents,
+    int interestCents = 0,
+    String? interestAccountId,
+    int feeCents = 0,
+    String? feeAccountId,
+    String? feeCategoryId,
+    String? feeNote,
+    required String settlementDate,
+    required String description,
+  }) {
+    if (debt.status != DebtStatus.active) {
+      throw DoubleEntryValidationError(
+        'Cannot settle debt in status "${debt.status.name}".',
+      );
+    }
+    if (allocatedPrincipalCents <= 0) {
+      throw DoubleEntryValidationError(
+        'Allocated principal must be positive, got $allocatedPrincipalCents.',
+      );
+    }
+    if (allocatedPrincipalCents > debt.outstandingCents) {
+      throw DoubleEntryValidationError(
+        'Over-allocation rejected: $allocatedPrincipalCents exceeds '
+        'outstanding ${debt.outstandingCents}.',
+      );
+    }
+    if (interestCents < 0 || feeCents < 0) {
+      throw DoubleEntryValidationError(
+        'Interest and fee cents must be non-negative.',
+      );
+    }
+    if (interestCents > 0 && interestAccountId == null) {
+      throw DoubleEntryValidationError(
+        'interestAccountId is required when interestCents > 0.',
+      );
+    }
+    if (feeCents > 0 && feeAccountId == null) {
+      throw DoubleEntryValidationError(
+        'feeAccountId is required when feeCents > 0.',
+      );
+    }
+
+    final built = _buildCashSettlementEntryAndPostings(
+      settlementEntryId: settlementEntryId,
+      isPayable: debt.debtType == DebtType.payable,
+      settlementAssetAccountId: settlementAssetAccountId,
+      debtAccountId: debtAccountId,
+      principalCents: allocatedPrincipalCents,
+      interestCents: interestCents,
+      interestAccountId: interestAccountId,
+      feeCents: feeCents,
+      feeAccountId: feeAccountId,
+      feeCategoryId: feeCategoryId,
+      feeNote: feeNote,
+      settlementDate: settlementDate,
+      description: description,
+    );
 
     final allocation = SettlementAllocationModel(
       id: 'alloc-$settlementEntryId',
@@ -5022,8 +6192,8 @@ class DoubleEntryEngine {
     );
 
     return {
-      'entry': entry,
-      'postings': postings,
+      'entry': built.entry,
+      'postings': built.postings,
       'allocation': allocation,
       'updatedDebt': updatedDebt,
     };
@@ -7242,7 +8412,11 @@ class DoubleEntryEngine {
         final isNonCash = sEntry != null &&
             sEntry.entryType == EntryType.settlement &&
             sScan.financialLegCount == 0 &&
-            _isCleanNonCashSettlementStructure(sPostings, accountById);
+            (_isCleanNonCashSettlementStructure(sPostings, accountById) ||
+                _isCleanReceivableExpenseSettlementStructure(
+                  sPostings,
+                  accountById,
+                ));
         timelineSettlements.add(
           DebtTimelineSettlementRecord(
             allocation: alloc,
@@ -7531,3 +8705,16 @@ class DoubleEntryEngine {
     return a.debt.id.compareTo(b.debt.id);
   }
 }
+
+class _EligibleDebtCandidate {
+  final DebtModel debt;
+  final String originOccurrenceDate;
+  final int reconciledOutstandingCents;
+
+  const _EligibleDebtCandidate({
+    required this.debt,
+    required this.originOccurrenceDate,
+    required this.reconciledOutstandingCents,
+  });
+}
+

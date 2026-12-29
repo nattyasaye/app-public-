@@ -224,6 +224,30 @@ abstract class IDebtRepositoryContract {
     required DebtModel updatedDebt,
   });
 
+  /// Atomically records one cash-linked settlement journal entry distributed
+  /// across one or more eligible ETB debts belonging to the same person.
+  ///
+  /// Implementations must re-read and reconcile referenced debts inside a
+  /// single transaction rather than trusting precomputed UI/controller plans.
+  Future<MultiDebtSettlementBuildResult> recordMultiDebtSettlement({
+    required String settlementEntryId,
+    required String partyId,
+    required DebtType debtType,
+    required String settlementAssetAccountId,
+    required int repaymentPrincipalCents,
+    DebtAllocationStrategy strategy = DebtAllocationStrategy.oldestFirst,
+    List<ManualDebtAllocationInput>? manualAllocations,
+    int interestCents = 0,
+    String? interestAccountId,
+    int feeCents = 0,
+    String? feeAccountId,
+    String? feeCategoryId,
+    String? feeNote,
+    required String settlementDate,
+    required String description,
+    DateTime? createdAt,
+  });
+
   /// Atomically records a non-cash debt settlement allocation without cash/fee/interest movement.
   Future<SettlementAllocationModel> recordNonCashSettlement({
     required SettlementAllocationModel allocation,

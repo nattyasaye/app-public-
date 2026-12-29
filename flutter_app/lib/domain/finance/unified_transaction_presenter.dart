@@ -22,6 +22,10 @@ enum UnifiedTransactionType {
   lend('lend', 'Lent Money'),
   borrow('borrow', 'Borrowed Money'),
   thirdPartyPaidExpense('third_party_paid_expense', 'Third-Party Paid Expense'),
+  receivableSettledExpense(
+    'receivable_settled_expense',
+    'Receivable-Funded Expense',
+  ),
   cashSettlement('cash_settlement', 'Debt Settlement'),
   nonCashSettlement('non_cash_settlement', 'Non-Cash Settlement'),
   manualSplitExpense('manual_split_expense', 'Split Expense'),
@@ -1317,7 +1321,9 @@ class UnifiedTransactionPresenter {
     final vm = _presentEntryWithIndexes(targetEntry, idx);
     final isNonCash = kind != UnifiedDebtHistoryEntryKind.origin &&
         kind != UnifiedDebtHistoryEntryKind.writeOff &&
-        vm.transactionType == UnifiedTransactionType.nonCashSettlement;
+        (vm.transactionType == UnifiedTransactionType.nonCashSettlement ||
+            vm.transactionType ==
+                UnifiedTransactionType.receivableSettledExpense);
     final effectiveKind = (kind == UnifiedDebtHistoryEntryKind.origin ||
             kind == UnifiedDebtHistoryEntryKind.writeOff)
         ? kind
@@ -1911,6 +1917,12 @@ class UnifiedTransactionPresenter {
             : (namedCounterparty != null
                 ? 'Paid by $namedCounterparty'
                 : 'Third-Party Paid Expense'),
+      UnifiedTransactionType.receivableSettledExpense =>
+        (categoryName != null && namedCounterparty != null)
+            ? '$categoryName (offset against $namedCounterparty)'
+            : (namedCounterparty != null
+                ? 'Expense offset against $namedCounterparty'
+                : 'Receivable-Funded Expense'),
       UnifiedTransactionType.cashSettlement =>
         direction == UnifiedFinancialDirection.inflow
             ? (namedCounterparty != null
@@ -2219,11 +2231,47 @@ class UnifiedTransactionPresenter {
       final hasEquityLeg = entryPostings
           .any((p) => _isEquityAccountId(p.accountId, idx.accountById));
 
+      final nonFeeExpenseDebits = entryPostings
+          .where(
+            (p) =>
+                p.direction == PostingDirection.debit &&
+                _isExpenseAccountId(p.accountId, idx.accountById) &&
+                !DoubleEntryEngine.isExpenseFeePosting(p),
+          )
+          .toList(growable: false);
+
+      final isReceivableSettledExpense = nonSystemPostings.isEmpty &&
+          !hasEquityLeg &&
+          !hasPayableLeg &&
+          hasReceivableLeg &&
+          nonFeeExpenseDebits.isNotEmpty;
       final isNonCash = nonSystemPostings.isEmpty &&
           hasEquityLeg &&
           (hasReceivableLeg || hasPayableLeg);
 
-      if (isNonCash) {
+      if (isReceivableSettledExpense) {
+        transactionType = UnifiedTransactionType.receivableSettledExpense;
+        direction = UnifiedFinancialDirection.nonCash;
+        feeCents = 0;
+        feeCategoryId = null;
+        final recSum = entryPostings
+            .where(
+              (p) =>
+                  p.direction == PostingDirection.credit &&
+                  _isReceivableAccountId(p.accountId, idx.accountById),
+            )
+            .fold<int>(0, (s, p) => s + p.amountCents);
+        principalCents = allocSum > 0 ? allocSum : recSum;
+        settlementAllocationCents = principalCents;
+        amountCents = principalCents;
+        totalOutflowCents = 0;
+        for (final p in nonFeeExpenseDebits) {
+          if (p.categoryId != null && p.categoryId!.trim().isNotEmpty) {
+            categoryId = p.categoryId!.trim();
+            break;
+          }
+        }
+      } else if (isNonCash) {
         transactionType = UnifiedTransactionType.nonCashSettlement;
         direction = UnifiedFinancialDirection.nonCash;
         feeCents = 0;
@@ -3228,7 +3276,8 @@ class UnifiedTransactionPresenter {
       isUnassignedReceivable: hasUnassignedDebt,
       settlementAllocationCents: settlementAllocationCents,
       isSettlement: transactionType == UnifiedTransactionType.cashSettlement ||
-          transactionType == UnifiedTransactionType.nonCashSettlement,
+          transactionType == UnifiedTransactionType.nonCashSettlement ||
+          transactionType == UnifiedTransactionType.receivableSettledExpense,
       commitmentId: commitment?.id,
       commitmentTitle: commitment?.title,
       commitmentDirection: commitment?.direction,

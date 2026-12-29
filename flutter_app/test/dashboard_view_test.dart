@@ -610,6 +610,30 @@ class _FakeFinanceRepository implements IFinanceRepository {
       allocation;
 
   @override
+  Future<MultiDebtSettlementBuildResult> recordMultiDebtSettlement({
+    required String settlementEntryId,
+    required String partyId,
+    required DebtType debtType,
+    required String settlementAssetAccountId,
+    required int repaymentPrincipalCents,
+    DebtAllocationStrategy strategy = DebtAllocationStrategy.oldestFirst,
+    List<ManualDebtAllocationInput>? manualAllocations,
+    int interestCents = 0,
+    String? interestAccountId,
+    int feeCents = 0,
+    String? feeAccountId,
+    String? feeCategoryId,
+    String? feeNote,
+    required String settlementDate,
+    required String description,
+    DateTime? createdAt,
+  }) async {
+    throw UnimplementedError(
+      'recordMultiDebtSettlement is not used in dashboard_view_test.',
+    );
+  }
+
+  @override
   Future<SettlementAllocationModel> recordNonCashSettlement({
     required SettlementAllocationModel allocation,
     required JournalEntryModel settlementEntry,
