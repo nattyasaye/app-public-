@@ -983,6 +983,7 @@ class FinanceReconciliationHelper {
     String? selectedDestinationAccountId,
     String? selectedPartyId,
     String? selectedDebtId,
+    bool hasMultiLoanAllocation = false,
     int? selectedPrincipalCentsOverride,
     List<AccountModel> accounts = const [],
     List<PartyModel> parties = const [],
@@ -1036,7 +1037,42 @@ class FinanceReconciliationHelper {
     DebtModel? selectedDebtObj;
     if (!nonLedgerNotice &&
         effectiveClassification.isSettlementClassification) {
-      if (effectiveDebtId == null || effectiveDebtId.isEmpty) {
+      if (hasMultiLoanAllocation &&
+          effectivePartyId != null &&
+          effectivePartyId.isNotEmpty) {
+        final expectedType =
+            effectiveClassification == SmsApprovalClassification.repayDebt
+                ? DebtType.payable
+                : DebtType.receivable;
+        final eligibleClassifications =
+            (entries != null && postings != null && accounts.isNotEmpty)
+                ? DoubleEntryEngine.classifyAllEntries(
+                    entries: entries,
+                    postings: postings,
+                    accounts: accounts,
+                  )
+                : null;
+        var totalOutstanding = 0;
+        var eligibleCount = 0;
+        for (final d in debts) {
+          if (d.partyId == effectivePartyId &&
+              d.debtType == expectedType &&
+              d.status == DebtStatus.active &&
+              d.outstandingCents > 0 &&
+              DoubleEntryEngine.isEtb(d.currencyCode) &&
+              (eligibleClassifications == null ||
+                  (eligibleClassifications[d.originEntryId]?.isEligibleEtb ??
+                      false))) {
+            eligibleCount += 1;
+            totalOutstanding += d.outstandingCents;
+          }
+        }
+        if (debts.isNotEmpty && eligibleCount == 0) {
+          missingDebt = true;
+        } else if (debts.isNotEmpty && effectivePrincipal > totalOutstanding) {
+          debtOverpayment = true;
+        }
+      } else if (effectiveDebtId == null || effectiveDebtId.isEmpty) {
         missingDebt = true;
       } else if (debts.isNotEmpty) {
         for (final d in debts) {

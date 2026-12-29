@@ -2295,6 +2295,7 @@ class FinanceSmsParsers {
     List<JournalEntryModel>? entries,
     List<PostingModel>? postings,
     bool hasSplitAllocations = false,
+    bool hasMultiLoanAllocation = false,
     int? principalCentsOverride,
     int? feeCentsOverride,
   }) {
@@ -2373,6 +2374,27 @@ class FinanceSmsParsers {
         return 'Due date must be YYYY-MM-DD.';
       }
     } else if (resolvedClass.isSettlementClassification) {
+      if (hasMultiLoanAllocation) {
+        final cleanPartyId = partyId?.trim() ?? '';
+        if (cleanPartyId.isEmpty) {
+          return resolvedClass == SmsApprovalClassification.repayDebt
+              ? 'Select the person you are repaying before approving.'
+              : 'Select the person repaying you before approving.';
+        }
+        if (parties != null) {
+          PartyModel? matchedParty;
+          for (final p in parties) {
+            if (p.id == cleanPartyId) {
+              matchedParty = p;
+              break;
+            }
+          }
+          if (matchedParty == null) {
+            return 'Selected person was not found.';
+          }
+        }
+        return null;
+      }
       final cleanDebtId = debtId?.trim() ?? '';
       if (cleanDebtId.isEmpty) {
         return resolvedClass == SmsApprovalClassification.repayDebt

@@ -1,0 +1,678 @@
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:personal_management_app/application/finance/finance_controller.dart';
+import 'package:personal_management_app/application/finance/finance_state.dart';
+import 'package:personal_management_app/core/date/shared_date.dart';
+import 'package:personal_management_app/core/theme/daywell_theme.dart';
+import 'package:personal_management_app/data/database/app_database.dart';
+import 'package:personal_management_app/data/repositories/finance_repository.dart';
+import 'package:personal_management_app/domain/finance/finance_reconciliation.dart';
+import 'package:personal_management_app/ui/screens/finance/sms_transaction_review_screen.dart';
+import 'package:personal_management_app/ui/widgets/finance/sms_debt_allocation_section.dart';
+
+import 'support/sqlite_test_helper.dart';
+
+class _Stage2dFixture {
+  final AppDatabase db;
+  final DriftFinanceRepository repo;
+  final FinanceController controller;
+  final PartyModel abebe;
+  final PartyModel sara;
+  final PartyModel emptyParty;
+  final DebtModel abebeOldReceivable;
+  final DebtModel abebeNewReceivable;
+  final DebtModel abebeOldPayable;
+  final DebtModel abebeNewPayable;
+  final DebtModel saraReceivable;
+
+  const _Stage2dFixture({
+    required this.db,
+    required this.repo,
+    required this.controller,
+    required this.abebe,
+    required this.sara,
+    required this.emptyParty,
+    required this.abebeOldReceivable,
+    required this.abebeNewReceivable,
+    required this.abebeOldPayable,
+    required this.abebeNewPayable,
+    required this.saraReceivable,
+  });
+}
+
+Future<_Stage2dFixture> _createFixture({WidgetTester? tester}) async {
+  Future<_Stage2dFixture> build() async {
+    final db = AppDatabase(NativeDatabase.memory());
+    await db.ensureInitialized();
+    final repo = DriftFinanceRepository(db);
+    final controller = FinanceController(repository: repo);
+    await controller.completeSetup([
+      AccountModel(
+        id: 'acc-cbe',
+        name: 'CBE Main',
+        type: AccountType.asset,
+        subType: AccountSubType.bank,
+        currencyCode: 'ETB',
+        openingBalanceCents: 2000000,
+        openingBalanceDate: '2026-11-01',
+      ),
+      AccountModel(
+        id: 'acc-telebirr',
+        name: 'Telebirr Wallet',
+        type: AccountType.asset,
+        subType: AccountSubType.mobileMoney,
+        currencyCode: 'ETB',
+        openingBalanceCents: 1000000,
+        openingBalanceDate: '2026-11-01',
+      ),
+    ]);
+
+    final abebe = await controller.createParty(
+      name: 'Abebe Kebede',
+      phone: '0911000011',
+    );
+    final sara = await controller.createParty(
+      name: 'Sara Tadesse',
+      phone: '0911000022',
+    );
+    final emptyParty = await controller.createParty(
+      name: 'Hanna Bekele',
+      phone: '0911000033',
+    );
+
+    final abebeOldRec = await controller.lendMoney(
+      partyId: abebe!.id,
+      sourceAccountId: 'acc-cbe',
+      amountCents: 100000,
+      date: CalendarDate(year: 2026, month: 11, day: 2),
+      description: 'Groceries float',
+    );
+    final abebeNewRec = await controller.lendMoney(
+      partyId: abebe.id,
+      sourceAccountId: 'acc-cbe',
+      amountCents: 200000,
+      date: CalendarDate(year: 2026, month: 11, day: 10),
+      description: 'Laptop repair advance',
+    );
+    final abebeOldPay = await controller.borrowMoney(
+      partyId: abebe.id,
+      destinationAccountId: 'acc-telebirr',
+      amountCents: 80000,
+      date: CalendarDate(year: 2026, month: 11, day: 3),
+      description: 'Electricity split',
+    );
+    final abebeNewPay = await controller.borrowMoney(
+      partyId: abebe.id,
+      destinationAccountId: 'acc-telebirr',
+      amountCents: 120000,
+      date: CalendarDate(year: 2026, month: 11, day: 12),
+      description: 'Internet share',
+    );
+    final saraRec = await controller.lendMoney(
+      partyId: sara!.id,
+      sourceAccountId: 'acc-telebirr',
+      amountCents: 50000,
+      date: CalendarDate(year: 2026, month: 11, day: 4),
+      description: 'Coffee tabs',
+    );
+
+    return _Stage2dFixture(
+      db: db,
+      repo: repo,
+      controller: controller,
+      abebe: abebe,
+      sara: sara,
+      emptyParty: emptyParty!,
+      abebeOldReceivable: abebeOldRec!,
+      abebeNewReceivable: abebeNewRec!,
+      abebeOldPayable: abebeOldPay!,
+      abebeNewPayable: abebeNewPay!,
+      saraReceivable: saraRec!,
+    );
+  }
+
+  if (tester != null) {
+    final fixture = (await tester.runAsync(
+      () => build().timeout(const Duration(seconds: 15)),
+    ))!;
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      fixture.controller.dispose();
+      await tester.runAsync(
+        () => fixture.db.close().timeout(const Duration(seconds: 10)),
+      );
+    });
+    return fixture;
+  }
+
+  final fixture = await build();
+  addTearDown(() async {
+    fixture.controller.dispose();
+    await fixture.db.close();
+  });
+  return fixture;
+}
+
+int _accountBalanceCents(FinanceModuleState state, String accountId) {
+  return DoubleEntryEngine.calculateAccountBalance(
+    account: state.accounts.firstWhere((a) => a.id == accountId),
+    postings: state.postings,
+    entries: state.journalEntries,
+  );
+}
+
+void main() {
+  setUpAll(configureSqliteForTests);
+
+  group('Stage 2D — SMS multi-loan repayment domain & persistence', () {
+    test('no balance change before approval and oldest-first splits across '
+        'multiple receivables with preserved history & raw SMS', () async {
+      final f = await _createFixture();
+      expect(f.db.schemaVersion, 18);
+      final cbeBefore = _accountBalanceCents(f.controller.state, 'acc-cbe');
+      final entriesBefore = f.controller.state.journalEntries.length;
+      final allocsBefore = f.controller.state.settlementAllocations.length;
+
+      const rawSms =
+          'Dear Customer, your Account 1****4321 has been credited with '
+          'ETB 1,500.00 from Abebe Kebede on 20/11/2026 10:00:00 '
+          'Ref:FT2DMULTI01.';
+      final imported = await f.controller.importSmsMessages(
+        rawMessages: const [rawSms],
+        providerHint: SmsProvider.cbe,
+        receivedAtUtc: DateTime.utc(2026, 11, 20, 10, 0),
+      );
+      expect(imported!.importedCount, 1);
+      final draft = f.controller.state.smsDrafts
+          .firstWhere((d) => d.transactionReference == 'FT2DMULTI01');
+
+      // Persisting draft & saving review edits MUST NOT affect balances.
+      final saved = await f.controller.updateSmsDraftReview(
+        draftId: draft.id,
+        reviewedClassification: SmsApprovalClassification.collectRepayment,
+        reviewedPartyId: f.abebe.id,
+        clearReviewedDebtId: true,
+        reviewedDebtAllocationStrategy: 'oldest_first',
+      );
+      expect(saved, isNotNull);
+      expect(saved!.reviewedPartyId, f.abebe.id);
+      expect(saved.reviewedDebtAllocationStrategy, 'oldest_first');
+      expect(_accountBalanceCents(f.controller.state, 'acc-cbe'), cbeBefore);
+      expect(f.controller.state.journalEntries.length, entriesBefore);
+      expect(f.controller.state.settlementAllocations.length, allocsBefore);
+
+      // Approve multi-loan oldest-first: 1000 -> old, 500 -> new.
+      final entry = await f.controller.approveSmsDraft(
+        draftId: draft.id,
+        finalType: SmsSuggestedTransactionType.income,
+        finalClassification: SmsApprovalClassification.collectRepayment,
+        accountId: 'acc-cbe',
+        partyId: f.abebe.id,
+        debtAllocationStrategy: DebtAllocationStrategy.oldestFirst,
+        occurrenceDate: CalendarDate(year: 2026, month: 11, day: 20),
+        description: 'Abebe repaid via CBE',
+        feeCentsOverride: 500,
+        feeCategoryId: SystemControlAccounts.feeCategoryId,
+      );
+      expect(entry, isNotNull);
+
+      final afterState = f.controller.state;
+      expect(afterState.journalEntries.length, entriesBefore + 1);
+      final newAllocs = afterState.settlementAllocations
+          .where((a) => a.settlementEntryId == entry!.id)
+          .toList();
+      expect(newAllocs.length, 2);
+
+      final oldAlloc = newAllocs
+          .firstWhere((a) => a.debtId == f.abebeOldReceivable.id);
+      final newAlloc = newAllocs
+          .firstWhere((a) => a.debtId == f.abebeNewReceivable.id);
+      expect(oldAlloc.allocatedCents, 100000);
+      expect(newAlloc.allocatedCents, 50000);
+
+      // Original loan reasons & balances updated accurately.
+      final oldDebt = afterState.debts
+          .firstWhere((d) => d.id == f.abebeOldReceivable.id);
+      final newDebt = afterState.debts
+          .firstWhere((d) => d.id == f.abebeNewReceivable.id);
+      expect(oldDebt.description, 'Groceries float');
+      expect(oldDebt.outstandingCents, 0);
+      expect(oldDebt.status, DebtStatus.settled);
+      expect(newDebt.description, 'Laptop repair advance');
+      expect(newDebt.outstandingCents, 150000);
+      expect(newDebt.status, DebtStatus.active);
+
+      // Net cash increased by 1500.00 - 5.00 bank fee = 1495.00 ETB.
+      expect(
+        _accountBalanceCents(afterState, 'acc-cbe'),
+        cbeBefore + 149500,
+      );
+
+      // Draft preserves raw SMS text and links to approved settlement entry.
+      final updatedDraft =
+          afterState.smsDrafts.firstWhere((d) => d.id == draft.id);
+      expect(updatedDraft.status, SmsDraftStatus.approved);
+      expect(updatedDraft.approvedEntryId, entry!.id);
+      expect(updatedDraft.rawSmsText, rawSms);
+      expect(updatedDraft.reviewedPartyId, f.abebe.id);
+      expect(updatedDraft.reviewedDebtId, isNull);
+
+      // Duplicate approval attempt is rejected cleanly.
+      final dup = await f.controller.approveSmsDraft(
+        draftId: draft.id,
+        finalType: SmsSuggestedTransactionType.income,
+        finalClassification: SmsApprovalClassification.collectRepayment,
+        accountId: 'acc-cbe',
+        partyId: f.abebe.id,
+        debtAllocationStrategy: DebtAllocationStrategy.oldestFirst,
+        occurrenceDate: CalendarDate(year: 2026, month: 11, day: 20),
+        description: 'Duplicate try',
+      );
+      expect(dup, isNull);
+      expect(f.controller.state.journalEntries.length, entriesBefore + 1);
+    });
+
+    test('manual override allocation splits payables with exact match and '
+        'rejects mismatch, over-allocation, cross-person, empty & unresolved',
+        () async {
+      final f = await _createFixture();
+      final teleBefore = _accountBalanceCents(
+        f.controller.state,
+        'acc-telebirr',
+      );
+      const rawSms =
+          'You have transferred ETB 1,500.00 to Abebe Kebede (0911000011) '
+          'on 20/11/2026 11:00:00. Service fee ETB 0.00. '
+          'Your transaction number is TB2DMANUAL01.';
+      await f.controller.importSmsMessages(
+        rawMessages: const [rawSms],
+        providerHint: SmsProvider.telebirr,
+        receivedAtUtc: DateTime.utc(2026, 11, 20, 11, 0),
+      );
+      final draft = f.controller.state.smsDrafts
+          .firstWhere((d) => d.transactionReference == 'TB2DMANUAL01');
+
+      // Unresolved person (no partyId, no debtId) rejected.
+      final unresolved = await f.controller.approveSmsDraft(
+        draftId: draft.id,
+        finalType: SmsSuggestedTransactionType.expense,
+        finalClassification: SmsApprovalClassification.repayDebt,
+        accountId: 'acc-telebirr',
+        occurrenceDate: CalendarDate(year: 2026, month: 11, day: 20),
+        description: 'Missing person',
+      );
+      expect(unresolved, isNull);
+
+      // Person with no eligible payables rejected.
+      final noLoans = await f.controller.approveSmsDraft(
+        draftId: draft.id,
+        finalType: SmsSuggestedTransactionType.expense,
+        finalClassification: SmsApprovalClassification.repayDebt,
+        accountId: 'acc-telebirr',
+        partyId: f.emptyParty.id,
+        debtAllocationStrategy: DebtAllocationStrategy.oldestFirst,
+        occurrenceDate: CalendarDate(year: 2026, month: 11, day: 20),
+        description: 'No loans',
+      );
+      expect(noLoans, isNull);
+
+      // Manual sum mismatch rejected (rolls back leaving draft needsReview).
+      final mismatch = await f.controller.approveSmsDraft(
+        draftId: draft.id,
+        finalType: SmsSuggestedTransactionType.expense,
+        finalClassification: SmsApprovalClassification.repayDebt,
+        accountId: 'acc-telebirr',
+        partyId: f.abebe.id,
+        debtAllocationStrategy: DebtAllocationStrategy.manual,
+        manualDebtAllocations: [
+          ManualDebtAllocationInput(
+            debtId: f.abebeOldPayable.id,
+            allocatedCents: 40000,
+          ),
+          ManualDebtAllocationInput(
+            debtId: f.abebeNewPayable.id,
+            allocatedCents: 50000,
+          ),
+        ],
+        occurrenceDate: CalendarDate(year: 2026, month: 11, day: 20),
+        description: 'Mismatch manual',
+      );
+      expect(mismatch, isNull);
+
+      // Cross-person loan in manual allocations rejected.
+      final crossPerson = await f.controller.approveSmsDraft(
+        draftId: draft.id,
+        finalType: SmsSuggestedTransactionType.expense,
+        finalClassification: SmsApprovalClassification.repayDebt,
+        accountId: 'acc-telebirr',
+        partyId: f.abebe.id,
+        debtAllocationStrategy: DebtAllocationStrategy.manual,
+        manualDebtAllocations: [
+          ManualDebtAllocationInput(
+            debtId: f.abebeOldPayable.id,
+            allocatedCents: 50000,
+          ),
+          ManualDebtAllocationInput(
+            debtId: f.saraReceivable.id,
+            allocatedCents: 100000,
+          ),
+        ],
+        occurrenceDate: CalendarDate(year: 2026, month: 11, day: 20),
+        description: 'Cross person',
+      );
+      expect(crossPerson, isNull);
+
+      // Over-allocation on a single loan rejected.
+      final overLoan = await f.controller.approveSmsDraft(
+        draftId: draft.id,
+        finalType: SmsSuggestedTransactionType.expense,
+        finalClassification: SmsApprovalClassification.repayDebt,
+        accountId: 'acc-telebirr',
+        partyId: f.abebe.id,
+        debtAllocationStrategy: DebtAllocationStrategy.manual,
+        manualDebtAllocations: [
+          ManualDebtAllocationInput(
+            debtId: f.abebeOldPayable.id,
+            allocatedCents: 90000,
+          ),
+          ManualDebtAllocationInput(
+            debtId: f.abebeNewPayable.id,
+            allocatedCents: 60000,
+          ),
+        ],
+        occurrenceDate: CalendarDate(year: 2026, month: 11, day: 20),
+        description: 'Over loan balance',
+      );
+      expect(overLoan, isNull);
+
+      // Draft remains reviewable and balance untouched after failures.
+      await f.controller.refreshSmsInboxStatus();
+      final stillPending =
+          f.controller.state.smsDrafts.firstWhere((d) => d.id == draft.id);
+      expect(stillPending.status, SmsDraftStatus.needsReview);
+      expect(
+        _accountBalanceCents(f.controller.state, 'acc-telebirr'),
+        teleBefore,
+      );
+
+      // Exact valid manual override succeeds: 300 -> old, 1200 -> new.
+      final ok = await f.controller.approveSmsDraft(
+        draftId: draft.id,
+        finalType: SmsSuggestedTransactionType.expense,
+        finalClassification: SmsApprovalClassification.repayDebt,
+        accountId: 'acc-telebirr',
+        partyId: f.abebe.id,
+        debtAllocationStrategy: DebtAllocationStrategy.manual,
+        manualDebtAllocations: [
+          ManualDebtAllocationInput(
+            debtId: f.abebeOldPayable.id,
+            allocatedCents: 30000,
+          ),
+          ManualDebtAllocationInput(
+            debtId: f.abebeNewPayable.id,
+            allocatedCents: 120000,
+          ),
+        ],
+        occurrenceDate: CalendarDate(year: 2026, month: 11, day: 20),
+        description: 'Manual payable split',
+      );
+      expect(ok, isNotNull);
+      final after = f.controller.state;
+      final oldPay =
+          after.debts.firstWhere((d) => d.id == f.abebeOldPayable.id);
+      final newPay =
+          after.debts.firstWhere((d) => d.id == f.abebeNewPayable.id);
+      expect(oldPay.outstandingCents, 50000);
+      expect(newPay.outstandingCents, 0);
+      expect(newPay.status, DebtStatus.settled);
+      expect(_accountBalanceCents(after, 'acc-telebirr'), teleBefore - 150000);
+    });
+
+    test('mid-review debt changes detected, manual preserved, and approval '
+        'revalidated live', () async {
+      final f = await _createFixture();
+      final baselineRows = resolveSmsEligibleDebtsForParty(
+        f.controller.state,
+        partyId: f.abebe.id,
+        debtType: DebtType.receivable,
+      );
+      final baseline = smsEligibleDebtSnapshot(baselineRows);
+      expect(baselineRows.length, 2);
+
+      // Settle old receivable mid-review.
+      await f.controller.recordDoubleEntrySettlement(
+        debt: f.abebeOldReceivable,
+        settlementAssetAccountId: 'acc-cbe',
+        allocatedCents: 100000,
+        settlementDate: '2026-11-18',
+        description: 'Paid in cash',
+      );
+
+      final manualInputs = <String, String>{
+        f.abebeOldReceivable.id: '500',
+        f.abebeNewReceivable.id: '1000',
+      };
+      final evalAfterSettle = evaluateSmsMultiLoanSelection(
+        state: f.controller.state,
+        partyId: f.abebe.id,
+        debtType: DebtType.receivable,
+        principalCents: 150000,
+        strategy: DebtAllocationStrategy.manual,
+        manualInputsByDebtId: manualInputs,
+        baselineSnapshot: baseline,
+      );
+      expect(evalAfterSettle.hasLoansChanged, isTrue);
+      // Never silently switches manual to oldest-first.
+      expect(evalAfterSettle.strategy, DebtAllocationStrategy.manual);
+      expect(evalAfterSettle.canApprove, isFalse);
+
+      // Add a newly eligible loan mid-review.
+      await f.controller.lendMoney(
+        partyId: f.abebe.id,
+        sourceAccountId: 'acc-cbe',
+        amountCents: 70000,
+        date: CalendarDate(year: 2026, month: 11, day: 19),
+        description: 'Extra taxi float',
+      );
+      final evalAfterNewLoan = evaluateSmsMultiLoanSelection(
+        state: f.controller.state,
+        partyId: f.abebe.id,
+        debtType: DebtType.receivable,
+        principalCents: 150000,
+        strategy: DebtAllocationStrategy.oldestFirst,
+        manualInputsByDebtId: const {},
+        baselineSnapshot: baseline,
+      );
+      expect(evalAfterNewLoan.hasLoansChanged, isTrue);
+      expect(evalAfterNewLoan.eligibleRows.length, 2);
+      expect(evalAfterNewLoan.canApprove, isTrue);
+    });
+
+    test('single-loan SMS, unrelated expense SMS, and transfer counterpart '
+        'detection regressions remain green', () async {
+      final f = await _createFixture();
+
+      await f.controller.importSmsMessages(
+        rawMessages: const [
+          'Dear Customer, your Account 1****4321 has been credited with '
+              'ETB 500.00 from Sara Tadesse on 20/11/2026 10:00:00 '
+              'Ref:FT2DSINGLE01.',
+          'You have transferred ETB 250.00 to Tomoca Coffee (0911000055) '
+              'on 20/11/2026 12:00:00. Service fee ETB 0.00. '
+              'Your transaction number is TB2DEXP01.',
+          'Dear Customer, your Account 1****4321 has been debited with '
+              'ETB 400.00 on 20/11/2026 13:00:00 Ref:FT2DTR01.',
+          'You have received ETB 400.00 from CBE on 20/11/2026 13:01:00. '
+              'Your transaction number is TB2DTR02.',
+        ],
+        receivedAtUtc: DateTime.utc(2026, 11, 20, 13, 5),
+      );
+      final drafts = f.controller.state.smsDrafts;
+      final singleDraft =
+          drafts.firstWhere((d) => d.transactionReference == 'FT2DSINGLE01');
+      final expenseDraft =
+          drafts.firstWhere((d) => d.transactionReference == 'TB2DEXP01');
+      final cbeTransfer =
+          drafts.firstWhere((d) => d.transactionReference == 'FT2DTR01');
+      final tbTransfer =
+          drafts.firstWhere((d) => d.transactionReference == 'TB2DTR02');
+
+      final singleEntry = await f.controller.approveSmsDraft(
+        draftId: singleDraft.id,
+        finalType: SmsSuggestedTransactionType.income,
+        finalClassification: SmsApprovalClassification.collectRepayment,
+        accountId: 'acc-telebirr',
+        debtId: f.saraReceivable.id,
+        occurrenceDate: CalendarDate(year: 2026, month: 11, day: 20),
+        description: 'Sara repaid',
+      );
+      expect(singleEntry, isNotNull);
+      final saraAfter = f.controller.state.debts
+          .firstWhere((d) => d.id == f.saraReceivable.id);
+      expect(saraAfter.outstandingCents, 0);
+
+      final expEntry = await f.controller.approveSmsDraft(
+        draftId: expenseDraft.id,
+        finalType: SmsSuggestedTransactionType.expense,
+        finalClassification: SmsApprovalClassification.expense,
+        accountId: 'acc-cbe',
+        categoryId: 'cat-food',
+        occurrenceDate: CalendarDate(year: 2026, month: 11, day: 20),
+        description: 'Lunch',
+      );
+      expect(expEntry, isNotNull);
+
+      final trEntry = await f.controller.approveSmsDraft(
+        draftId: cbeTransfer.id,
+        finalType: SmsSuggestedTransactionType.transfer,
+        finalClassification: SmsApprovalClassification.transfer,
+        accountId: 'acc-cbe',
+        destinationAccountId: 'acc-telebirr',
+        occurrenceDate: CalendarDate(year: 2026, month: 11, day: 20),
+        description: 'Top up Telebirr',
+      );
+      expect(trEntry, isNotNull);
+
+      final matched = FinanceReconciliationHelper
+          .findMatchedApprovedTransferCounterpart(
+        draft: tbTransfer,
+        allDrafts: f.controller.state.smsDrafts,
+        accounts: f.controller.state.accounts,
+        entries: f.controller.state.journalEntries,
+        postings: f.controller.state.postings,
+        selectedAccountId: 'acc-telebirr',
+      );
+      expect(matched, isNotNull);
+      expect(matched!.approvedEntryId, trEntry!.id);
+    });
+  });
+
+  group('Stage 2D — SMS multi-loan UI widgets', () {
+    testWidgets('SmsTransactionReviewScreen supports person selection, '
+        'oldest-first/manual toggle, and approved allocations card',
+        (tester) async {
+      final f = await _createFixture(tester: tester);
+      const rawSms =
+          'Dear Customer, your Account 1****4321 has been credited with '
+          'ETB 1,500.00 from Abebe Kebede on 20/11/2026 10:00:00 '
+          'Ref:FT2DUIMULTI01.';
+      final draft = (await tester.runAsync(() async {
+        await f.controller.importSmsMessages(
+          rawMessages: const [rawSms],
+          providerHint: SmsProvider.cbe,
+          receivedAtUtc: DateTime.utc(2026, 11, 20, 10, 0),
+        );
+        return f.controller.state.smsDrafts
+            .firstWhere((d) => d.transactionReference == 'FT2DUIMULTI01');
+      }))!;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DaywellTheme.light,
+          home: Scaffold(
+            body: SmsTransactionReviewScreen(
+              controller: f.controller,
+              draftId: draft.id,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('sms_review_type_trigger')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Collect repayment'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('sms_review_debt_row')),
+      );
+      await tester.pumpAndSettle();
+
+      final abebePersonRow = find.byKey(
+        ValueKey<String>('sms_settlement_party_option_${f.abebe.id}'),
+      );
+      expect(abebePersonRow, findsOneWidget);
+      await tester.tap(abebePersonRow);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey<String>('sms_multi_loan_allocation_card')),
+        findsOneWidget,
+      );
+      expect(find.text('Groceries float'), findsOneWidget);
+      expect(find.text('Laptop repair advance'), findsOneWidget);
+
+      await tester.tap(find.text('Manual'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(
+          ValueKey<String>('sms_manual_alloc_${f.abebeOldReceivable.id}'),
+        ),
+        findsOneWidget,
+      );
+
+      // Verify approved allocations card displays loan reasons & amounts.
+      final entry = await tester.runAsync(
+        () => f.controller.approveSmsDraft(
+          draftId: draft.id,
+          finalType: SmsSuggestedTransactionType.income,
+          finalClassification: SmsApprovalClassification.collectRepayment,
+          accountId: 'acc-cbe',
+          partyId: f.abebe.id,
+          debtAllocationStrategy: DebtAllocationStrategy.oldestFirst,
+          occurrenceDate: CalendarDate(year: 2026, month: 11, day: 20),
+          description: 'Abebe UI repayment',
+        ),
+      );
+      expect(entry, isNotNull);
+      final savedAllocs = f.controller.state.settlementAllocations
+          .where((a) => a.settlementEntryId == entry!.id)
+          .toList();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DaywellTheme.light,
+          home: Scaffold(
+            body: SmsApprovedLoanAllocationsCard(
+              allocations: savedAllocs,
+              debts: f.controller.state.debts,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('sms_approved_loan_allocations_card')),
+        findsOneWidget,
+      );
+      expect(find.text('Allocated across 2 loans'), findsOneWidget);
+      expect(find.text('Groceries float'), findsOneWidget);
+      expect(find.text('Laptop repair advance'), findsOneWidget);
+    });
+  });
+}

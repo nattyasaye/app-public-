@@ -12,6 +12,7 @@ import '../../../domain/finance/unified_transaction_presenter.dart';
 import '../../widgets/finance/finance_modal_theme.dart';
 import '../../widgets/finance/finance_shared_widgets.dart';
 import '../../widgets/finance/finance_transaction_detail_sheet.dart';
+import '../../widgets/finance/sms_debt_allocation_section.dart';
 import '../../widgets/finance/sms_review_edit_sheets.dart';
 import '../../widgets/finance/sms_vertical_split_editor.dart';
 import '../../widgets/shared_ui_widgets.dart';
@@ -93,6 +94,8 @@ class _SmsTransactionReviewScreenState
   SmsReviewDraftBuffer? _preCollapseSplitBuffer;
   bool _moreDetailsExpanded = false;
   int _selectedSplitIndex = 0;
+  Map<String, int>? _eligibleDebtBaseline;
+  String? _eligibleDebtBaselineKey;
 
   @override
   void initState() {
@@ -111,6 +114,8 @@ class _SmsTransactionReviewScreenState
       _moreDetailsExpanded = false;
       _selectedSplitIndex = 0;
       _allowPopOnce = false;
+      _eligibleDebtBaseline = null;
+      _eligibleDebtBaselineKey = null;
       _syncBufferFromController(force: true);
     }
   }
@@ -308,6 +313,25 @@ class _SmsTransactionReviewScreenState
             debtPool.any((d) => d.id == draft.reviewedDebtId)
         ? draft.reviewedDebtId
         : null;
+    final initialDebtStrategy =
+        draft.reviewedDebtAllocationStrategy == 'manual'
+            ? DebtAllocationStrategy.manual
+            : DebtAllocationStrategy.oldestFirst;
+    final initialManualDebtInputs = <String, String>{
+      if (draft.reviewedManualDebtAllocations != null)
+        for (final item in draft.reviewedManualDebtAllocations!)
+          item.debtId: FinanceUiFormatters.formatCentsAsInput(
+            item.allocatedCents,
+          ),
+    };
+    final isInitialSettlement =
+        initialClass == SmsApprovalClassification.repayDebt ||
+            initialClass == SmsApprovalClassification.collectRepayment;
+    final safeSettlementPartyId = isInitialSettlement &&
+            draft.reviewedPartyId != null &&
+            draft.reviewedPartyId!.trim().isNotEmpty
+        ? draft.reviewedPartyId!.trim()
+        : null;
 
     final parsedSavedDate = draft.reviewedOccurrenceDateIso != null
         ? SharedDateFormatter.tryParseFlexibleToCalendarDate(
@@ -346,9 +370,13 @@ class _SmsTransactionReviewScreenState
       accountId: safeAcc,
       destinationAccountId: safeDest,
       categoryId: safeCat,
-      partyId: safePartyId,
+      partyId: isInitialSettlement
+          ? (safeDebtId == null ? safeSettlementPartyId : null)
+          : safePartyId,
       dueDate: parsedDue,
       debtId: safeDebtId,
+      debtAllocationStrategy: initialDebtStrategy,
+      manualDebtInputs: initialManualDebtInputs,
       feeInput: effectiveFeeCents > 0
           ? FinanceUiFormatters.formatCentsAsInput(effectiveFeeCents)
           : '',
@@ -558,11 +586,31 @@ class _SmsTransactionReviewScreenState
         values.categoryId == null ||
         values.categoryId!.trim().isEmpty;
     final cleanPartyId = values.partyId?.trim();
-    final keepParty =
-        isNewDebt && cleanPartyId != null && cleanPartyId.isNotEmpty;
     final cleanDebtId = values.debtId?.trim();
+    final isMultiLoanSettlement = isSettlement &&
+        (cleanDebtId == null || cleanDebtId.isEmpty) &&
+        cleanPartyId != null &&
+        cleanPartyId.isNotEmpty;
+    final keepParty = (isNewDebt || isMultiLoanSettlement) &&
+        cleanPartyId != null &&
+        cleanPartyId.isNotEmpty;
     final keepDebt =
         isSettlement && cleanDebtId != null && cleanDebtId.isNotEmpty;
+    final savedManualDebtAllocs = isMultiLoanSettlement &&
+            values.debtAllocationStrategy == DebtAllocationStrategy.manual
+        ? <SmsDebtAllocationModel>[
+            for (final entry in values.manualDebtInputs.entries)
+              if ((FinanceUiFormatters.parseEtbToCents(entry.value.trim()) ??
+                      0) >
+                  0)
+                SmsDebtAllocationModel(
+                  debtId: entry.key,
+                  allocatedCents: FinanceUiFormatters.parseEtbToCents(
+                    entry.value.trim(),
+                  )!,
+                ),
+          ]
+        : null;
 
     setState(() {
       _isBusy = true;
@@ -583,6 +631,17 @@ class _SmsTransactionReviewScreenState
       clearReviewedDueDate: !isNewDebt || parsedDueIso == null,
       reviewedDebtId: keepDebt ? cleanDebtId : null,
       clearReviewedDebtId: !keepDebt,
+      reviewedDebtAllocationStrategy: isMultiLoanSettlement
+          ? (values.debtAllocationStrategy == DebtAllocationStrategy.manual
+              ? 'manual'
+              : 'oldest_first')
+          : null,
+      clearReviewedDebtAllocationStrategy: !isMultiLoanSettlement,
+      reviewedManualDebtAllocations: savedManualDebtAllocs,
+      clearReviewedManualDebtAllocations:
+          !isMultiLoanSettlement ||
+              values.debtAllocationStrategy != DebtAllocationStrategy.manual ||
+              (savedManualDebtAllocs?.isEmpty ?? true),
       suggestedAccountId: values.accountId,
       clearSuggestedAccountId:
           values.accountId == null || values.accountId!.trim().isEmpty,
@@ -727,31 +786,64 @@ class _SmsTransactionReviewScreenState
     }
 
     String? cleanDebtId;
+    String? settlementPartyId;
+    DebtAllocationStrategy? settlementStrategy;
+    List<ManualDebtAllocationInput>? settlementManualAllocs;
+    var isMultiLoanApproval = false;
     if (isSettlement) {
       final expectedType = selectedClass == SmsApprovalClassification.repayDebt
           ? DebtType.payable
           : DebtType.receivable;
-      final pool = _eligibleSettlementDebts(liveState, debtType: expectedType);
-      final candidate = values.debtId?.trim() ?? '';
-      final matched = candidate.isEmpty
-          ? null
-          : pool.where((d) => d.id == candidate).firstOrNull;
-      if (matched == null) {
-        setState(() {
-          _errorMessage = selectedClass == SmsApprovalClassification.repayDebt
-              ? 'Select the payable debt you are repaying.'
-              : 'Select the receivable debt you are collecting.';
-        });
-        return;
+      final candidateDebt = values.debtId?.trim() ?? '';
+      final candidateParty = values.partyId?.trim() ?? '';
+      if (candidateDebt.isEmpty && candidateParty.isNotEmpty) {
+        isMultiLoanApproval = true;
+        final eval = evaluateSmsMultiLoanSelection(
+          state: liveState,
+          partyId: candidateParty,
+          debtType: expectedType,
+          principalCents: resolved.principalCents,
+          strategy: values.debtAllocationStrategy,
+          manualInputsByDebtId: values.manualDebtInputs,
+          baselineSnapshot: _eligibleDebtBaseline,
+        );
+        if (!eval.canApprove) {
+          setState(() {
+            _errorMessage = eval.errorMessage ??
+                'Verify the loan allocation before approving.';
+          });
+          return;
+        }
+        settlementPartyId = candidateParty;
+        settlementStrategy = eval.isMultiLoan
+            ? values.debtAllocationStrategy
+            : DebtAllocationStrategy.oldestFirst;
+        if (eval.isMultiLoan &&
+            values.debtAllocationStrategy == DebtAllocationStrategy.manual) {
+          settlementManualAllocs = eval.manualInputs;
+        }
+      } else {
+        final pool = _eligibleSettlementDebts(liveState, debtType: expectedType);
+        final matched = candidateDebt.isEmpty
+            ? null
+            : pool.where((d) => d.id == candidateDebt).firstOrNull;
+        if (matched == null) {
+          setState(() {
+            _errorMessage = selectedClass == SmsApprovalClassification.repayDebt
+                ? 'Select the payable debt you are repaying.'
+                : 'Select the receivable debt you are collecting.';
+          });
+          return;
+        }
+        if (resolved.principalCents > matched.outstandingCents) {
+          setState(() {
+            _errorMessage =
+                'Settlement amount (${FinanceUiFormatters.formatEtbCents(resolved.principalCents)}) exceeds remaining balance (${FinanceUiFormatters.formatEtbCents(matched.outstandingCents)}).';
+          });
+          return;
+        }
+        cleanDebtId = matched.id;
       }
-      if (resolved.principalCents > matched.outstandingCents) {
-        setState(() {
-          _errorMessage =
-              'Settlement amount (${FinanceUiFormatters.formatEtbCents(resolved.principalCents)}) exceeds remaining balance (${FinanceUiFormatters.formatEtbCents(matched.outstandingCents)}).';
-        });
-        return;
-      }
-      cleanDebtId = matched.id;
     }
 
     final activeSplit = selectedClass == SmsApprovalClassification.expense &&
@@ -844,8 +936,9 @@ class _SmsTransactionReviewScreenState
         selectedClassification: selectedClass,
         selectedAccountId: values.accountId,
         selectedDestinationAccountId: values.destinationAccountId,
-        selectedPartyId: cleanPartyId,
+        selectedPartyId: isMultiLoanApproval ? settlementPartyId : cleanPartyId,
         selectedDebtId: cleanDebtId,
+        hasMultiLoanAllocation: isMultiLoanApproval,
         selectedPrincipalCentsOverride: resolved.principalCents,
         accounts: liveState.accounts,
         parties: liveState.parties,
@@ -883,9 +976,14 @@ class _SmsTransactionReviewScreenState
       finalClassification: selectedClass,
       accountId: values.accountId!,
       destinationAccountId: isTransfer ? values.destinationAccountId : null,
-      partyId: isNewDebt ? cleanPartyId : null,
+      partyId: isNewDebt
+          ? cleanPartyId
+          : (isMultiLoanApproval ? settlementPartyId : null),
       dueDate: isNewDebt ? parsedDueIso : null,
-      debtId: isSettlement ? cleanDebtId : null,
+      debtId: isSettlement && !isMultiLoanApproval ? cleanDebtId : null,
+      debtAllocationStrategy: isMultiLoanApproval ? settlementStrategy : null,
+      manualDebtAllocations:
+          isMultiLoanApproval ? settlementManualAllocs : null,
       categoryId: (isTransfer || isDebt) ? null : values.categoryId,
       feeCategoryId: resolved.feeCents > 0 ? values.feeCategoryId : null,
       occurrenceDate: values.occurrenceDate,
@@ -1265,6 +1363,46 @@ class _SmsTransactionReviewScreenState
             : const <DebtModel>[]);
     final selectedDebt = isSettlement && values.debtId != null
         ? debtPool.where((d) => d.id == values.debtId).firstOrNull
+        : null;
+    final isMultiLoanSelected = isSettlement &&
+        values.debtId == null &&
+        values.partyId != null &&
+        values.partyId!.trim().isNotEmpty;
+    final multiLoanDebtType = isRepay ? DebtType.payable : DebtType.receivable;
+    final multiLoanBaselineKey = isMultiLoanSelected
+        ? '${values.partyId!.trim()}|${multiLoanDebtType.name}'
+        : null;
+    if (multiLoanBaselineKey != null &&
+        multiLoanBaselineKey != _eligibleDebtBaselineKey) {
+      final initialRows = resolveSmsEligibleDebtsForParty(
+        state,
+        partyId: values.partyId,
+        debtType: multiLoanDebtType,
+      );
+      _eligibleDebtBaselineKey = multiLoanBaselineKey;
+      _eligibleDebtBaseline = smsEligibleDebtSnapshot(initialRows);
+    } else if (multiLoanBaselineKey == null &&
+        _eligibleDebtBaselineKey != null) {
+      _eligibleDebtBaselineKey = null;
+      _eligibleDebtBaseline = null;
+    }
+    final multiLoanEval = isMultiLoanSelected
+        ? evaluateSmsMultiLoanSelection(
+            state: state,
+            partyId: values.partyId,
+            debtType: multiLoanDebtType,
+            principalCents: resolved.principalCents,
+            strategy: values.debtAllocationStrategy,
+            manualInputsByDebtId: values.manualDebtInputs,
+            baselineSnapshot: _eligibleDebtBaseline,
+          )
+        : null;
+    final selectedMultiLoanPartyName = isMultiLoanSelected
+        ? (state.parties
+                .where((p) => p.id == values.partyId)
+                .firstOrNull
+                ?.name ??
+            'Selected person')
         : null;
     final isOverpayment = selectedDebt != null &&
         resolved.principalCents > selectedDebt.outstandingCents;
@@ -1951,27 +2089,66 @@ class _SmsTransactionReviewScreenState
                   title: isRepay ? 'Payable debt' : 'Receivable debt',
                   trailingValue: selectedDebt != null
                       ? smsReviewDebtPartyLabel(selectedDebt, state.parties)
-                      : 'Select debt',
+                      : (isMultiLoanSelected
+                          ? (selectedMultiLoanPartyName ?? 'Selected person')
+                          : 'Select debt'),
                   trailingValueColor:
-                      selectedDebt == null ? semantic.warning : null,
+                      selectedDebt == null && !isMultiLoanSelected
+                          ? semantic.warning
+                          : null,
                   subtitle: selectedDebt != null
                       ? 'Remaining ${FinanceUiFormatters.formatEtbCents(selectedDebt.outstandingCents)}'
-                      : null,
+                      : (multiLoanEval != null &&
+                              multiLoanEval.eligibleRows.isNotEmpty
+                          ? '${multiLoanEval.eligibleRows.length} eligible loans'
+                          : null),
                   showChevron: true,
                   onTap: () async {
-                    final picked = await showSmsDebtPickerSheet(
+                    final picked = await showSmsSettlementTargetPickerSheet(
                       context: context,
                       title: isRepay ? 'Payable Debt' : 'Receivable Debt',
                       eligibleDebts: debtPool,
                       parties: state.parties,
+                      selectedPartyId:
+                          isMultiLoanSelected ? values.partyId : null,
                       selectedDebtId: values.debtId,
                       isRepay: isRepay,
                     );
                     if (picked == null || !mounted) return;
-                    setState(() {
-                      _buffer = values.copyWith(debtId: picked);
-                      _errorMessage = null;
-                    });
+                    if (picked.isPersonSelection) {
+                      final nextRows = resolveSmsEligibleDebtsForParty(
+                        state,
+                        partyId: picked.partyId,
+                        debtType: multiLoanDebtType,
+                      );
+                      setState(() {
+                        _eligibleDebtBaselineKey =
+                            '${picked.partyId}|${multiLoanDebtType.name}';
+                        _eligibleDebtBaseline =
+                            smsEligibleDebtSnapshot(nextRows);
+                        _buffer = values.copyWith(
+                          partyId: picked.partyId,
+                          clearDebtId: true,
+                          debtAllocationStrategy:
+                              DebtAllocationStrategy.oldestFirst,
+                          clearManualDebtInputs: true,
+                        );
+                        _errorMessage = null;
+                      });
+                    } else {
+                      setState(() {
+                        _eligibleDebtBaselineKey = null;
+                        _eligibleDebtBaseline = null;
+                        _buffer = values.copyWith(
+                          debtId: picked.debtId,
+                          clearPartyId: true,
+                          debtAllocationStrategy:
+                              DebtAllocationStrategy.oldestFirst,
+                          clearManualDebtInputs: true,
+                        );
+                        _errorMessage = null;
+                      });
+                    }
                   },
                 ),
                 if (selectedDebt != null)
@@ -1995,6 +2172,83 @@ class _SmsTransactionReviewScreenState
                             ),
                       valueColor: isOverpayment ? semantic.error : null,
                       emphasize: true,
+                    ),
+                  )
+                else if (multiLoanEval != null)
+                  Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: metrics.spacingMd,
+                      vertical: metrics.spacingSm,
+                    ),
+                    child: SmsMultiLoanAllocationCard(
+                      evaluation: multiLoanEval,
+                      partyName: selectedMultiLoanPartyName ?? 'Person',
+                      manualInputsByDebtId: values.manualDebtInputs,
+                      onStrategyChanged: (next) {
+                        if (next == values.debtAllocationStrategy) return;
+                        setState(() {
+                          _buffer = values.copyWith(
+                            debtAllocationStrategy: next,
+                          );
+                          _errorMessage = null;
+                        });
+                      },
+                      onManualInputChanged: (debtId, rawVal) {
+                        setState(() {
+                          final nextInputs = Map<String, String>.from(
+                            values.manualDebtInputs,
+                          );
+                          if (rawVal.trim().isEmpty) {
+                            nextInputs.remove(debtId);
+                          } else {
+                            nextInputs[debtId] = rawVal;
+                          }
+                          _buffer = values.copyWith(
+                            manualDebtInputs: nextInputs,
+                          );
+                          _errorMessage = null;
+                        });
+                      },
+                      onApplyOldestFirstToManual:
+                          multiLoanEval.eligibleRows.length >= 2 &&
+                                  resolved.principalCents > 0 &&
+                                  resolved.principalCents <=
+                                      multiLoanEval.totalEligibleCents
+                              ? () {
+                                  try {
+                                    final autoPlan = DoubleEntryEngine
+                                        .planDebtSettlementAllocations(
+                                      partyId: values.partyId!,
+                                      debtType: multiLoanDebtType,
+                                      repaymentPrincipalCents:
+                                          resolved.principalCents,
+                                      debts: state.debts,
+                                      entries: state.journalEntries,
+                                      postings: state.postings,
+                                      accounts: state.accounts,
+                                      existingAllocations:
+                                          state.settlementAllocations,
+                                      strategy:
+                                          DebtAllocationStrategy.oldestFirst,
+                                    );
+                                    final nextInputs = <String, String>{
+                                      for (final alloc in autoPlan.allocations)
+                                        alloc.debt.id: FinanceUiFormatters
+                                            .formatCentsAsInput(
+                                          alloc.allocatedCents,
+                                        ),
+                                    };
+                                    setState(() {
+                                      _buffer = values.copyWith(
+                                        manualDebtInputs: nextInputs,
+                                      );
+                                      _errorMessage = null;
+                                    });
+                                  } on DoubleEntryValidationError {
+                                    // Keep current manual values intact.
+                                  }
+                                }
+                              : null,
                     ),
                   ),
               ],
@@ -2723,7 +2977,12 @@ class _SmsTransactionReviewScreenState
             : const <DebtModel>[]);
     final keptDebt =
         nextDebtPool.any((d) => d.id == latest.debtId) ? latest.debtId : null;
+    final nextIsSettlement = choice.isSettlementClassification;
     setState(() {
+      if (!nextIsSettlement) {
+        _eligibleDebtBaselineKey = null;
+        _eligibleDebtBaseline = null;
+      }
       _buffer = latest.copyWith(
         finalClassification: choice,
         finalType: choice.baseSuggestedType,
@@ -2733,6 +2992,10 @@ class _SmsTransactionReviewScreenState
         clearDestinationAccountId: nextDest == null,
         debtId: keptDebt,
         clearDebtId: keptDebt == null,
+        clearManualDebtInputs: !nextIsSettlement,
+        debtAllocationStrategy: nextIsSettlement
+            ? latest.debtAllocationStrategy
+            : DebtAllocationStrategy.oldestFirst,
         categoryId: keptCat,
         feeIncludedInSmsAmount: (choice == SmsApprovalClassification.borrow ||
                 choice == SmsApprovalClassification.collectRepayment)

@@ -2574,65 +2574,12 @@ class DriftFinanceRepository implements IFinanceRepository {
     late MultiDebtSettlementBuildResult persistedResult;
 
     await _db.transaction(() async {
-      await V6LedgerMigrator.ensureSystemControlAccounts(_db);
-
-      // Recompute authoritative balances from live allocations inside this
-      // transaction before planning/validating the new multi-loan settlement.
-      await V7LedgerHardener.reconcileAllDebtsV7(_db);
-
-      final accountRows = await _db.select(_db.accountsTable).get();
-      final entryRows = await _db.select(_db.journalEntriesTable).get();
-      final postingRows = await _db.select(_db.postingsTable).get();
-      final debtRows = await _db.select(_db.debtsTable).get();
-      final allocRows = await _db.select(_db.settlementAllocationsTable).get();
-
-      final liveAccounts = accountRows.map(_mapAccountRow).toList();
-      final liveEntries = entryRows.map(_mapJournalEntryRow).toList();
-      final livePostings = postingRows
-          .map(
-            (r) => PostingModel(
-              id: r.id,
-              entryId: r.entryId,
-              accountId: r.accountId,
-              amountCents: r.amountCents,
-              direction: r.direction == 'debit'
-                  ? PostingDirection.debit
-                  : PostingDirection.credit,
-              accountMovementDate: r.accountMovementDate,
-              categoryId: r.categoryId,
-              note: r.note,
-            ),
-          )
-          .toList();
-      final liveDebts = debtRows.map(_mapDebtRow).toList();
-      final liveAllocations = allocRows
-          .map(
-            (r) => SettlementAllocationModel(
-              id: r.id,
-              settlementEntryId: r.settlementEntryId,
-              debtId: r.debtId,
-              allocatedCents: r.allocatedCents,
-              settlementDate: r.settlementDate,
-            ),
-          )
-          .toList();
-
-      await _assertSpendableEtbAccountsInTx(
-        <String>[settlementAssetAccountId.trim()],
-        roleLabel: 'Settlement account',
-      );
-
-      final built = DoubleEntryEngine.buildMultiDebtSettlement(
+      persistedResult = await _persistMultiDebtSettlementInTx(
         settlementEntryId: settlementEntryId,
         partyId: partyId,
         debtType: debtType,
         settlementAssetAccountId: settlementAssetAccountId,
         repaymentPrincipalCents: repaymentPrincipalCents,
-        debts: liveDebts,
-        entries: liveEntries,
-        postings: livePostings,
-        accounts: liveAccounts,
-        existingAllocations: liveAllocations,
         strategy: strategy,
         manualAllocations: manualAllocations,
         interestCents: interestCents,
@@ -2645,61 +2592,167 @@ class DriftFinanceRepository implements IFinanceRepository {
         description: description,
         createdAt: createdAt,
       );
-
-      for (final planned in built.plan.allocations) {
-        await _assertEtbDebtInTx(
-          planned.debt.id,
-          debtOverride: planned.debt,
-        );
-      }
-
-      await _assertSpendableEtbAccountsInTx(
-        built.postings.map((p) => p.accountId),
-        roleLabel: 'Settlement account',
-      );
-
-      await _insertEntryAndPostingsInTx(built.entry, built.postings);
-
-      for (final alloc in built.allocations) {
-        await _db.into(_db.settlementAllocationsTable).insert(
-              SettlementAllocationsTableCompanion.insert(
-                id: alloc.id,
-                settlementEntryId: alloc.settlementEntryId,
-                debtId: alloc.debtId,
-                allocatedCents: alloc.allocatedCents,
-                settlementDate: alloc.settlementDate,
-              ),
-            );
-      }
-
-      await V7LedgerHardener.reconcileAllDebtsV7(_db);
-
-      final targetIds = built.allocations.map((a) => a.debtId).toList();
-      final updatedRows = await (_db.select(_db.debtsTable)
-            ..where((tbl) => tbl.id.isIn(targetIds)))
-          .get();
-      final updatedById = {
-        for (final row in updatedRows) row.id: _mapDebtRow(row),
-      };
-      final reconciledUpdatedDebts = <DebtModel>[
-        for (final alloc in built.allocations)
-          updatedById[alloc.debtId] ??
-              (throw DoubleEntryValidationError(
-                'Persisted debt "${alloc.debtId}" missing after '
-                'reconciliation.',
-              )),
-      ];
-
-      persistedResult = MultiDebtSettlementBuildResult(
-        entry: built.entry,
-        postings: built.postings,
-        allocations: built.allocations,
-        updatedDebts: List<DebtModel>.unmodifiable(reconciledUpdatedDebts),
-        plan: built.plan,
-      );
     });
 
     return persistedResult;
+  }
+
+  Future<MultiDebtSettlementBuildResult> _persistMultiDebtSettlementInTx({
+    required String settlementEntryId,
+    required String partyId,
+    required DebtType debtType,
+    required String settlementAssetAccountId,
+    required int repaymentPrincipalCents,
+    DebtAllocationStrategy strategy = DebtAllocationStrategy.oldestFirst,
+    List<ManualDebtAllocationInput>? manualAllocations,
+    int interestCents = 0,
+    String? interestAccountId,
+    int feeCents = 0,
+    String? feeAccountId,
+    String? feeCategoryId,
+    String? feeNote,
+    required String settlementDate,
+    CalendarDate? movementDate,
+    required String description,
+    DateTime? createdAt,
+  }) async {
+    await V6LedgerMigrator.ensureSystemControlAccounts(_db);
+
+    // Recompute authoritative balances from live allocations inside this
+    // transaction before planning/validating the new multi-loan settlement.
+    await V7LedgerHardener.reconcileAllDebtsV7(_db);
+
+    final accountRows = await _db.select(_db.accountsTable).get();
+    final entryRows = await _db.select(_db.journalEntriesTable).get();
+    final postingRows = await _db.select(_db.postingsTable).get();
+    final debtRows = await _db.select(_db.debtsTable).get();
+    final allocRows = await _db.select(_db.settlementAllocationsTable).get();
+
+    final liveAccounts = accountRows.map(_mapAccountRow).toList();
+    final liveEntries = entryRows.map(_mapJournalEntryRow).toList();
+    final livePostings = postingRows
+        .map(
+          (r) => PostingModel(
+            id: r.id,
+            entryId: r.entryId,
+            accountId: r.accountId,
+            amountCents: r.amountCents,
+            direction: r.direction == 'debit'
+                ? PostingDirection.debit
+                : PostingDirection.credit,
+            accountMovementDate: r.accountMovementDate,
+            categoryId: r.categoryId,
+            note: r.note,
+          ),
+        )
+        .toList();
+    final liveDebts = debtRows.map(_mapDebtRow).toList();
+    final liveAllocations = allocRows
+        .map(
+          (r) => SettlementAllocationModel(
+            id: r.id,
+            settlementEntryId: r.settlementEntryId,
+            debtId: r.debtId,
+            allocatedCents: r.allocatedCents,
+            settlementDate: r.settlementDate,
+          ),
+        )
+        .toList();
+
+    await _assertSpendableEtbAccountsInTx(
+      <String>[settlementAssetAccountId.trim()],
+      roleLabel: 'Settlement account',
+    );
+
+    final built = DoubleEntryEngine.buildMultiDebtSettlement(
+      settlementEntryId: settlementEntryId,
+      partyId: partyId,
+      debtType: debtType,
+      settlementAssetAccountId: settlementAssetAccountId,
+      repaymentPrincipalCents: repaymentPrincipalCents,
+      debts: liveDebts,
+      entries: liveEntries,
+      postings: livePostings,
+      accounts: liveAccounts,
+      existingAllocations: liveAllocations,
+      strategy: strategy,
+      manualAllocations: manualAllocations,
+      interestCents: interestCents,
+      interestAccountId: interestAccountId,
+      feeCents: feeCents,
+      feeAccountId: feeAccountId,
+      feeCategoryId: feeCategoryId,
+      feeNote: feeNote,
+      settlementDate: settlementDate,
+      description: description,
+      createdAt: createdAt,
+    );
+
+    for (final planned in built.plan.allocations) {
+      await _assertEtbDebtInTx(
+        planned.debt.id,
+        debtOverride: planned.debt,
+      );
+    }
+
+    final finalPostings = movementDate != null
+        ? built.postings
+            .map(
+              (p) => (!SystemControlAccounts.isSystemControlId(p.accountId) ||
+                      DoubleEntryEngine.isExpenseFeePosting(p))
+                  ? p.copyWith(
+                      accountMovementDate: movementDate.toIsoString(),
+                    )
+                  : p,
+            )
+            .toList(growable: false)
+        : built.postings;
+
+    await _assertSpendableEtbAccountsInTx(
+      finalPostings.map((p) => p.accountId),
+      roleLabel: 'Settlement account',
+    );
+
+    DoubleEntryEngine.validateBalancedEntry(finalPostings);
+    await _insertEntryAndPostingsInTx(built.entry, finalPostings);
+
+    for (final alloc in built.allocations) {
+      await _db.into(_db.settlementAllocationsTable).insert(
+            SettlementAllocationsTableCompanion.insert(
+              id: alloc.id,
+              settlementEntryId: alloc.settlementEntryId,
+              debtId: alloc.debtId,
+              allocatedCents: alloc.allocatedCents,
+              settlementDate: alloc.settlementDate,
+            ),
+          );
+    }
+
+    await V7LedgerHardener.reconcileAllDebtsV7(_db);
+
+    final targetIds = built.allocations.map((a) => a.debtId).toList();
+    final updatedRows = await (_db.select(_db.debtsTable)
+          ..where((tbl) => tbl.id.isIn(targetIds)))
+        .get();
+    final updatedById = {
+      for (final row in updatedRows) row.id: _mapDebtRow(row),
+    };
+    final reconciledUpdatedDebts = <DebtModel>[
+      for (final alloc in built.allocations)
+        updatedById[alloc.debtId] ??
+            (throw DoubleEntryValidationError(
+              'Persisted debt "${alloc.debtId}" missing after '
+              'reconciliation.',
+            )),
+    ];
+
+    return MultiDebtSettlementBuildResult(
+      entry: built.entry,
+      postings: finalPostings,
+      allocations: built.allocations,
+      updatedDebts: List<DebtModel>.unmodifiable(reconciledUpdatedDebts),
+      plan: built.plan,
+    );
   }
 
   @override
@@ -6118,6 +6171,10 @@ class DriftFinanceRepository implements IFinanceRepository {
     bool clearReviewedDueDate = false,
     String? reviewedDebtId,
     bool clearReviewedDebtId = false,
+    String? reviewedDebtAllocationStrategy,
+    bool clearReviewedDebtAllocationStrategy = false,
+    List<SmsDebtAllocationModel>? reviewedManualDebtAllocations,
+    bool clearReviewedManualDebtAllocations = false,
     String? suggestedAccountId,
     bool clearSuggestedAccountId = false,
     String? suggestedCategoryId,
@@ -6242,6 +6299,30 @@ class DriftFinanceRepository implements IFinanceRepository {
         reviewedDebtId,
         clearReviewedDebtId,
       );
+      applyField(
+        'debtAllocationStrategy',
+        reviewedDebtAllocationStrategy,
+        clearReviewedDebtAllocationStrategy,
+      );
+      if (clearReviewedManualDebtAllocations) {
+        if (nextEdit.remove('manualDebtAllocationsJson') != null) {
+          editsChanged = true;
+        }
+      } else if (reviewedManualDebtAllocations != null) {
+        if (reviewedManualDebtAllocations.isEmpty) {
+          if (nextEdit.remove('manualDebtAllocationsJson') != null) {
+            editsChanged = true;
+          }
+        } else {
+          final encoded = SmsDebtAllocationModel.encodeListJson(
+            reviewedManualDebtAllocations,
+          );
+          if (nextEdit['manualDebtAllocationsJson'] != encoded) {
+            nextEdit['manualDebtAllocationsJson'] = encoded;
+            editsChanged = true;
+          }
+        }
+      }
       applyField(
         'destinationAccountId',
         reviewedDestinationAccountId,
@@ -6545,6 +6626,8 @@ class DriftFinanceRepository implements IFinanceRepository {
     String? partyId,
     String? dueDate,
     String? debtId,
+    DebtAllocationStrategy? debtAllocationStrategy,
+    List<ManualDebtAllocationInput>? manualDebtAllocations,
     String? categoryId,
     String? feeCategoryId,
     required CalendarDate occurrenceDate,
@@ -6597,11 +6680,21 @@ class DriftFinanceRepository implements IFinanceRepository {
 
       final hasSplitAllocations =
           splitAllocations != null && splitAllocations.isNotEmpty;
+      final isSettlement = effectiveClassification.isSettlementClassification;
+      final cleanPartyForSettlement = partyId?.trim() ?? '';
+      final cleanDebtForSettlement = debtId?.trim() ?? '';
+      final hasManualDebtAllocs =
+          manualDebtAllocations != null && manualDebtAllocations.isNotEmpty;
+      final useMultiLoanSettlement = isSettlement &&
+          (debtAllocationStrategy != null ||
+              hasManualDebtAllocs ||
+              (cleanDebtForSettlement.isEmpty &&
+                  cleanPartyForSettlement.isNotEmpty));
       final allPartiesForValidation =
-          effectiveClassification.isNewDebtClassification
+          (effectiveClassification.isNewDebtClassification ||
+                  useMultiLoanSettlement)
               ? await getParties(includeArchived: true)
               : null;
-      final isSettlement = effectiveClassification.isSettlementClassification;
       final allDebtsForValidation = isSettlement ? await getDebts() : null;
       final allAccountsForValidation = isSettlement
           ? await getAccounts(includeArchived: true, includeSystem: true)
@@ -6626,6 +6719,7 @@ class DriftFinanceRepository implements IFinanceRepository {
         entries: allEntriesForValidation,
         postings: allPostingsForValidation,
         hasSplitAllocations: hasSplitAllocations,
+        hasMultiLoanAllocation: useMultiLoanSettlement,
         principalCentsOverride: principalCentsOverride,
         feeCentsOverride: feeCentsOverride,
       );
@@ -6973,41 +7067,7 @@ class DriftFinanceRepository implements IFinanceRepository {
             'First-release Daywell Finance only approves ETB SMS drafts.',
           );
         }
-        final cleanDebtId = debtId?.trim() ?? '';
-        final debtRow = await (_db.select(_db.debtsTable)
-              ..where((tbl) => tbl.id.equals(cleanDebtId)))
-            .getSingleOrNull();
-        if (debtRow == null) {
-          throw DoubleEntryValidationError(
-              'Selected debt record was not found.');
-        }
-        final liveDebt = _mapDebtRow(debtRow);
-        await _assertEtbDebtInTx(debtRow.id, debtOverride: liveDebt);
-        await V7LedgerHardener.reconcileAllDebtsV7(_db);
-        final reconciledRow = await (_db.select(_db.debtsTable)
-              ..where((tbl) => tbl.id.equals(cleanDebtId)))
-            .getSingle();
-        final reconciledDebt = _mapDebtRow(reconciledRow);
         final expectedType = isRepay ? DebtType.payable : DebtType.receivable;
-        if (reconciledDebt.debtType != expectedType) {
-          throw DoubleEntryValidationError(
-            isRepay
-                ? 'Pay back debt can only settle an active payable (money you owe).'
-                : 'Collect repayment can only settle an active receivable (money owed to you).',
-          );
-        }
-        if (reconciledDebt.status != DebtStatus.active ||
-            reconciledDebt.outstandingCents <= 0) {
-          throw DoubleEntryValidationError(
-            'Cannot settle debt in status "${reconciledDebt.status.name}".',
-          );
-        }
-        if (effectivePrincipalCents > reconciledDebt.outstandingCents) {
-          throw DoubleEntryValidationError(
-            'Over-allocation rejected: $effectivePrincipalCents exceeds '
-            'outstanding ${reconciledDebt.outstandingCents}.',
-          );
-        }
         if (effectiveFeeCategoryId != null) {
           await _ensureCategoryExists(
             effectiveFeeCategoryId,
@@ -7023,50 +7083,115 @@ class DriftFinanceRepository implements IFinanceRepository {
                 'Bank / transaction fee',
               )
             : null;
-        final built = DoubleEntryEngine.buildDebtSettlement(
-          settlementEntryId: entryId,
-          debt: reconciledDebt,
-          settlementAssetAccountId: accountId,
-          debtAccountId: isRepay
-              ? SystemControlAccounts.payable
-              : SystemControlAccounts.receivable,
-          allocatedPrincipalCents: effectivePrincipalCents,
-          feeCents: feesCents,
-          feeAccountId: feesCents > 0 ? SystemControlAccounts.expense : null,
-          feeCategoryId: effectiveFeeCategoryId,
-          feeNote: feeNoteText,
-          settlementDate: occurrenceDate.toIsoString(),
-          description: cleanDesc,
-        );
-        entry = built['entry'] as JournalEntryModel;
-        final rawPostings = built['postings'] as List<PostingModel>;
-        final postings = movementDate != null
-            ? rawPostings
-                .map(
-                  (p) =>
-                      (!SystemControlAccounts.isSystemControlId(p.accountId) ||
-                              DoubleEntryEngine.isExpenseFeePosting(p))
-                          ? p.copyWith(
-                              accountMovementDate: movementDate.toIsoString(),
-                            )
-                          : p,
-                )
-                .toList(growable: false)
-            : rawPostings;
-        final allocation = built['allocation'] as SettlementAllocationModel;
-        DoubleEntryEngine.validateBalancedEntry(postings);
-        await _insertEntryAndPostingsInTx(entry, postings);
-        await _db.into(_db.settlementAllocationsTable).insert(
-              SettlementAllocationsTableCompanion.insert(
-                id: allocation.id,
-                settlementEntryId: allocation.settlementEntryId,
-                debtId: allocation.debtId,
-                allocatedCents: allocation.allocatedCents,
-                settlementDate: allocation.settlementDate,
-              ),
+        if (useMultiLoanSettlement) {
+          final partyRow = await (_db.select(_db.partiesTable)
+                ..where((tbl) => tbl.id.equals(cleanPartyForSettlement)))
+              .getSingleOrNull();
+          if (partyRow == null) {
+            throw DoubleEntryValidationError('Selected person was not found.');
+          }
+          final effectiveStrategy = hasManualDebtAllocs
+              ? DebtAllocationStrategy.manual
+              : (debtAllocationStrategy ?? DebtAllocationStrategy.oldestFirst);
+          final multiResult = await _persistMultiDebtSettlementInTx(
+            settlementEntryId: entryId,
+            partyId: cleanPartyForSettlement,
+            debtType: expectedType,
+            settlementAssetAccountId: accountId,
+            repaymentPrincipalCents: effectivePrincipalCents,
+            strategy: effectiveStrategy,
+            manualAllocations: manualDebtAllocations,
+            feeCents: feesCents,
+            feeAccountId: feesCents > 0 ? SystemControlAccounts.expense : null,
+            feeCategoryId: effectiveFeeCategoryId,
+            feeNote: feeNoteText,
+            settlementDate: occurrenceDate.toIsoString(),
+            movementDate: movementDate,
+            description: cleanDesc,
+          );
+          entry = multiResult.entry;
+          createdEntries.add(entry);
+        } else {
+          final cleanDebtId = debtId?.trim() ?? '';
+          final debtRow = await (_db.select(_db.debtsTable)
+                ..where((tbl) => tbl.id.equals(cleanDebtId)))
+              .getSingleOrNull();
+          if (debtRow == null) {
+            throw DoubleEntryValidationError(
+                'Selected debt record was not found.');
+          }
+          final liveDebt = _mapDebtRow(debtRow);
+          await _assertEtbDebtInTx(debtRow.id, debtOverride: liveDebt);
+          await V7LedgerHardener.reconcileAllDebtsV7(_db);
+          final reconciledRow = await (_db.select(_db.debtsTable)
+                ..where((tbl) => tbl.id.equals(cleanDebtId)))
+              .getSingle();
+          final reconciledDebt = _mapDebtRow(reconciledRow);
+          if (reconciledDebt.debtType != expectedType) {
+            throw DoubleEntryValidationError(
+              isRepay
+                  ? 'Pay back debt can only settle an active payable (money you owe).'
+                  : 'Collect repayment can only settle an active receivable (money owed to you).',
             );
-        await V7LedgerHardener.reconcileAllDebtsV7(_db);
-        createdEntries.add(entry);
+          }
+          if (reconciledDebt.status != DebtStatus.active ||
+              reconciledDebt.outstandingCents <= 0) {
+            throw DoubleEntryValidationError(
+              'Cannot settle debt in status "${reconciledDebt.status.name}".',
+            );
+          }
+          if (effectivePrincipalCents > reconciledDebt.outstandingCents) {
+            throw DoubleEntryValidationError(
+              'Over-allocation rejected: $effectivePrincipalCents exceeds '
+              'outstanding ${reconciledDebt.outstandingCents}.',
+            );
+          }
+          final built = DoubleEntryEngine.buildDebtSettlement(
+            settlementEntryId: entryId,
+            debt: reconciledDebt,
+            settlementAssetAccountId: accountId,
+            debtAccountId: isRepay
+                ? SystemControlAccounts.payable
+                : SystemControlAccounts.receivable,
+            allocatedPrincipalCents: effectivePrincipalCents,
+            feeCents: feesCents,
+            feeAccountId: feesCents > 0 ? SystemControlAccounts.expense : null,
+            feeCategoryId: effectiveFeeCategoryId,
+            feeNote: feeNoteText,
+            settlementDate: occurrenceDate.toIsoString(),
+            description: cleanDesc,
+          );
+          entry = built['entry'] as JournalEntryModel;
+          final rawPostings = built['postings'] as List<PostingModel>;
+          final postings = movementDate != null
+              ? rawPostings
+                  .map(
+                    (p) => (!SystemControlAccounts.isSystemControlId(
+                              p.accountId,
+                            ) ||
+                            DoubleEntryEngine.isExpenseFeePosting(p))
+                        ? p.copyWith(
+                            accountMovementDate: movementDate.toIsoString(),
+                          )
+                        : p,
+                  )
+                  .toList(growable: false)
+              : rawPostings;
+          final allocation = built['allocation'] as SettlementAllocationModel;
+          DoubleEntryEngine.validateBalancedEntry(postings);
+          await _insertEntryAndPostingsInTx(entry, postings);
+          await _db.into(_db.settlementAllocationsTable).insert(
+                SettlementAllocationsTableCompanion.insert(
+                  id: allocation.id,
+                  settlementEntryId: allocation.settlementEntryId,
+                  debtId: allocation.debtId,
+                  allocatedCents: allocation.allocatedCents,
+                  settlementDate: allocation.settlementDate,
+                ),
+              );
+          await V7LedgerHardener.reconcileAllDebtsV7(_db);
+          createdEntries.add(entry);
+        }
       } else if (effectiveClassification == SmsApprovalClassification.income) {
         await _assertSpendableEtbAccountsInTx(
           [accountId],
@@ -7463,13 +7588,65 @@ class DriftFinanceRepository implements IFinanceRepository {
             editsChanged = true;
           }
         } else if (effectiveClassification.isSettlementClassification) {
-          final cleanDebt = debtId?.trim() ?? '';
-          if (cleanDebt.isNotEmpty && nextEdit['reviewedDebtId'] != cleanDebt) {
-            nextEdit['reviewedDebtId'] = cleanDebt;
-            editsChanged = true;
-          }
-          if (nextEdit.remove('reviewedPartyId') != null) {
-            editsChanged = true;
+          if (useMultiLoanSettlement) {
+            if (cleanPartyForSettlement.isNotEmpty &&
+                nextEdit['reviewedPartyId'] != cleanPartyForSettlement) {
+              nextEdit['reviewedPartyId'] = cleanPartyForSettlement;
+              editsChanged = true;
+            }
+            final savedAllocs = await (_db.select(_db.settlementAllocationsTable)
+                  ..where((t) => t.settlementEntryId.equals(entry.id)))
+                .get();
+            if (savedAllocs.length == 1) {
+              final singleId = savedAllocs.first.debtId;
+              if (nextEdit['reviewedDebtId'] != singleId) {
+                nextEdit['reviewedDebtId'] = singleId;
+                editsChanged = true;
+              }
+            } else if (nextEdit.remove('reviewedDebtId') != null) {
+              editsChanged = true;
+            }
+            final nextStrategyVal = hasManualDebtAllocs ||
+                    debtAllocationStrategy == DebtAllocationStrategy.manual
+                ? 'manual'
+                : 'oldest_first';
+            if (nextEdit['debtAllocationStrategy'] != nextStrategyVal) {
+              nextEdit['debtAllocationStrategy'] = nextStrategyVal;
+              editsChanged = true;
+            }
+            if (hasManualDebtAllocs) {
+              final encodedManual = SmsDebtAllocationModel.encodeListJson(
+                manualDebtAllocations
+                    .map(
+                      (m) => SmsDebtAllocationModel(
+                        debtId: m.debtId,
+                        allocatedCents: m.allocatedCents,
+                      ),
+                    )
+                    .toList(growable: false),
+              );
+              if (nextEdit['manualDebtAllocationsJson'] != encodedManual) {
+                nextEdit['manualDebtAllocationsJson'] = encodedManual;
+                editsChanged = true;
+              }
+            } else if (nextEdit.remove('manualDebtAllocationsJson') != null) {
+              editsChanged = true;
+            }
+          } else {
+            final cleanDebt = debtId?.trim() ?? '';
+            if (cleanDebt.isNotEmpty && nextEdit['reviewedDebtId'] != cleanDebt) {
+              nextEdit['reviewedDebtId'] = cleanDebt;
+              editsChanged = true;
+            }
+            if (nextEdit.remove('reviewedPartyId') != null) {
+              editsChanged = true;
+            }
+            if (nextEdit.remove('debtAllocationStrategy') != null) {
+              editsChanged = true;
+            }
+            if (nextEdit.remove('manualDebtAllocationsJson') != null) {
+              editsChanged = true;
+            }
           }
           if (nextEdit.remove('reviewedDueDate') != null) {
             editsChanged = true;
@@ -8366,6 +8543,10 @@ class DriftFinanceRepository implements IFinanceRepository {
       reviewedPartyId: reviewEdit?['reviewedPartyId'],
       reviewedDueDate: reviewEdit?['reviewedDueDate'],
       reviewedDebtId: reviewEdit?['reviewedDebtId'],
+      reviewedDebtAllocationStrategy: reviewEdit?['debtAllocationStrategy'],
+      reviewedManualDebtAllocations: SmsDebtAllocationModel.decodeListJson(
+        reviewEdit?['manualDebtAllocationsJson'],
+      ),
       reviewedDestinationAccountId: reviewEdit?['destinationAccountId'],
       reviewedFeeCategoryId: reviewEdit?['feeCategoryId'],
       reviewedOccurrenceDateIso: reviewEdit?['occurrenceDateIso'],

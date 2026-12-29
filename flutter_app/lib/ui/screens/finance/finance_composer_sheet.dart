@@ -1177,7 +1177,9 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
           _partyId != null &&
           activeParties.any((p) => p.id == _partyId);
       final usingNewPartyField = _showNewPartyField || activeParties.isEmpty;
-      if (_isThirdPartyExpenseMode && !usingNewPartyField && !hasExistingParty) {
+      if (_isThirdPartyExpenseMode &&
+          !usingNewPartyField &&
+          !hasExistingParty) {
         setState(() {
           final hadInvalidated = _partyWasInvalidated || _partyId != null;
           if (_partyId != null) {

@@ -56,6 +56,8 @@ class SmsReviewDraftBuffer {
   final String? partyId;
   final String? dueDate;
   final String? debtId;
+  final DebtAllocationStrategy debtAllocationStrategy;
+  final Map<String, String> manualDebtInputs;
   final String feeInput;
   final bool feeIncludedInSmsAmount;
   final bool feeModeExplicitlyChosen;
@@ -77,6 +79,8 @@ class SmsReviewDraftBuffer {
     this.partyId,
     this.dueDate,
     this.debtId,
+    this.debtAllocationStrategy = DebtAllocationStrategy.oldestFirst,
+    this.manualDebtInputs = const <String, String>{},
     required this.feeInput,
     required this.feeIncludedInSmsAmount,
     this.feeModeExplicitlyChosen = true,
@@ -122,6 +126,9 @@ class SmsReviewDraftBuffer {
     bool clearDueDate = false,
     String? debtId,
     bool clearDebtId = false,
+    DebtAllocationStrategy? debtAllocationStrategy,
+    Map<String, String>? manualDebtInputs,
+    bool clearManualDebtInputs = false,
     String? feeInput,
     bool? feeIncludedInSmsAmount,
     bool? feeModeExplicitlyChosen,
@@ -157,6 +164,11 @@ class SmsReviewDraftBuffer {
       partyId: clearPartyId ? null : (partyId ?? this.partyId),
       dueDate: clearDueDate ? null : (dueDate ?? this.dueDate),
       debtId: clearDebtId ? null : (debtId ?? this.debtId),
+      debtAllocationStrategy:
+          debtAllocationStrategy ?? this.debtAllocationStrategy,
+      manualDebtInputs: clearManualDebtInputs
+          ? const <String, String>{}
+          : (manualDebtInputs ?? this.manualDebtInputs),
       feeInput: feeInput ?? this.feeInput,
       feeIncludedInSmsAmount:
           feeIncludedInSmsAmount ?? this.feeIncludedInSmsAmount,
@@ -191,6 +203,16 @@ class SmsReviewDraftBuffer {
     if ((partyId ?? '') != (baseline.partyId ?? '')) return true;
     if ((dueDate ?? '') != (baseline.dueDate ?? '')) return true;
     if ((debtId ?? '') != (baseline.debtId ?? '')) return true;
+    if (debtAllocationStrategy != baseline.debtAllocationStrategy) return true;
+    if (manualDebtInputs.length != baseline.manualDebtInputs.length) {
+      return true;
+    }
+    for (final entry in manualDebtInputs.entries) {
+      if ((baseline.manualDebtInputs[entry.key] ?? '').trim() !=
+          entry.value.trim()) {
+        return true;
+      }
+    }
     if (feeInput.trim() != baseline.feeInput.trim()) return true;
     if (feeIncludedInSmsAmount != baseline.feeIncludedInSmsAmount) {
       return true;
@@ -711,6 +733,144 @@ Future<String?> showSmsDebtPickerSheet({
                   ),
               ],
             ),
+        ],
+      );
+    },
+  );
+}
+
+/// Selected target returned by [showSmsSettlementTargetPickerSheet].
+class SmsSettlementTarget {
+  final String? partyId;
+  final String? debtId;
+
+  const SmsSettlementTarget({
+    this.partyId,
+    this.debtId,
+  });
+
+  bool get isPersonSelection => partyId != null && debtId == null;
+}
+
+/// Picker sheet supporting both person-level multi-loan settlement and
+/// single-loan selection for Pay back debt / Collect repayment.
+Future<SmsSettlementTarget?> showSmsSettlementTargetPickerSheet({
+  required BuildContext context,
+  required String title,
+  required List<DebtModel> eligibleDebts,
+  required List<PartyModel> parties,
+  required String? selectedPartyId,
+  required String? selectedDebtId,
+  required bool isRepay,
+}) {
+  final countByParty = <String, int>{};
+  final totalByParty = <String, int>{};
+  for (final debt in eligibleDebts) {
+    final pid = debt.partyId?.trim() ?? '';
+    if (pid.isEmpty) continue;
+    countByParty[pid] = (countByParty[pid] ?? 0) + 1;
+    totalByParty[pid] = (totalByParty[pid] ?? 0) + debt.outstandingCents;
+  }
+  final multiLoanParties = parties
+      .where((p) => (countByParty[p.id] ?? 0) >= 2)
+      .toList(growable: false);
+
+  return showDaywellSheet<SmsSettlementTarget>(
+    context: context,
+    useFinanceTheme: true,
+    detent: DaywellSheetDetent.medium,
+    scrollableBuilder: (sheetCtx, scrollController) {
+      final metrics = sheetCtx.daywellMetrics;
+      final semantic = sheetCtx.daywellColors;
+      return ListView(
+        controller: scrollController,
+        padding: EdgeInsets.fromLTRB(
+          metrics.spacingMd,
+          metrics.spacingXs,
+          metrics.spacingMd,
+          metrics.spacingLg,
+        ),
+        children: [
+          _SheetHeader(
+            title: title,
+            onClose: () => Navigator.of(sheetCtx).pop(),
+          ),
+          SizedBox(height: metrics.spacingSm),
+          if (eligibleDebts.isEmpty)
+            DaywellStatusBanner.financeCompact(
+              tone: DaywellStatusTone.warning,
+              message: isRepay
+                  ? 'No active ETB payable debts found. Repayments only settle an existing debt.'
+                  : 'No active ETB receivable debts found. Collections only settle an existing receivable.',
+            )
+          else ...[
+            if (multiLoanParties.isNotEmpty) ...[
+              DaywellGroupedSection.finance(
+                headerText: 'By person (multi-loan)',
+                footerText:
+                    'Allocate across multiple loans for the same person '
+                    '(oldest first or manual).',
+                children: [
+                  for (final party in multiLoanParties)
+                    DaywellListRow(
+                      key: ValueKey<String>(
+                        'sms_settlement_party_option_${party.id}',
+                      ),
+                      title: party.name,
+                      subtitle: '${countByParty[party.id]} eligible loans',
+                      trailingValue: FinanceUiFormatters.formatEtbCents(
+                        totalByParty[party.id] ?? 0,
+                      ),
+                      trailingSubtitle: 'Total remaining',
+                      trailingAccessory:
+                          selectedDebtId == null && selectedPartyId == party.id
+                              ? Icon(
+                                  DaywellIcons.check,
+                                  size: DaywellIconSize.sm,
+                                  color: semantic.tint,
+                                )
+                              : null,
+                      onTap: () => Navigator.of(sheetCtx).pop(
+                        SmsSettlementTarget(partyId: party.id),
+                      ),
+                    ),
+                ],
+              ),
+              SizedBox(height: metrics.spacingSm),
+            ],
+            DaywellGroupedSection.finance(
+              headerText:
+                  multiLoanParties.isNotEmpty ? 'Specific loan' : null,
+              footerText: 'Settlements never create a new debt.',
+              children: [
+                for (final debt in eligibleDebts)
+                  DaywellListRow(
+                    key: ValueKey<String>('sms_debt_option_${debt.id}'),
+                    title: smsReviewDebtPartyLabel(debt, parties),
+                    subtitle: debt.description?.trim().isNotEmpty == true
+                        ? debt.description!.trim()
+                        : null,
+                    trailingValue: FinanceUiFormatters.formatEtbCents(
+                      debt.outstandingCents,
+                    ),
+                    trailingSubtitle: 'Remaining',
+                    trailingAccessory: debt.id == selectedDebtId
+                        ? Icon(
+                            DaywellIcons.check,
+                            size: DaywellIconSize.sm,
+                            color: semantic.tint,
+                          )
+                        : null,
+                    onTap: () => Navigator.of(sheetCtx).pop(
+                      SmsSettlementTarget(
+                        partyId: debt.partyId,
+                        debtId: debt.id,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ],
       );
     },

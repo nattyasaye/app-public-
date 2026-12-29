@@ -398,6 +398,58 @@ class SmsSplitAllocationModel {
   }
 }
 
+class SmsDebtAllocationModel {
+  final String debtId;
+  final int allocatedCents;
+
+  const SmsDebtAllocationModel({
+    required this.debtId,
+    required this.allocatedCents,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'debtId': debtId,
+        'allocatedCents': allocatedCents,
+      };
+
+  factory SmsDebtAllocationModel.fromJson(Map<String, dynamic> json) {
+    final rawCents = json['allocatedCents'];
+    final cents = rawCents is int
+        ? rawCents
+        : (rawCents is num ? rawCents.toInt() : int.tryParse('$rawCents') ?? 0);
+    return SmsDebtAllocationModel(
+      debtId: (json['debtId'] ?? '').toString().trim(),
+      allocatedCents: cents,
+    );
+  }
+
+  static String encodeListJson(List<SmsDebtAllocationModel> items) {
+    return jsonEncode(items.map((e) => e.toJson()).toList());
+  }
+
+  static List<SmsDebtAllocationModel>? decodeListJson(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return null;
+      final out = <SmsDebtAllocationModel>[];
+      for (final item in decoded) {
+        if (item is Map) {
+          final parsed = SmsDebtAllocationModel.fromJson(
+            Map<String, dynamic>.from(item),
+          );
+          if (parsed.debtId.isNotEmpty && parsed.allocatedCents > 0) {
+            out.add(parsed);
+          }
+        }
+      }
+      return out.isEmpty ? null : out;
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
 enum SmsFeeBasis {
   includedInSmsTotal('included_in_sms_total'),
   chargedOnTop('charged_on_top'),
@@ -470,6 +522,8 @@ class FinanceSmsDraftModel {
   final String? reviewedPartyId;
   final String? reviewedDueDate;
   final String? reviewedDebtId;
+  final String? reviewedDebtAllocationStrategy;
+  final List<SmsDebtAllocationModel>? reviewedManualDebtAllocations;
   final String? reviewedDestinationAccountId;
   final String? reviewedFeeCategoryId;
   final String? reviewedOccurrenceDateIso;
@@ -517,6 +571,8 @@ class FinanceSmsDraftModel {
     this.reviewedPartyId,
     this.reviewedDueDate,
     this.reviewedDebtId,
+    this.reviewedDebtAllocationStrategy,
+    this.reviewedManualDebtAllocations,
     this.reviewedDestinationAccountId,
     this.reviewedFeeCategoryId,
     this.reviewedOccurrenceDateIso,
@@ -637,6 +693,10 @@ class FinanceSmsDraftModel {
     bool clearReviewedDueDate = false,
     String? reviewedDebtId,
     bool clearReviewedDebtId = false,
+    String? reviewedDebtAllocationStrategy,
+    bool clearReviewedDebtAllocationStrategy = false,
+    List<SmsDebtAllocationModel>? reviewedManualDebtAllocations,
+    bool clearReviewedManualDebtAllocations = false,
     String? reviewedDestinationAccountId,
     bool clearReviewedDestinationAccountId = false,
     String? reviewedFeeCategoryId,
@@ -707,6 +767,14 @@ class FinanceSmsDraftModel {
           : (reviewedDueDate ?? this.reviewedDueDate),
       reviewedDebtId:
           clearReviewedDebtId ? null : (reviewedDebtId ?? this.reviewedDebtId),
+      reviewedDebtAllocationStrategy: clearReviewedDebtAllocationStrategy
+          ? null
+          : (reviewedDebtAllocationStrategy ??
+              this.reviewedDebtAllocationStrategy),
+      reviewedManualDebtAllocations: clearReviewedManualDebtAllocations
+          ? null
+          : (reviewedManualDebtAllocations ??
+              this.reviewedManualDebtAllocations),
       reviewedDestinationAccountId: clearReviewedDestinationAccountId
           ? null
           : (reviewedDestinationAccountId ?? this.reviewedDestinationAccountId),
