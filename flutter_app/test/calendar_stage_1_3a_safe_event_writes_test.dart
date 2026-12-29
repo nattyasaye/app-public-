@@ -398,6 +398,7 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.enterText(find.byType(TextField).first, 'Once Only');
+        await tester.pumpAndSettle();
 
         final addButton = find.widgetWithText(FilledButton, 'Add Event');
         await tester.ensureVisible(addButton);
@@ -583,6 +584,7 @@ void main() {
 
         // Attempt 1: Draft A commits, response + read-back both fail.
         await tester.enterText(find.byType(TextField).first, 'Draft A');
+        await tester.pumpAndSettle();
         final firstAddButton = find.widgetWithText(FilledButton, 'Add Event');
         await tester.ensureVisible(firstAddButton);
         await tester.pumpAndSettle();
@@ -612,6 +614,7 @@ void main() {
 
         // Reverting to exact Draft A payload recovers idempotently with 1 row.
         await tester.enterText(find.byType(TextField).first, 'Draft A');
+        await tester.pumpAndSettle();
         final addEventButton = find.widgetWithText(FilledButton, 'Add Event');
         await tester.ensureVisible(addEventButton);
         await tester.pumpAndSettle();
@@ -817,6 +820,7 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.enterText(find.byType(TextField).first, 'Transient Title');
+        await tester.pumpAndSettle();
         final initialAddButton = find.widgetWithText(FilledButton, 'Add Event');
         await tester.ensureVisible(initialAddButton);
         await tester.pumpAndSettle();
@@ -826,6 +830,7 @@ void main() {
 
         // Clear title and submit -> validation error replaces stale save error.
         await tester.enterText(find.byType(TextField).first, '');
+        await tester.pumpAndSettle();
         final addEventButton = find.widgetWithText(FilledButton, 'Add Event');
         await tester.ensureVisible(addEventButton);
         await tester.pumpAndSettle();
@@ -935,6 +940,7 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.enterText(find.byType(TextField).first, 'Edited Draft');
+        await tester.pumpAndSettle();
         final saveButton = find.widgetWithText(FilledButton, 'Save');
         await tester.ensureVisible(saveButton);
         await tester.pumpAndSettle();

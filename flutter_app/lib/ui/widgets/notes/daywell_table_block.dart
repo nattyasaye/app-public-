@@ -90,15 +90,40 @@ class DaywellTableBlockComponentBuilder extends BlockComponentBuilder {
     return null;
   }
 
-  static RenderParagraph? _findDescendantRenderParagraph(RenderObject? root) {
+  static RenderParagraph? _findDescendantRenderParagraph(
+    RenderObject? root, {
+    String? expectedText,
+  }) {
     if (root == null) return null;
-    if (root is RenderParagraph) return root;
-    RenderParagraph? found;
-    root.visitChildren((RenderObject child) {
-      if (found != null) return;
-      found = _findDescendantRenderParagraph(child);
-    });
-    return found;
+    RenderParagraph? exactMatch;
+    RenderParagraph? nonEmptyMatch;
+    RenderParagraph? firstMatch;
+
+    void visit(RenderObject node) {
+      if (exactMatch != null) return;
+      if (node is RenderParagraph &&
+          node.hasSize &&
+          node.size.width > 0 &&
+          node.size.height > 0) {
+        firstMatch ??= node;
+        final plainText = node.text.toPlainText();
+        if (expectedText != null && plainText == expectedText) {
+          exactMatch = node;
+          return;
+        }
+        if (plainText.isNotEmpty) {
+          nonEmptyMatch ??= node;
+        }
+        return;
+      }
+      node.visitChildren(visit);
+    }
+
+    visit(root);
+    if (expectedText != null && expectedText.isNotEmpty) {
+      return exactMatch ?? nonEmptyMatch;
+    }
+    return exactMatch ?? nonEmptyMatch ?? firstMatch;
   }
 
   /// Resolves the document [Position] inside [cellNode] corresponding to
@@ -149,9 +174,10 @@ class DaywellTableBlockComponentBuilder extends BlockComponentBuilder {
 
     final paragraph = _findDescendantRenderParagraph(
       editableNode.key.currentContext?.findRenderObject(),
+      expectedText: delta.toPlainText(),
     );
     var offset = delta.length;
-    if (paragraph != null && paragraph.hasSize) {
+    if (paragraph != null) {
       final localOffset = paragraph.globalToLocal(globalPosition);
       final textPosition = paragraph.getPositionForOffset(localOffset);
       offset = textPosition.offset.clamp(0, delta.length);
@@ -733,10 +759,10 @@ class _DaywellTableBlockComponentWidgetState
       padding: const EdgeInsets.symmetric(
         vertical: SharedDesignTokens.spacingSm,
       ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Directionality(
-          textDirection: TextDirection.ltr,
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
           child: SizedBox(
             width: totalTableWidth + trailingHandleSpace,
             child: Stack(
