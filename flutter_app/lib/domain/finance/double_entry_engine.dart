@@ -2385,11 +2385,28 @@ class DoubleEntryEngine {
           return res;
         }
         if (settleScan.financialLegCount == 0) {
-          if (!_isCleanNonCashSettlementStructure(
+          final isValidEquityNonCash = _isCleanNonCashSettlementStructure(
             settlePostings,
             accountById,
             expectedDebtType: originDebt.debtType,
-          )) {
+          );
+          final isValidReceivableExpenseOffset =
+              settleEntry.entryType == EntryType.settlement &&
+                  originDebt.debtType == DebtType.receivable &&
+                  _isCleanReceivableExpenseSettlementStructure(
+                    settlePostings,
+                    accountById,
+                  ) &&
+                  _hasConsistentReceivableExpenseAllocations(
+                    settlementAllocs: allocationsBySettlementEntryId?[
+                            settleEntry.id] ??
+                        <SettlementAllocationModel>[alloc],
+                    entryPostings: settlePostings,
+                    accountById: accountById,
+                    debtById: debtById,
+                    expectedPartyId: originDebt.partyId,
+                  );
+          if (!isValidEquityNonCash && !isValidReceivableExpenseOffset) {
             final res = EntryCurrencyClassification(
               entryId: entry.id,
               status: EntryCurrencyStatus.mixedOrAmbiguous,
@@ -2601,7 +2618,34 @@ class DoubleEntryEngine {
           );
       if (isEquityNonCashSettlement || isReceivableExpenseSettlement) {
         final originCurrencies = <String>{};
+        final seenReceivableDebtIds = <String>{};
+        String? expectedPartyId;
+        var allocTotal = 0;
+        var receivableCreditTotal = 0;
+        if (isReceivableExpenseSettlement) {
+          for (final p in entryPostings) {
+            final acc = accountById[p.accountId];
+            if (p.direction == PostingDirection.credit &&
+                _isDebtControlAccount(
+                  acc,
+                  p.accountId,
+                  expectedDebtType: DebtType.receivable,
+                )) {
+              receivableCreditTotal += p.amountCents;
+            }
+          }
+        }
         for (final alloc in allocs) {
+          if (isReceivableExpenseSettlement && alloc.allocatedCents <= 0) {
+            final res = EntryCurrencyClassification(
+              entryId: entry.id,
+              status: EntryCurrencyStatus.mixedOrAmbiguous,
+              reason:
+                  'Receivable-funded expense settlement has a non-positive allocation.',
+            );
+            if (!ignoreVoidFlag && cache != null) cache[entry.id] = res;
+            return res;
+          }
           final debt = debtById[alloc.debtId];
           if (debt == null) {
             final res = EntryCurrencyClassification(
@@ -2612,16 +2656,51 @@ class DoubleEntryEngine {
             if (!ignoreVoidFlag && cache != null) cache[entry.id] = res;
             return res;
           }
-          if (isReceivableExpenseSettlement &&
-              debt.debtType != DebtType.receivable) {
-            final res = EntryCurrencyClassification(
-              entryId: entry.id,
-              status: EntryCurrencyStatus.mixedOrAmbiguous,
-              reason:
-                  'Receivable-funded expense settlement must reference receivable debts only.',
-            );
-            if (!ignoreVoidFlag && cache != null) cache[entry.id] = res;
-            return res;
+          if (isReceivableExpenseSettlement) {
+            if (debt.debtType != DebtType.receivable) {
+              final res = EntryCurrencyClassification(
+                entryId: entry.id,
+                status: EntryCurrencyStatus.mixedOrAmbiguous,
+                reason:
+                    'Receivable-funded expense settlement must reference receivable debts only.',
+              );
+              if (!ignoreVoidFlag && cache != null) cache[entry.id] = res;
+              return res;
+            }
+            if (!seenReceivableDebtIds.add(debt.id)) {
+              final res = EntryCurrencyClassification(
+                entryId: entry.id,
+                status: EntryCurrencyStatus.mixedOrAmbiguous,
+                reason:
+                    'Receivable-funded expense settlement has duplicate debt allocations.',
+              );
+              if (!ignoreVoidFlag && cache != null) cache[entry.id] = res;
+              return res;
+            }
+            final debtPartyId = debt.partyId;
+            if (debtPartyId == null || debtPartyId.isEmpty) {
+              final res = EntryCurrencyClassification(
+                entryId: entry.id,
+                status: EntryCurrencyStatus.mixedOrAmbiguous,
+                reason:
+                    'Receivable-funded expense settlement must reference party-assigned receivable debts.',
+              );
+              if (!ignoreVoidFlag && cache != null) cache[entry.id] = res;
+              return res;
+            }
+            if (expectedPartyId == null) {
+              expectedPartyId = debtPartyId;
+            } else if (expectedPartyId != debtPartyId) {
+              final res = EntryCurrencyClassification(
+                entryId: entry.id,
+                status: EntryCurrencyStatus.mixedOrAmbiguous,
+                reason:
+                    'Receivable-funded expense settlement spans multiple parties.',
+              );
+              if (!ignoreVoidFlag && cache != null) cache[entry.id] = res;
+              return res;
+            }
+            allocTotal += alloc.allocatedCents;
           }
           final originEntry = entryById[debt.originEntryId];
           if (originEntry == null || originEntry.isVoided) {
@@ -2661,6 +2740,17 @@ class DoubleEntryEngine {
             return res;
           }
           originCurrencies.add(originClass.nativeCurrencyCode!);
+        }
+        if (isReceivableExpenseSettlement &&
+            allocTotal != receivableCreditTotal) {
+          final res = EntryCurrencyClassification(
+            entryId: entry.id,
+            status: EntryCurrencyStatus.mixedOrAmbiguous,
+            reason:
+                'Receivable-funded expense settlement allocations do not match the receivable credit total.',
+          );
+          if (!ignoreVoidFlag && cache != null) cache[entry.id] = res;
+          return res;
         }
         if (originCurrencies.length > 1) {
           final list = originCurrencies.toList()..sort();
@@ -2803,6 +2893,7 @@ class DoubleEntryEngine {
     String accountId,
   ) {
     if (_isLegacyClearingAccount(acc, accountId)) return false;
+    if (acc != null && acc.type != AccountType.expense) return false;
     return accountId == SystemControlAccounts.expense ||
         acc?.subType == AccountSubType.nominalExpense;
   }
@@ -2861,6 +2952,48 @@ class DoubleEntryEngine {
       }
     }
     return expenseTotal > 0 && expenseTotal == receivableTotal;
+  }
+
+  static bool _hasConsistentReceivableExpenseAllocations({
+    required List<SettlementAllocationModel> settlementAllocs,
+    required List<PostingModel> entryPostings,
+    required Map<String, AccountModel> accountById,
+    required Map<String, DebtModel>? debtById,
+    required String? expectedPartyId,
+  }) {
+    if (settlementAllocs.isEmpty || debtById == null) return false;
+    final cleanExpectedPartyId = expectedPartyId?.trim();
+    if (cleanExpectedPartyId == null || cleanExpectedPartyId.isEmpty) {
+      return false;
+    }
+    var receivableCreditTotal = 0;
+    for (final p in entryPostings) {
+      final acc = accountById[p.accountId];
+      if (p.direction == PostingDirection.credit &&
+          _isDebtControlAccount(
+            acc,
+            p.accountId,
+            expectedDebtType: DebtType.receivable,
+          )) {
+        receivableCreditTotal += p.amountCents;
+      }
+    }
+    if (receivableCreditTotal <= 0) return false;
+
+    final seenDebtIds = <String>{};
+    var allocTotal = 0;
+    for (final alloc in settlementAllocs) {
+      if (alloc.allocatedCents <= 0) return false;
+      final debt = debtById[alloc.debtId];
+      if (debt == null || debt.debtType != DebtType.receivable) return false;
+      if (!seenDebtIds.add(debt.id)) return false;
+      final debtPartyId = debt.partyId?.trim();
+      if (debtPartyId == null || debtPartyId != cleanExpectedPartyId) {
+        return false;
+      }
+      allocTotal += alloc.allocatedCents;
+    }
+    return allocTotal == receivableCreditTotal;
   }
 
   /// Classifies a single journal entry by currency compatibility across its financial legs & lineage.
@@ -4261,6 +4394,11 @@ class DoubleEntryEngine {
     );
     final accountById = {for (final a in accounts) a.id: a};
     final expAcc = accountById[cleanExpenseAccountId];
+    if (expAcc != null && expAcc.isArchived) {
+      throw DoubleEntryValidationError(
+        'Expense account "${expAcc.name}" is archived or inactive.',
+      );
+    }
     if (!_isNominalExpenseAccount(expAcc, cleanExpenseAccountId)) {
       throw DoubleEntryValidationError(
         'Expense account "$cleanExpenseAccountId" must be a nominal expense '

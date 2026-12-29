@@ -634,6 +634,48 @@ class _FakeFinanceRepository implements IFinanceRepository {
   }
 
   @override
+  Future<ThirdPartyPaidExpenseBuildResult> recordThirdPartyPaidExpense({
+    required String entryId,
+    required String debtId,
+    required String partyId,
+    required int amountCents,
+    required String occurrenceDate,
+    required String description,
+    required String categoryId,
+    String expenseAccountId = SystemControlAccounts.expense,
+    String payableAccountId = SystemControlAccounts.payable,
+    String? dueDate,
+    String? sourceRef,
+    String? notes,
+    DateTime? createdAt,
+  }) async {
+    throw UnimplementedError(
+      'recordThirdPartyPaidExpense is not used in dashboard_view_test.',
+    );
+  }
+
+  @override
+  Future<ReceivableFundedExpenseBuildResult> recordReceivableFundedExpense({
+    required String settlementEntryId,
+    required String partyId,
+    required int expenseAmountCents,
+    required String expenseDate,
+    required String description,
+    required String categoryId,
+    List<String>? eligibleDebtIds,
+    DebtAllocationStrategy strategy = DebtAllocationStrategy.oldestFirst,
+    List<ManualDebtAllocationInput>? manualAllocations,
+    String expenseAccountId = SystemControlAccounts.expense,
+    String receivableAccountId = SystemControlAccounts.receivable,
+    String? note,
+    DateTime? createdAt,
+  }) async {
+    throw UnimplementedError(
+      'recordReceivableFundedExpense is not used in dashboard_view_test.',
+    );
+  }
+
+  @override
   Future<SettlementAllocationModel> recordNonCashSettlement({
     required SettlementAllocationModel allocation,
     required JournalEntryModel settlementEntry,

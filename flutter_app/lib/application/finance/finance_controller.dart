@@ -1701,6 +1701,88 @@ class FinanceController extends ChangeNotifier {
     }
   }
 
+  Future<ThirdPartyPaidExpenseBuildResult?> recordThirdPartyPaidExpense({
+    required String partyId,
+    required int amountCents,
+    required String occurrenceDate,
+    required String description,
+    required String categoryId,
+    String expenseAccountId = SystemControlAccounts.expense,
+    String payableAccountId = SystemControlAccounts.payable,
+    String? dueDate,
+    String? sourceRef,
+    String? notes,
+    DateTime? createdAt,
+  }) async {
+    _state = _state.copyWith(clearError: true);
+    try {
+      final entryId = 'entry-tp-${_uuid.v4()}';
+      final debtId = 'debt-tp-${_uuid.v4()}';
+      final result = await _repository.recordThirdPartyPaidExpense(
+        entryId: entryId,
+        debtId: debtId,
+        partyId: partyId,
+        amountCents: amountCents,
+        occurrenceDate: occurrenceDate,
+        description: description,
+        categoryId: categoryId,
+        expenseAccountId: expenseAccountId,
+        payableAccountId: payableAccountId,
+        dueDate: dueDate,
+        sourceRef: sourceRef,
+        notes: notes,
+        createdAt: createdAt,
+      );
+      await _refreshAccountsAndLedger();
+      return result;
+    } catch (e) {
+      _state = _state.copyWith(errorMessage: e.toString());
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<ReceivableFundedExpenseBuildResult?> recordReceivableFundedExpense({
+    required String partyId,
+    required int expenseAmountCents,
+    required String expenseDate,
+    required String description,
+    required String categoryId,
+    List<String>? eligibleDebtIds,
+    DebtAllocationStrategy strategy = DebtAllocationStrategy.oldestFirst,
+    List<ManualDebtAllocationInput>? manualAllocations,
+    String expenseAccountId = SystemControlAccounts.expense,
+    String receivableAccountId = SystemControlAccounts.receivable,
+    String? note,
+    DateTime? createdAt,
+  }) async {
+    _state = _state.copyWith(clearError: true);
+    try {
+      final settlementEntryId = 'entry-settle-${_uuid.v4()}';
+      final result = await _repository.recordReceivableFundedExpense(
+        settlementEntryId: settlementEntryId,
+        partyId: partyId,
+        expenseAmountCents: expenseAmountCents,
+        expenseDate: expenseDate,
+        description: description,
+        categoryId: categoryId,
+        eligibleDebtIds: eligibleDebtIds,
+        strategy: strategy,
+        manualAllocations: manualAllocations,
+        expenseAccountId: expenseAccountId,
+        receivableAccountId: receivableAccountId,
+        note: note,
+        createdAt: createdAt,
+      );
+      await _refreshAccountsAndLedger();
+      return result;
+    } catch (e) {
+      _state = _state.copyWith(errorMessage: e.toString());
+      notifyListeners();
+      return null;
+    }
+  }
+
   Future<bool> recordNonCashSettlement({
     required DebtModel debt,
     required int allocatedCents,

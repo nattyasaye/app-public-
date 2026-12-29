@@ -248,6 +248,53 @@ abstract class IDebtRepositoryContract {
     DateTime? createdAt,
   });
 
+  /// Atomically records an ETB expense paid directly by another person on
+  /// the user's behalf, creating one balanced `debtIssuance` entry and one
+  /// linked payable debt (`sourceType == thirdPartyExpenseSourceType`).
+  ///
+  /// Implementations must read live party, account, and category rows inside
+  /// one transaction, delegate accounting to
+  /// [DoubleEntryEngine.buildValidatedThirdPartyPaidExpense], and never touch
+  /// cash, bank, or mobile-money accounts.
+  Future<ThirdPartyPaidExpenseBuildResult> recordThirdPartyPaidExpense({
+    required String entryId,
+    required String debtId,
+    required String partyId,
+    required int amountCents,
+    required String occurrenceDate,
+    required String description,
+    required String categoryId,
+    String expenseAccountId = SystemControlAccounts.expense,
+    String payableAccountId = SystemControlAccounts.payable,
+    String? dueDate,
+    String? sourceRef,
+    String? notes,
+    DateTime? createdAt,
+  });
+
+  /// Atomically records an ETB expense funded purely by offsetting one or more
+  /// active ETB receivables belonging to [partyId].
+  ///
+  /// Implementations must re-read and reconcile debts inside one transaction,
+  /// delegate allocation and posting construction to
+  /// [DoubleEntryEngine.buildReceivableFundedExpense], and never touch cash,
+  /// bank, mobile-money, income, equity, or payable accounts.
+  Future<ReceivableFundedExpenseBuildResult> recordReceivableFundedExpense({
+    required String settlementEntryId,
+    required String partyId,
+    required int expenseAmountCents,
+    required String expenseDate,
+    required String description,
+    required String categoryId,
+    List<String>? eligibleDebtIds,
+    DebtAllocationStrategy strategy = DebtAllocationStrategy.oldestFirst,
+    List<ManualDebtAllocationInput>? manualAllocations,
+    String expenseAccountId = SystemControlAccounts.expense,
+    String receivableAccountId = SystemControlAccounts.receivable,
+    String? note,
+    DateTime? createdAt,
+  });
+
   /// Atomically records a non-cash debt settlement allocation without cash/fee/interest movement.
   Future<SettlementAllocationModel> recordNonCashSettlement({
     required SettlementAllocationModel allocation,

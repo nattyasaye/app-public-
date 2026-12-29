@@ -1507,8 +1507,9 @@ class UnifiedTransactionPresenter {
       if (_isIncomeAccountId(p.accountId, accountById)) return false;
 
       final acc = accountById[p.accountId];
-      final isNominalExpense = p.accountId == SystemControlAccounts.expense ||
-          acc?.subType == AccountSubType.nominalExpense;
+      final isNominalExpense = (acc == null || acc.type == AccountType.expense) &&
+          (p.accountId == SystemControlAccounts.expense ||
+              acc?.subType == AccountSubType.nominalExpense);
       if (isNominalExpense && !DoubleEntryEngine.isExpenseFeePosting(p)) {
         if (p.direction != PostingDirection.debit) return false;
         expenseDebitTotal += p.amountCents;
@@ -1523,11 +1524,21 @@ class UnifiedTransactionPresenter {
       return false;
     }
 
+    final seenDebtIds = <String>{};
+    String? expectedPartyId;
     var allocTotal = 0;
     for (final alloc in settlementAllocs) {
       if (alloc.allocatedCents <= 0) return false;
       final debt = debtById[alloc.debtId];
       if (debt == null || debt.debtType != DebtType.receivable) return false;
+      if (!seenDebtIds.add(debt.id)) return false;
+      final debtPartyId = debt.partyId;
+      if (debtPartyId == null || debtPartyId.isEmpty) return false;
+      if (expectedPartyId == null) {
+        expectedPartyId = debtPartyId;
+      } else if (expectedPartyId != debtPartyId) {
+        return false;
+      }
       allocTotal += alloc.allocatedCents;
     }
     return allocTotal == receivableCreditTotal;

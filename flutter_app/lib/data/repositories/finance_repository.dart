@@ -2681,6 +2681,338 @@ class DriftFinanceRepository implements IFinanceRepository {
   }
 
   @override
+  Future<ThirdPartyPaidExpenseBuildResult> recordThirdPartyPaidExpense({
+    required String entryId,
+    required String debtId,
+    required String partyId,
+    required int amountCents,
+    required String occurrenceDate,
+    required String description,
+    required String categoryId,
+    String expenseAccountId = SystemControlAccounts.expense,
+    String payableAccountId = SystemControlAccounts.payable,
+    String? dueDate,
+    String? sourceRef,
+    String? notes,
+    DateTime? createdAt,
+  }) async {
+    late ThirdPartyPaidExpenseBuildResult persistedResult;
+
+    await _db.transaction(() async {
+      await V6LedgerMigrator.ensureSystemControlAccounts(_db);
+
+      final cleanPartyId = partyId.trim();
+      if (cleanPartyId.isEmpty) {
+        throw DoubleEntryValidationError(
+          'Payable debts require an assigned party.',
+        );
+      }
+      final partyRow = await (_db.select(_db.partiesTable)
+            ..where((tbl) => tbl.id.equals(cleanPartyId)))
+          .getSingleOrNull();
+      if (partyRow == null) {
+        throw DoubleEntryValidationError(
+          'Person "$cleanPartyId" was not found.',
+        );
+      }
+      if (partyRow.isArchived) {
+        throw DoubleEntryValidationError(
+          'Archived person "${partyRow.name}" cannot be used for a new '
+          'third-party expense.',
+        );
+      }
+
+      final accountRows = await _db.select(_db.accountsTable).get();
+      final categoryRows = await _db.select(_db.financialCategories).get();
+      final liveAccounts = accountRows.map(_mapAccountRow).toList();
+      final liveCategories = categoryRows.map(_mapCategoryRow).toList();
+
+      final built = DoubleEntryEngine.buildValidatedThirdPartyPaidExpense(
+        entryId: entryId,
+        debtId: debtId,
+        partyId: cleanPartyId,
+        amountCents: amountCents,
+        occurrenceDate: occurrenceDate,
+        description: description,
+        categoryId: categoryId,
+        expenseAccountId: expenseAccountId,
+        payableAccountId: payableAccountId,
+        accounts: liveAccounts,
+        categories: liveCategories,
+        currencyCode: 'ETB',
+        dueDate: dueDate,
+        sourceRef: sourceRef,
+        notes: notes,
+        createdAt: createdAt,
+      );
+
+      await _assertEtbAccountsInTx(built.postings.map((p) => p.accountId));
+      await _insertEntryAndPostingsInTx(built.entry, built.postings);
+
+      final effectiveUpdatedAt = built.debt.updatedAt ?? built.debt.createdAt;
+      await _db.into(_db.debtsTable).insert(
+            DebtsTableCompanion.insert(
+              id: built.debt.id,
+              originEntryId: built.debt.originEntryId,
+              partyId: Value(built.debt.partyId),
+              debtType: built.debt.debtType.name,
+              principalCents: built.debt.principalCents,
+              outstandingCents: built.debt.outstandingCents,
+              dueDate: Value(built.debt.dueDate),
+              description: Value(built.debt.description),
+              sourceType: Value(built.debt.sourceType),
+              sourceRef: Value(built.debt.sourceRef),
+              notes: Value(built.debt.notes),
+              currencyCode: Value(built.debt.currencyCode),
+              status: Value(built.debt.status.dbValue),
+              writeOffEntryId: Value(built.debt.writeOffEntryId),
+              createdAt: built.debt.createdAt,
+              updatedAt: Value(effectiveUpdatedAt),
+            ),
+          );
+
+      await V7LedgerHardener.reconcileAllDebtsV7(_db);
+
+      final persistedDebtRow = await (_db.select(_db.debtsTable)
+            ..where((tbl) => tbl.id.equals(built.debt.id)))
+          .getSingleOrNull();
+      if (persistedDebtRow == null) {
+        throw DoubleEntryValidationError(
+          'Persisted debt "${built.debt.id}" missing after reconciliation.',
+        );
+      }
+
+      persistedResult = ThirdPartyPaidExpenseBuildResult(
+        entry: built.entry,
+        postings: built.postings,
+        debt: _mapDebtRow(persistedDebtRow),
+      );
+    });
+
+    return persistedResult;
+  }
+
+  @override
+  Future<ReceivableFundedExpenseBuildResult> recordReceivableFundedExpense({
+    required String settlementEntryId,
+    required String partyId,
+    required int expenseAmountCents,
+    required String expenseDate,
+    required String description,
+    required String categoryId,
+    List<String>? eligibleDebtIds,
+    DebtAllocationStrategy strategy = DebtAllocationStrategy.oldestFirst,
+    List<ManualDebtAllocationInput>? manualAllocations,
+    String expenseAccountId = SystemControlAccounts.expense,
+    String receivableAccountId = SystemControlAccounts.receivable,
+    String? note,
+    DateTime? createdAt,
+  }) async {
+    late ReceivableFundedExpenseBuildResult persistedResult;
+
+    await _db.transaction(() async {
+      await V6LedgerMigrator.ensureSystemControlAccounts(_db);
+
+      // Recompute authoritative balances from live allocations inside this
+      // transaction before planning/validating the receivable offset.
+      await V7LedgerHardener.reconcileAllDebtsV7(_db);
+
+      final cleanPartyId = partyId.trim();
+      if (cleanPartyId.isEmpty) {
+        throw DoubleEntryValidationError(
+          'A valid person/party ID is required for a receivable-funded expense.',
+        );
+      }
+      final partyRow = await (_db.select(_db.partiesTable)
+            ..where((tbl) => tbl.id.equals(cleanPartyId)))
+          .getSingleOrNull();
+      if (partyRow == null) {
+        throw DoubleEntryValidationError(
+          'Person "$cleanPartyId" was not found.',
+        );
+      }
+
+      final accountRows = await _db.select(_db.accountsTable).get();
+      final categoryRows = await _db.select(_db.financialCategories).get();
+      final entryRows = await _db.select(_db.journalEntriesTable).get();
+      final postingRows = await _db.select(_db.postingsTable).get();
+      final debtRows = await _db.select(_db.debtsTable).get();
+      final allocRows =
+          await _db.select(_db.settlementAllocationsTable).get();
+
+      final liveAccounts = accountRows.map(_mapAccountRow).toList();
+      final liveCategories = categoryRows.map(_mapCategoryRow).toList();
+      final liveEntries = entryRows.map(_mapJournalEntryRow).toList();
+      final livePostings = postingRows
+          .map(
+            (r) => PostingModel(
+              id: r.id,
+              entryId: r.entryId,
+              accountId: r.accountId,
+              amountCents: r.amountCents,
+              direction: r.direction == 'debit'
+                  ? PostingDirection.debit
+                  : PostingDirection.credit,
+              accountMovementDate: r.accountMovementDate,
+              categoryId: r.categoryId,
+              note: r.note,
+            ),
+          )
+          .toList();
+      final liveDebts = debtRows.map(_mapDebtRow).toList();
+      final liveAllocations = allocRows
+          .map(
+            (r) => SettlementAllocationModel(
+              id: r.id,
+              settlementEntryId: r.settlementEntryId,
+              debtId: r.debtId,
+              allocatedCents: r.allocatedCents,
+              settlementDate: r.settlementDate,
+            ),
+          )
+          .toList();
+
+      List<DebtModel> candidateDebts = liveDebts;
+      if (eligibleDebtIds != null) {
+        if (eligibleDebtIds.isEmpty) {
+          throw DoubleEntryValidationError(
+            'At least one eligible receivable debt ID is required when '
+            'eligibleDebtIds is provided.',
+          );
+        }
+        final requestedIds = <String>[];
+        for (final rawId in eligibleDebtIds) {
+          final cleanId = rawId.trim();
+          if (cleanId.isEmpty) {
+            throw DoubleEntryValidationError(
+              'eligibleDebtIds cannot contain blank or whitespace-only debt '
+              'IDs.',
+            );
+          }
+          requestedIds.add(cleanId);
+        }
+        final requestedSet = requestedIds.toSet();
+        if (requestedSet.length != requestedIds.length) {
+          throw DoubleEntryValidationError(
+            'eligibleDebtIds contains duplicate debt IDs.',
+          );
+        }
+        final debtById = {for (final d in liveDebts) d.id: d};
+        for (final id in requestedIds) {
+          final debt = debtById[id];
+          if (debt == null) {
+            throw DoubleEntryValidationError(
+              'Receivable debt "$id" was not found.',
+            );
+          }
+          if (debt.partyId != cleanPartyId) {
+            throw DoubleEntryValidationError(
+              'Cross-person allocation rejected: debt "$id" does not belong '
+              'to person "$cleanPartyId".',
+            );
+          }
+          if (debt.debtType != DebtType.receivable) {
+            throw DoubleEntryValidationError(
+              'Incompatible debt type for "$id": expected "receivable", got '
+              '"${debt.debtType.name}".',
+            );
+          }
+          if (debt.status != DebtStatus.active) {
+            throw DoubleEntryValidationError(
+              'Cannot offset debt "$id" in status "${debt.status.dbValue}".',
+            );
+          }
+          await _assertEtbDebtInTx(debt.id, debtOverride: debt);
+        }
+        if (manualAllocations != null) {
+          for (final manual in manualAllocations) {
+            final cleanDebtId = manual.debtId.trim();
+            if (!requestedSet.contains(cleanDebtId)) {
+              throw DoubleEntryValidationError(
+                'Manual allocation debt "$cleanDebtId" is not included in '
+                'eligibleDebtIds.',
+              );
+            }
+          }
+        }
+        candidateDebts =
+            liveDebts.where((d) => requestedSet.contains(d.id)).toList();
+      }
+
+      final built = DoubleEntryEngine.buildReceivableFundedExpense(
+        settlementEntryId: settlementEntryId,
+        partyId: cleanPartyId,
+        expenseAmountCents: expenseAmountCents,
+        expenseDate: expenseDate,
+        description: description,
+        categoryId: categoryId,
+        debts: candidateDebts,
+        entries: liveEntries,
+        postings: livePostings,
+        accounts: liveAccounts,
+        existingAllocations: liveAllocations,
+        strategy: strategy,
+        manualAllocations: manualAllocations,
+        categories: liveCategories,
+        expenseAccountId: expenseAccountId,
+        receivableAccountId: receivableAccountId,
+        note: note,
+        createdAt: createdAt,
+      );
+
+      for (final planned in built.plan.allocations) {
+        await _assertEtbDebtInTx(
+          planned.debt.id,
+          debtOverride: planned.debt,
+        );
+      }
+
+      await _assertEtbAccountsInTx(built.postings.map((p) => p.accountId));
+      await _insertEntryAndPostingsInTx(built.entry, built.postings);
+
+      for (final alloc in built.allocations) {
+        await _db.into(_db.settlementAllocationsTable).insert(
+              SettlementAllocationsTableCompanion.insert(
+                id: alloc.id,
+                settlementEntryId: alloc.settlementEntryId,
+                debtId: alloc.debtId,
+                allocatedCents: alloc.allocatedCents,
+                settlementDate: alloc.settlementDate,
+              ),
+            );
+      }
+
+      await V7LedgerHardener.reconcileAllDebtsV7(_db);
+
+      final targetIds = built.allocations.map((a) => a.debtId).toList();
+      final updatedRows = await (_db.select(_db.debtsTable)
+            ..where((tbl) => tbl.id.isIn(targetIds)))
+          .get();
+      final updatedById = {
+        for (final row in updatedRows) row.id: _mapDebtRow(row),
+      };
+      final reconciledUpdatedDebts = <DebtModel>[
+        for (final alloc in built.allocations)
+          updatedById[alloc.debtId] ??
+              (throw DoubleEntryValidationError(
+                'Persisted debt "${alloc.debtId}" missing after '
+                'reconciliation.',
+              )),
+      ];
+
+      persistedResult = ReceivableFundedExpenseBuildResult(
+        entry: built.entry,
+        postings: built.postings,
+        allocations: built.allocations,
+        updatedDebts: List<DebtModel>.unmodifiable(reconciledUpdatedDebts),
+        plan: built.plan,
+      );
+    });
+
+    return persistedResult;
+  }
+
+  @override
   Future<SettlementAllocationModel> recordNonCashSettlement({
     required SettlementAllocationModel allocation,
     required JournalEntryModel settlementEntry,
