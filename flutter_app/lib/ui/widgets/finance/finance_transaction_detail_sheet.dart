@@ -273,7 +273,7 @@ class FinanceTransactionDetailSheet {
       return 'Mixed (${vm.touchedCurrencies.join(' / ')})';
     }
     final base = formatVmCents(vm, vm.amountCents);
-    return switch (vm.direction) {
+    return switch (vm.displayDirection) {
       UnifiedFinancialDirection.inflow => '+$base',
       UnifiedFinancialDirection.outflow => '-$base',
       UnifiedFinancialDirection.internalTransfer ||
@@ -290,7 +290,7 @@ class FinanceTransactionDetailSheet {
     if (vm.status == UnifiedTransactionStatus.needsCurrencyReview) {
       return semantic.warning;
     }
-    return switch (vm.direction) {
+    return switch (vm.displayDirection) {
       UnifiedFinancialDirection.inflow => semantic.income,
       UnifiedFinancialDirection.outflow => semantic.expense,
       UnifiedFinancialDirection.internalTransfer => semantic.transfer,
@@ -303,7 +303,13 @@ class FinanceTransactionDetailSheet {
     if (vm.status == UnifiedTransactionStatus.needsCurrencyReview) {
       return DaywellIcons.warning;
     }
-    return switch (vm.direction) {
+    if (vm.transactionType == UnifiedTransactionType.thirdPartyPaidExpense) {
+      return DaywellIcons.people;
+    }
+    if (vm.transactionType == UnifiedTransactionType.receivableSettledExpense) {
+      return DaywellIcons.receipt;
+    }
+    return switch (vm.displayDirection) {
       UnifiedFinancialDirection.inflow => DaywellIcons.incomeArrow,
       UnifiedFinancialDirection.outflow => DaywellIcons.expenseArrow,
       UnifiedFinancialDirection.internalTransfer => DaywellIcons.transfer,
@@ -482,12 +488,18 @@ class FinanceTransactionDetailSheet {
                       )
                     : null;
 
-                final directionLabel = switch (vm.direction) {
-                  UnifiedFinancialDirection.inflow => 'Money In',
-                  UnifiedFinancialDirection.outflow => 'Money Out',
-                  UnifiedFinancialDirection.internalTransfer =>
-                    'Internal Transfer',
-                  UnifiedFinancialDirection.nonCash => 'Non-Cash Record',
+                final directionLabel = switch (vm.transactionType) {
+                  UnifiedTransactionType.thirdPartyPaidExpense =>
+                    'Non-Cash · Paid by Other',
+                  UnifiedTransactionType.receivableSettledExpense =>
+                    'Non-Cash · Receivable Offset',
+                  _ => switch (vm.displayDirection) {
+                      UnifiedFinancialDirection.inflow => 'Money In',
+                      UnifiedFinancialDirection.outflow => 'Money Out',
+                      UnifiedFinancialDirection.internalTransfer =>
+                        'Internal Transfer',
+                      UnifiedFinancialDirection.nonCash => 'Non-Cash Record',
+                    },
                 };
 
                 final infoRows = _buildTransactionInfoRows(vm);
@@ -1261,7 +1273,7 @@ class FinanceTransactionDetailSheet {
         vm.transactionType == UnifiedTransactionType.smsSplitReceivable ||
         vm.transactionType == UnifiedTransactionType.borrow ||
         vm.transactionType == UnifiedTransactionType.cashSettlement ||
-        vm.direction == UnifiedFinancialDirection.outflow;
+        vm.displayDirection == UnifiedFinancialDirection.outflow;
   }
 
   static String _feeRowLabel(String base, UnifiedTransactionViewModel vm) {
@@ -1403,7 +1415,7 @@ class FinanceTransactionDetailSheet {
       );
     }
 
-    if (vm.direction == UnifiedFinancialDirection.outflow) {
+    if (vm.displayDirection == UnifiedFinancialDirection.outflow) {
       return buildGrouped(
         title: 'Expense Fee Breakdown',
         rows: [

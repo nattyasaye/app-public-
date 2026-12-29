@@ -1373,14 +1373,14 @@ List<_FinanceActivityPreviewItem> _buildRecentFinanceActivity(
             smsDrafts: financeState.smsDrafts,
           );
           if (vm != null) {
-            kind = switch (vm.direction) {
+            kind = switch (vm.displayDirection) {
               UnifiedFinancialDirection.inflow => 'income',
               UnifiedFinancialDirection.internalTransfer => 'transfer',
               UnifiedFinancialDirection.nonCash => 'non_cash',
               UnifiedFinancialDirection.outflow => 'expense',
             };
             amountCents = vm.amountCents;
-            sign = switch (vm.direction) {
+            sign = switch (vm.displayDirection) {
               UnifiedFinancialDirection.inflow => '+',
               UnifiedFinancialDirection.outflow => '-',
               UnifiedFinancialDirection.internalTransfer ||

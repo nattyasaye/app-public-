@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../application/finance/finance_controller.dart';
+import '../../../application/finance/finance_state.dart';
 import '../../../core/date/shared_date.dart';
 import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
@@ -1304,100 +1305,123 @@ class PeopleBalancesSheets {
     final partyId = person.party.id;
     final partyName = person.party.name;
     final isReceivable = debtType == DebtType.receivable;
-    final state = controller.state;
-    final accounts = state.activeEtbSpendableAccounts;
-    String? accountId = accounts.isNotEmpty ? accounts.first.id : null;
+    final initialState = controller.state;
+    final initialAccounts = initialState.activeEtbSpendableAccounts;
+    String? accountId =
+        initialAccounts.isNotEmpty ? initialAccounts.first.id : null;
+    bool hadExplicitAccount = accountId != null;
 
-    // Resolve eligible active ETB debts for this person & direction using the
-    // Stage 2A domain planner when possible so ordering and balances match the
-    // engine verbatim.
-    final fallbackItems = person.activeEtbDebts
-        .where(
-          (item) =>
-              item.debt.debtType == debtType &&
-              item.debt.status == DebtStatus.active &&
-              item.debt.outstandingCents > 0,
-        )
-        .toList()
-      ..sort((a, b) {
-        final dateCmp = PeopleBalancesUiHelpers.originDateLabel(a)
-            .compareTo(PeopleBalancesUiHelpers.originDateLabel(b));
-        if (dateCmp != 0) return dateCmp;
-        final createdCmp =
-            a.debt.createdAt.toUtc().compareTo(b.debt.createdAt.toUtc());
-        if (createdCmp != 0) return createdCmp;
-        return a.debt.id.compareTo(b.debt.id);
-      });
+    ({
+      List<({DebtModel debt, String originDate, int outstandingCents})> rows,
+      int totalEligibleCents,
+      String? planWarning,
+    }) resolveEligibleRows(FinanceModuleState liveState) {
+      final entryById = <String, JournalEntryModel>{
+        for (final e in liveState.journalEntries) e.id: e,
+      };
+      final candidates = liveState.debts
+          .where(
+            (d) =>
+                d.partyId == partyId &&
+                d.debtType == debtType &&
+                d.status == DebtStatus.active &&
+                d.outstandingCents > 0,
+          )
+          .toList()
+        ..sort((a, b) {
+          final dateA = entryById[a.originEntryId]?.occurrenceDate ?? '';
+          final dateB = entryById[b.originEntryId]?.occurrenceDate ?? '';
+          final dateCmp = dateA.compareTo(dateB);
+          if (dateCmp != 0) return dateCmp;
+          final createdCmp = a.createdAt.toUtc().compareTo(b.createdAt.toUtc());
+          if (createdCmp != 0) return createdCmp;
+          return a.id.compareTo(b.id);
+        });
 
-    final rawTotalOutstanding = fallbackItems.fold<int>(
-      0,
-      (sum, item) => sum + item.debt.outstandingCents,
-    );
+      final rawTotal = candidates.fold<int>(
+        0,
+        (sum, d) => sum + d.outstandingCents,
+      );
+      if (rawTotal <= 0) {
+        return (
+          rows: const <({
+            DebtModel debt,
+            String originDate,
+            int outstandingCents,
+          })>[],
+          totalEligibleCents: 0,
+          planWarning: null,
+        );
+      }
 
-    final eligibleRows = <({
-      DebtModel debt,
-      String originDate,
-      int outstandingCents,
-    })>[];
-    String? initialPlanWarning;
-    if (rawTotalOutstanding > 0) {
       try {
         final baselinePlan = DoubleEntryEngine.planDebtSettlementAllocations(
           partyId: partyId,
           debtType: debtType,
-          repaymentPrincipalCents: rawTotalOutstanding,
-          debts: state.debts,
-          entries: state.journalEntries,
-          postings: state.postings,
-          accounts: state.accounts,
-          existingAllocations: state.settlementAllocations,
+          repaymentPrincipalCents: rawTotal,
+          debts: liveState.debts,
+          entries: liveState.journalEntries,
+          postings: liveState.postings,
+          accounts: liveState.accounts,
+          existingAllocations: liveState.settlementAllocations,
           strategy: DebtAllocationStrategy.oldestFirst,
         );
-        for (final alloc in baselinePlan.allocations) {
-          eligibleRows.add((
-            debt: alloc.debt,
-            originDate: alloc.originOccurrenceDate,
-            outstandingCents: alloc.reconciledOutstandingBeforeCents,
-          ));
-        }
+        final rows = <({
+          DebtModel debt,
+          String originDate,
+          int outstandingCents,
+        })>[
+          for (final alloc in baselinePlan.allocations)
+            (
+              debt: alloc.debt,
+              originDate: alloc.originOccurrenceDate,
+              outstandingCents: alloc.reconciledOutstandingBeforeCents,
+            ),
+        ];
+        final total = rows.fold<int>(
+          0,
+          (sum, row) => sum + row.outstandingCents,
+        );
+        return (rows: rows, totalEligibleCents: total, planWarning: null);
       } on DoubleEntryValidationError catch (e) {
-        initialPlanWarning = e.message;
-        for (final item in fallbackItems) {
-          eligibleRows.add((
-            debt: item.debt,
-            originDate: PeopleBalancesUiHelpers.originDateLabel(item),
-            outstandingCents: item.debt.outstandingCents,
-          ));
-        }
+        return (
+          rows: const <({
+            DebtModel debt,
+            String originDate,
+            int outstandingCents,
+          })>[],
+          totalEligibleCents: 0,
+          planWarning: e.message,
+        );
       }
     }
 
-    final totalEligibleCents = eligibleRows.fold<int>(
-      0,
-      (sum, row) => sum + row.outstandingCents,
-    );
+    final initialEligible = resolveEligibleRows(initialState);
+    final initialTotalCents = initialEligible.totalEligibleCents;
+    final initialDebtIds = {
+      for (final row in initialEligible.rows) row.debt.id,
+    };
+    final initialOutstandingById = <String, int>{
+      for (final row in initialEligible.rows) row.debt.id: row.outstandingCents,
+    };
 
     final principalCtrl = TextEditingController(
-      text: totalEligibleCents > 0
-          ? FinanceUiFormatters.formatCentsAsInput(totalEligibleCents)
+      text: initialTotalCents > 0
+          ? FinanceUiFormatters.formatCentsAsInput(initialTotalCents)
           : '',
     );
     final interestCtrl = TextEditingController();
     final feeCtrl = TextEditingController();
     final noteCtrl = TextEditingController();
     final manualControllers = <String, TextEditingController>{
-      for (final row in eligibleRows) row.debt.id: TextEditingController(),
+      for (final row in initialEligible.rows)
+        row.debt.id: TextEditingController(),
     };
     String feeCategoryId = SystemControlAccounts.feeCategoryId;
     var strategy = DebtAllocationStrategy.oldestFirst;
     var date = CalendarDate.today();
     var isSaving = false;
-    String? error = initialPlanWarning;
-
-    final feeCatItems = FinanceUiFormatters.buildFeeCategoryDropdownItems(
-      state.categories,
-      preserveCategoryId: feeCategoryId,
-    );
+    String? error = initialEligible.planWarning;
 
     final disposables = <ChangeNotifier>[
       principalCtrl,
@@ -1407,280 +1431,762 @@ class PeopleBalancesSheets {
       ...manualControllers.values,
     ];
 
+    TextEditingController controllerForDebt(String debtId) {
+      final existing = manualControllers[debtId];
+      if (existing != null) return existing;
+      final created = TextEditingController();
+      manualControllers[debtId] = created;
+      disposables.add(created);
+      return created;
+    }
+
     return showFinanceModalBottomSheet<MultiDebtSettlementBuildResult?>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (sheetCtx) => FinanceModalDisposeScope(
         disposables: disposables,
-        child: StatefulBuilder(
-          builder: (ctx, setModalState) {
-            final semantic = ctx.daywellColors;
-            final textTheme = Theme.of(ctx).textTheme;
-            final principalRaw = principalCtrl.text.trim();
-            final parsedPrincipal = principalRaw.isEmpty
-                ? null
-                : FinanceUiFormatters.parseEtbToCents(principalRaw);
-            final pCents = parsedPrincipal ?? 0;
-            final iCents = interestCtrl.text.trim().isEmpty
-                ? 0
-                : (FinanceUiFormatters.parseEtbToCents(interestCtrl.text) ?? 0);
-            final fCents = feeCtrl.text.trim().isEmpty
-                ? 0
-                : (FinanceUiFormatters.parseEtbToCents(feeCtrl.text) ?? 0);
-            final netCashMoved = isReceivable
-                ? pCents + iCents - fCents
-                : pCents + iCents + fCents;
-            final hasFeeCat = feeCatItems.any((i) => i.value == feeCategoryId);
-            final fallbackFeeCat = feeCatItems.isEmpty
-                ? feeCategoryId
-                : (feeCatItems.first.value ?? feeCategoryId);
-            final selectedFeeCat = hasFeeCat ? feeCategoryId : fallbackFeeCat;
-
-            final liveState = controller.state;
-
-            // Live oldest-first preview via Stage 2A domain planner.
-            MultiDebtSettlementPlan? oldestFirstPreview;
-            String? previewError;
-            if (strategy == DebtAllocationStrategy.oldestFirst &&
-                eligibleRows.isNotEmpty &&
-                parsedPrincipal != null &&
-                parsedPrincipal > 0) {
-              try {
-                oldestFirstPreview =
-                    DoubleEntryEngine.planDebtSettlementAllocations(
-                  partyId: partyId,
-                  debtType: debtType,
-                  repaymentPrincipalCents: parsedPrincipal,
-                  debts: liveState.debts,
-                  entries: liveState.journalEntries,
-                  postings: liveState.postings,
-                  accounts: liveState.accounts,
-                  existingAllocations: liveState.settlementAllocations,
-                  strategy: DebtAllocationStrategy.oldestFirst,
+        child: ListenableBuilder(
+          listenable: controller,
+          builder: (listenableCtx, _) => StatefulBuilder(
+            builder: (ctx, setModalState) {
+              final semantic = ctx.daywellColors;
+              final textTheme = Theme.of(ctx).textTheme;
+              final liveState = controller.state;
+              final accounts = liveState.activeEtbSpendableAccounts;
+              final liveEligible = resolveEligibleRows(liveState);
+              final eligibleRows = liveEligible.rows;
+              final totalEligibleCents = liveEligible.totalEligibleCents;
+              final liveDebtIds = {for (final row in eligibleRows) row.debt.id};
+              final liveStateChangedWarning = () {
+                final hadEditedRemovedLoan = manualControllers.entries.any(
+                  (entry) =>
+                      !liveDebtIds.contains(entry.key) &&
+                      entry.value.text.trim().isNotEmpty,
                 );
-              } on DoubleEntryValidationError catch (e) {
-                previewError = e.message;
-              }
-            }
+                if (hadEditedRemovedLoan) {
+                  return 'One or more loans you allocated to were settled, voided, or became ineligible. Review the remaining loans before confirming.';
+                }
+                final lostInitialLoan =
+                    initialDebtIds.any((id) => !liveDebtIds.contains(id));
+                final balanceChanged = eligibleRows.any(
+                  (row) =>
+                      initialOutstandingById.containsKey(row.debt.id) &&
+                      initialOutstandingById[row.debt.id] !=
+                          row.outstandingCents,
+                );
+                if (eligibleRows.isNotEmpty &&
+                    (lostInitialLoan || balanceChanged)) {
+                  return 'Eligible loan balances changed while this sheet was open. Review the updated amounts before confirming.';
+                }
+                return null;
+              }();
 
-            // Live manual allocation totals and per-loan validation.
-            final manualPerLoanErrors = <String, String>{};
-            final manualInputs = <ManualDebtAllocationInput>[];
-            var manualAllocatedTotal = 0;
-            var hasManualInputError = false;
-            for (final row in eligibleRows) {
-              final raw = manualControllers[row.debt.id]!.text.trim();
-              if (raw.isEmpty) continue;
-              final parsed = FinanceUiFormatters.parseEtbToCents(raw);
-              if (parsed == null || parsed < 0) {
-                manualPerLoanErrors[row.debt.id] = 'Enter a valid amount.';
-                hasManualInputError = true;
-                continue;
-              }
-              if (parsed == 0) continue;
-              if (parsed > row.outstandingCents) {
-                manualPerLoanErrors[row.debt.id] =
-                    'Exceeds ${FinanceUiFormatters.formatEtbCents(row.outstandingCents)} remaining.';
-                hasManualInputError = true;
-              }
-              manualAllocatedTotal += parsed;
-              manualInputs.add(
-                ManualDebtAllocationInput(
-                  debtId: row.debt.id,
-                  allocatedCents: parsed,
-                ),
+              // Keep account selection synchronized with active ETB accounts;
+              // never silently substitute another account if the user's
+              // selected account disappears mid-session.
+              final hasSelectedAccount = accountId != null &&
+                  accounts.any((a) => a.id == accountId);
+              final String? effectiveAccountId =
+                  hasSelectedAccount ? accountId : null;
+              final accountUnavailableWarning =
+                  hadExplicitAccount && !hasSelectedAccount && accounts.isNotEmpty
+                      ? 'The previously selected account is no longer available. Choose an active ETB account to continue.'
+                      : null;
+
+              final feeCatItems =
+                  FinanceUiFormatters.buildFeeCategoryDropdownItems(
+                liveState.categories,
+                preserveCategoryId: feeCategoryId,
               );
-            }
-            final manualRemainderCents = pCents - manualAllocatedTotal;
-            final manualReconciled = !hasManualInputError &&
-                manualInputs.isNotEmpty &&
-                parsedPrincipal != null &&
-                parsedPrincipal > 0 &&
-                manualRemainderCents == 0;
+              final hasFeeCat =
+                  feeCatItems.any((i) => i.value == feeCategoryId);
+              final fallbackFeeCat = feeCatItems.isEmpty
+                  ? feeCategoryId
+                  : (feeCatItems.first.value ?? feeCategoryId);
+              final selectedFeeCat = hasFeeCat ? feeCategoryId : fallbackFeeCat;
 
-            return Padding(
-              padding: EdgeInsets.only(
-                left: SharedDesignTokens.spacingMd,
-                right: SharedDesignTokens.spacingMd,
-                top: SharedDesignTokens.spacingMd,
-                bottom: MediaQuery.viewInsetsOf(ctx).bottom +
-                    SharedDesignTokens.spacingMd,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      isReceivable
-                          ? 'Collect Repayment: $partyName'
-                          : 'Pay Back Debt: $partyName',
-                      style: textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Text(
-                      'Total ${isReceivable ? 'owed to you' : 'you owe'}: '
-                      '${FinanceUiFormatters.formatEtbCents(totalEligibleCents)} '
-                      'across ${eligibleRows.length} active record(s).',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: semantic.textSecondary,
-                      ),
-                    ),
-                    if (error != null) ...[
-                      const SizedBox(height: SharedDesignTokens.spacingSm),
-                      DaywellStatusBanner(
-                        key: const ValueKey<String>(
-                          'pb_multi_settle_error_banner',
-                        ),
-                        message: error!,
-                        tone: DaywellStatusTone.error,
-                      ),
-                    ],
-                    const SizedBox(height: SharedDesignTokens.spacingCompact),
-                    if (eligibleRows.isEmpty)
-                      const DaywellStatusBanner(
-                        message:
-                            'No eligible active ETB balances remain for this person and direction.',
-                        tone: DaywellStatusTone.warning,
-                      )
-                    else if (accounts.isEmpty)
-                      const DaywellStatusBanner(
-                        message:
-                            'Add an active spendable ETB account to record a repayment.',
-                        tone: DaywellStatusTone.warning,
-                      )
-                    else ...[
-                      DaywellDropdownField<String>(
-                        key: const ValueKey<String>(
-                          'pb_multi_settle_account_field',
-                        ),
-                        label: isReceivable
-                            ? 'Receive Into ETB Account'
-                            : 'Pay From ETB Account',
-                        value: accounts.any((a) => a.id == accountId)
-                            ? accountId
-                            : accounts.first.id,
-                        isRequired: true,
-                        items: [
-                          for (final a in accounts)
-                            DropdownMenuItem<String>(
-                              value: a.id,
-                              child: Text(
-                                a.name,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: (v) => setModalState(() {
-                          accountId = v;
-                          error = null;
-                        }),
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingCompact),
-                      Wrap(
-                        spacing: SharedDesignTokens.spacingSm,
-                        runSpacing: SharedDesignTokens.spacingXs,
-                        children: [
-                          DaywellButton(
-                            key: const ValueKey<String>(
-                              'pb_multi_settle_full_btn',
-                            ),
-                            label: 'Full Total',
-                            variant: DaywellButtonVariant.outlined,
-                            size: DaywellButtonSize.compact,
-                            onPressed: () {
-                              principalCtrl.text =
-                                  FinanceUiFormatters.formatCentsAsInput(
-                                totalEligibleCents,
-                              );
-                              setModalState(() => error = null);
-                            },
+              final principalRaw = principalCtrl.text.trim();
+              final parsedPrincipal = principalRaw.isEmpty
+                  ? null
+                  : FinanceUiFormatters.parseEtbToCents(principalRaw);
+              final hasPrincipalError = principalRaw.isNotEmpty &&
+                  (parsedPrincipal == null || parsedPrincipal <= 0);
+              final pCents =
+                  (parsedPrincipal != null && parsedPrincipal > 0)
+                      ? parsedPrincipal
+                      : 0;
+
+              final interestRaw = interestCtrl.text.trim();
+              final parsedInterest = interestRaw.isEmpty
+                  ? 0
+                  : FinanceUiFormatters.parseEtbToCents(interestRaw);
+              final hasInterestError = interestRaw.isNotEmpty &&
+                  (parsedInterest == null || parsedInterest < 0);
+
+              final feeRaw = feeCtrl.text.trim();
+              final parsedFee = feeRaw.isEmpty
+                  ? 0
+                  : FinanceUiFormatters.parseEtbToCents(feeRaw);
+              final hasFeeError =
+                  feeRaw.isNotEmpty && (parsedFee == null || parsedFee < 0);
+
+              final hasBreakdownInputError = principalRaw.isEmpty ||
+                  hasPrincipalError ||
+                  hasInterestError ||
+                  hasFeeError;
+              final int? netCashMoved = hasBreakdownInputError
+                  ? null
+                  : (isReceivable
+                      ? pCents + parsedInterest! - parsedFee!
+                      : pCents + parsedInterest! + parsedFee!);
+
+              // Live oldest-first preview via Stage 2A domain planner.
+              MultiDebtSettlementPlan? oldestFirstPreview;
+              String? previewError;
+              if (strategy == DebtAllocationStrategy.oldestFirst &&
+                  eligibleRows.isNotEmpty &&
+                  parsedPrincipal != null &&
+                  parsedPrincipal > 0) {
+                try {
+                  oldestFirstPreview =
+                      DoubleEntryEngine.planDebtSettlementAllocations(
+                    partyId: partyId,
+                    debtType: debtType,
+                    repaymentPrincipalCents: parsedPrincipal,
+                    debts: liveState.debts,
+                    entries: liveState.journalEntries,
+                    postings: liveState.postings,
+                    accounts: liveState.accounts,
+                    existingAllocations: liveState.settlementAllocations,
+                    strategy: DebtAllocationStrategy.oldestFirst,
+                  );
+                } on DoubleEntryValidationError catch (e) {
+                  previewError = e.message;
+                }
+              }
+
+              // Live manual allocation totals and per-loan validation
+              // strictly restricted to currently eligible live loans.
+              final manualPerLoanErrors = <String, String>{};
+              final manualInputs = <ManualDebtAllocationInput>[];
+              var manualAllocatedTotal = 0;
+              var hasManualInputError = false;
+              for (final row in eligibleRows) {
+                final raw = controllerForDebt(row.debt.id).text.trim();
+                if (raw.isEmpty) continue;
+                final parsed = FinanceUiFormatters.parseEtbToCents(raw);
+                if (parsed == null || parsed < 0) {
+                  manualPerLoanErrors[row.debt.id] = 'Enter a valid amount.';
+                  hasManualInputError = true;
+                  continue;
+                }
+                if (parsed == 0) continue;
+                if (parsed > row.outstandingCents) {
+                  manualPerLoanErrors[row.debt.id] =
+                      'Exceeds ${FinanceUiFormatters.formatEtbCents(row.outstandingCents)} remaining.';
+                  hasManualInputError = true;
+                }
+                manualAllocatedTotal += parsed;
+                manualInputs.add(
+                  ManualDebtAllocationInput(
+                    debtId: row.debt.id,
+                    allocatedCents: parsed,
+                  ),
+                );
+              }
+              final manualRemainderCents = pCents - manualAllocatedTotal;
+              final manualReconciled = !hasManualInputError &&
+                  manualInputs.isNotEmpty &&
+                  parsedPrincipal != null &&
+                  parsedPrincipal > 0 &&
+                  manualRemainderCents == 0;
+
+              final canSubmit = !isSaving &&
+                  eligibleRows.isNotEmpty &&
+                  liveEligible.planWarning == null &&
+                  effectiveAccountId != null &&
+                  !hasBreakdownInputError &&
+                  (strategy == DebtAllocationStrategy.oldestFirst
+                      ? (previewError == null && oldestFirstPreview != null)
+                      : manualReconciled);
+
+              return PopScope(
+                canPop: !isSaving,
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    left: SharedDesignTokens.spacingMd,
+                    right: SharedDesignTokens.spacingMd,
+                    top: SharedDesignTokens.spacingMd,
+                    bottom: MediaQuery.viewInsetsOf(ctx).bottom +
+                        SharedDesignTokens.spacingMd,
+                  ),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          isReceivable
+                              ? 'Collect Repayment: $partyName'
+                              : 'Pay Back Debt: $partyName',
+                          style: textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.bold,
                           ),
-                          if (totalEligibleCents >= 200)
-                            DaywellButton(
-                              key: const ValueKey<String>(
-                                'pb_multi_settle_half_btn',
-                              ),
-                              label: '50%',
-                              variant: DaywellButtonVariant.outlined,
-                              size: DaywellButtonSize.compact,
-                              onPressed: () {
-                                principalCtrl.text =
-                                    FinanceUiFormatters.formatCentsAsInput(
-                                  totalEligibleCents ~/ 2,
-                                );
-                                setModalState(() => error = null);
-                              },
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingSm),
-                      DaywellTextField(
-                        key: const ValueKey<String>(
-                          'pb_multi_settle_amount_field',
                         ),
-                        controller: principalCtrl,
-                        label: 'Repayment Principal (ETB)',
-                        hintText: '0.00',
-                        isRequired: true,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        onChanged: (_) => setModalState(() => error = null),
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingCompact),
-                      Text(
-                        'Allocation Method',
-                        style: textTheme.labelMedium?.copyWith(
-                          color: semantic.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingXs),
-                      Wrap(
-                        spacing: SharedDesignTokens.spacingSm,
-                        runSpacing: SharedDesignTokens.spacingXs,
-                        children: [
-                          ChoiceChip(
-                            key: const ValueKey<String>(
-                              'pb_multi_strategy_oldest_chip',
-                            ),
-                            label: const Text('Oldest first'),
-                            selected:
-                                strategy == DebtAllocationStrategy.oldestFirst,
-                            onSelected: (_) => setModalState(() {
-                              strategy = DebtAllocationStrategy.oldestFirst;
-                              error = null;
-                            }),
+                        Text(
+                          'Total ${isReceivable ? 'owed to you' : 'you owe'}: '
+                          '${FinanceUiFormatters.formatEtbCents(totalEligibleCents)} '
+                          'across ${eligibleRows.length} active record(s).',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: semantic.textSecondary,
                           ),
-                          ChoiceChip(
+                        ),
+                        if (error != null) ...[
+                          const SizedBox(height: SharedDesignTokens.spacingSm),
+                          DaywellStatusBanner(
                             key: const ValueKey<String>(
-                              'pb_multi_strategy_manual_chip',
+                              'pb_multi_settle_error_banner',
                             ),
-                            label: const Text('Manual'),
-                            selected: strategy == DebtAllocationStrategy.manual,
-                            onSelected: (_) => setModalState(() {
-                              strategy = DebtAllocationStrategy.manual;
-                              error = null;
-                            }),
+                            message: error!,
+                            tone: DaywellStatusTone.error,
                           ),
                         ],
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingSm),
-                      if (strategy == DebtAllocationStrategy.oldestFirst) ...[
-                        if (previewError != null)
-                          DaywellStatusBanner.financeCompact(
+                        if (liveEligible.planWarning != null &&
+                            liveEligible.planWarning != error) ...[
+                          const SizedBox(height: SharedDesignTokens.spacingSm),
+                          DaywellStatusBanner(
                             key: const ValueKey<String>(
-                              'pb_multi_preview_error_banner',
+                              'pb_multi_live_plan_warning_banner',
                             ),
-                            message: previewError,
+                            message: liveEligible.planWarning!,
+                            tone: DaywellStatusTone.warning,
+                          ),
+                        ],
+                        if (liveStateChangedWarning != null) ...[
+                          const SizedBox(height: SharedDesignTokens.spacingSm),
+                          DaywellStatusBanner(
+                            key: const ValueKey<String>(
+                              'pb_multi_live_state_warning_banner',
+                            ),
+                            message: liveStateChangedWarning,
+                            tone: DaywellStatusTone.warning,
+                          ),
+                        ],
+                        if (accountUnavailableWarning != null) ...[
+                          const SizedBox(height: SharedDesignTokens.spacingSm),
+                          DaywellStatusBanner(
+                            key: const ValueKey<String>(
+                              'pb_multi_account_unavailable_banner',
+                            ),
+                            message: accountUnavailableWarning,
+                            tone: DaywellStatusTone.warning,
+                          ),
+                        ],
+                        const SizedBox(
+                          height: SharedDesignTokens.spacingCompact,
+                        ),
+                        if (eligibleRows.isEmpty)
+                          DaywellStatusBanner(
+                            key: const ValueKey<String>(
+                              'pb_multi_no_eligible_banner',
+                            ),
+                            message: liveEligible.planWarning != null
+                                ? 'Repayment cannot be completed until eligible ETB balances are verified.'
+                                : 'No eligible active ETB balances remain for this person and direction.',
                             tone: DaywellStatusTone.warning,
                           )
-                        else if (oldestFirstPreview != null)
+                        else if (accounts.isEmpty)
+                          const DaywellStatusBanner(
+                            key: ValueKey<String>(
+                              'pb_multi_no_accounts_banner',
+                            ),
+                            message:
+                                'Add an active spendable ETB account to record a repayment.',
+                            tone: DaywellStatusTone.warning,
+                          )
+                        else ...[
+                          DaywellDropdownField<String>(
+                            key: const ValueKey<String>(
+                              'pb_multi_settle_account_field',
+                            ),
+                            label: isReceivable
+                                ? 'Receive Into ETB Account'
+                                : 'Pay From ETB Account',
+                            hintText: 'Select an active ETB account',
+                            value: effectiveAccountId,
+                            errorText: accountUnavailableWarning != null
+                                ? 'Select an available account.'
+                                : null,
+                            isRequired: true,
+                            items: [
+                              for (final a in accounts)
+                                DropdownMenuItem<String>(
+                                  value: a.id,
+                                  child: Text(
+                                    a.name,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                            ],
+                            onChanged: (v) => setModalState(() {
+                              accountId = v;
+                              hadExplicitAccount = v != null;
+                              error = null;
+                            }),
+                          ),
+                          const SizedBox(
+                            height: SharedDesignTokens.spacingCompact,
+                          ),
+                          Wrap(
+                            spacing: SharedDesignTokens.spacingSm,
+                            runSpacing: SharedDesignTokens.spacingXs,
+                            children: [
+                              DaywellButton(
+                                key: const ValueKey<String>(
+                                  'pb_multi_settle_full_btn',
+                                ),
+                                label: 'Full Total',
+                                variant: DaywellButtonVariant.outlined,
+                                size: DaywellButtonSize.compact,
+                                onPressed: () {
+                                  principalCtrl.text =
+                                      FinanceUiFormatters.formatCentsAsInput(
+                                    totalEligibleCents,
+                                  );
+                                  setModalState(() => error = null);
+                                },
+                              ),
+                              if (totalEligibleCents >= 200)
+                                DaywellButton(
+                                  key: const ValueKey<String>(
+                                    'pb_multi_settle_half_btn',
+                                  ),
+                                  label: '50%',
+                                  variant: DaywellButtonVariant.outlined,
+                                  size: DaywellButtonSize.compact,
+                                  onPressed: () {
+                                    principalCtrl.text =
+                                        FinanceUiFormatters.formatCentsAsInput(
+                                      totalEligibleCents ~/ 2,
+                                    );
+                                    setModalState(() => error = null);
+                                  },
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: SharedDesignTokens.spacingSm),
+                          DaywellTextField(
+                            key: const ValueKey<String>(
+                              'pb_multi_settle_amount_field',
+                            ),
+                            controller: principalCtrl,
+                            label: 'Repayment Principal (ETB)',
+                            hintText: '0.00',
+                            errorText: hasPrincipalError
+                                ? 'Enter a repayment principal greater than 0.'
+                                : null,
+                            isRequired: true,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            onChanged: (_) => setModalState(() => error = null),
+                          ),
+                          const SizedBox(
+                            height: SharedDesignTokens.spacingCompact,
+                          ),
+                          Text(
+                            'Allocation Method',
+                            style: textTheme.labelMedium?.copyWith(
+                              color: semantic.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: SharedDesignTokens.spacingXs),
+                          Wrap(
+                            spacing: SharedDesignTokens.spacingSm,
+                            runSpacing: SharedDesignTokens.spacingXs,
+                            children: [
+                              ChoiceChip(
+                                key: const ValueKey<String>(
+                                  'pb_multi_strategy_oldest_chip',
+                                ),
+                                label: const Text('Oldest first'),
+                                selected: strategy ==
+                                    DebtAllocationStrategy.oldestFirst,
+                                onSelected: (_) => setModalState(() {
+                                  strategy = DebtAllocationStrategy.oldestFirst;
+                                  error = null;
+                                }),
+                              ),
+                              ChoiceChip(
+                                key: const ValueKey<String>(
+                                  'pb_multi_strategy_manual_chip',
+                                ),
+                                label: const Text('Manual'),
+                                selected:
+                                    strategy == DebtAllocationStrategy.manual,
+                                onSelected: (_) => setModalState(() {
+                                  strategy = DebtAllocationStrategy.manual;
+                                  error = null;
+                                }),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: SharedDesignTokens.spacingSm),
+                          if (strategy ==
+                              DebtAllocationStrategy.oldestFirst) ...[
+                            if (previewError != null)
+                              DaywellStatusBanner.financeCompact(
+                                key: const ValueKey<String>(
+                                  'pb_multi_preview_error_banner',
+                                ),
+                                message: previewError,
+                                tone: DaywellStatusTone.warning,
+                              )
+                            else if (oldestFirstPreview != null)
+                              DaywellCard.finance(
+                                key: const ValueKey<String>(
+                                  'pb_multi_oldest_preview_card',
+                                ),
+                                color: semantic.surfaceSubtle,
+                                padding: const EdgeInsets.all(
+                                  SharedDesignTokens.spacingCompact,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Text(
+                                      'Allocation Preview (Oldest First)',
+                                      style: textTheme.labelLarge?.copyWith(
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    const SizedBox(
+                                      height: SharedDesignTokens.spacingXs,
+                                    ),
+                                    for (final alloc
+                                        in oldestFirstPreview.allocations) ...[
+                                      _MultiDebtPreviewRow(
+                                        key: ValueKey<String>(
+                                          'pb_multi_preview_row_${alloc.debt.id}',
+                                        ),
+                                        allocation: alloc,
+                                        isReceivable: isReceivable,
+                                      ),
+                                      const SizedBox(
+                                        height: SharedDesignTokens.spacingXs,
+                                      ),
+                                    ],
+                                    const Divider(height: 12),
+                                    _SummaryLine(
+                                      label:
+                                          'Remaining ${isReceivable ? 'owed to you' : 'you owe'} after',
+                                      value: FinanceUiFormatters.formatEtbCents(
+                                        oldestFirstPreview
+                                            .remainingPersonOutstandingCents,
+                                      ),
+                                      isBold: true,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ] else ...[
+                            DaywellCard.finance(
+                              key: const ValueKey<String>(
+                                'pb_multi_manual_card',
+                              ),
+                              color: semantic.surfaceSubtle,
+                              padding: const EdgeInsets.all(
+                                SharedDesignTokens.spacingCompact,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Text(
+                                    'Manual Loan Allocation',
+                                    style: textTheme.labelLarge?.copyWith(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  const SizedBox(
+                                    height: SharedDesignTokens.spacingXs,
+                                  ),
+                                  for (final row in eligibleRows) ...[
+                                    Builder(
+                                      builder: (_) {
+                                        final loanTitle =
+                                            (row.debt.description != null &&
+                                                    row.debt.description!
+                                                        .trim()
+                                                        .isNotEmpty)
+                                                ? row.debt.description!.trim()
+                                                : (isReceivable
+                                                    ? 'Receivable'
+                                                    : 'Payable');
+                                        final loanCtrl =
+                                            controllerForDebt(row.debt.id);
+                                        final currentRaw = loanCtrl.text.trim();
+                                        final currentParsed = currentRaw.isEmpty
+                                            ? 0
+                                            : FinanceUiFormatters
+                                                .parseEtbToCents(currentRaw);
+                                        final currentVal =
+                                            (currentParsed != null &&
+                                                    currentParsed > 0)
+                                                ? currentParsed
+                                                : 0;
+                                        final otherAllocated =
+                                            manualAllocatedTotal - currentVal;
+                                        final target = pCents;
+                                        final availableToFill =
+                                            target - otherAllocated;
+                                        final remainingUnallocated =
+                                            target - manualAllocatedTotal;
+                                        final fillCents = availableToFill > 0
+                                            ? (availableToFill <
+                                                    row.outstandingCents
+                                                ? availableToFill
+                                                : row.outstandingCents)
+                                            : 0;
+                                        final canFill = !isSaving &&
+                                            target > 0 &&
+                                            availableToFill > 0 &&
+                                            remainingUnallocated > 0 &&
+                                            fillCents > 0 &&
+                                            (currentParsed == null ||
+                                                currentVal < fillCents);
+                                        final loanErr =
+                                            manualPerLoanErrors[row.debt.id];
+                                        return Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            Row(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                      Text(
+                                                        loanTitle,
+                                                        style: textTheme
+                                                            .bodyMedium
+                                                            ?.copyWith(
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                        ),
+                                                      ),
+                                                      Text(
+                                                        '${row.originDate} · Remaining ${FinanceUiFormatters.formatEtbCents(row.outstandingCents)}',
+                                                        style: textTheme
+                                                            .bodySmall
+                                                            ?.copyWith(
+                                                          color: semantic
+                                                              .textSecondary,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                DaywellButton(
+                                                  key: ValueKey<String>(
+                                                    'pb_manual_fill_btn_${row.debt.id}',
+                                                  ),
+                                                  label: 'Fill',
+                                                  variant:
+                                                      DaywellButtonVariant.text,
+                                                  size:
+                                                      DaywellButtonSize.compact,
+                                                  onPressed: canFill
+                                                      ? () {
+                                                          loanCtrl.text =
+                                                              FinanceUiFormatters
+                                                                  .formatCentsAsInput(
+                                                            fillCents,
+                                                          );
+                                                          setModalState(
+                                                            () => error = null,
+                                                          );
+                                                        }
+                                                      : null,
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(
+                                              height:
+                                                  SharedDesignTokens.spacingXxs,
+                                            ),
+                                            DaywellTextField(
+                                              key: ValueKey<String>(
+                                                'pb_manual_alloc_field_${row.debt.id}',
+                                              ),
+                                              controller: loanCtrl,
+                                              label: 'Allocate (ETB)',
+                                              hintText: '0.00',
+                                              errorText: loanErr,
+                                              keyboardType: const TextInputType
+                                                  .numberWithOptions(
+                                                decimal: true,
+                                              ),
+                                              onChanged: (_) => setModalState(
+                                                () => error = null,
+                                              ),
+                                            ),
+                                          ],
+                                        );
+                                      },
+                                    ),
+                                    const SizedBox(
+                                      height: SharedDesignTokens.spacingCompact,
+                                    ),
+                                  ],
+                                  const Divider(height: 12),
+                                  _SummaryLine(
+                                    label: 'Target repayment',
+                                    value: hasPrincipalError
+                                        ? 'Invalid amount'
+                                        : FinanceUiFormatters.formatEtbCents(
+                                            pCents,
+                                          ),
+                                  ),
+                                  _SummaryLine(
+                                    label: 'Allocated total',
+                                    value: FinanceUiFormatters.formatEtbCents(
+                                      manualAllocatedTotal,
+                                    ),
+                                  ),
+                                  _SummaryLine(
+                                    label: manualRemainderCents < 0
+                                        ? 'Over-allocated'
+                                        : 'Remaining to allocate',
+                                    value: hasPrincipalError
+                                        ? '—'
+                                        : FinanceUiFormatters.formatEtbCents(
+                                            manualRemainderCents.abs(),
+                                          ),
+                                    isBold: true,
+                                  ),
+                                  if (pCents > 0 &&
+                                      manualRemainderCents != 0) ...[
+                                    const SizedBox(
+                                      height: SharedDesignTokens.spacingXs,
+                                    ),
+                                    DaywellStatusBanner.financeCompact(
+                                      key: const ValueKey<String>(
+                                        'pb_multi_manual_mismatch_banner',
+                                      ),
+                                      message: manualRemainderCents > 0
+                                          ? 'Allocate the remaining ${FinanceUiFormatters.formatEtbCents(manualRemainderCents)} to match the repayment total.'
+                                          : 'Reduce allocations by ${FinanceUiFormatters.formatEtbCents(-manualRemainderCents)} to match the repayment total.',
+                                      tone: DaywellStatusTone.warning,
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
+                          const SizedBox(
+                            height: SharedDesignTokens.spacingCompact,
+                          ),
+                          DaywellTextField(
+                            key: const ValueKey<String>(
+                              'pb_multi_settle_interest_field',
+                            ),
+                            controller: interestCtrl,
+                            label: 'Optional Interest (ETB)',
+                            hintText: '0.00',
+                            errorText: hasInterestError
+                                ? 'Enter valid non-negative interest.'
+                                : null,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            onChanged: (_) => setModalState(() => error = null),
+                          ),
+                          const SizedBox(
+                            height: SharedDesignTokens.spacingCompact,
+                          ),
+                          Divider(color: semantic.divider),
+                          const SizedBox(height: SharedDesignTokens.spacingXs),
+                          DaywellTextField(
+                            key: const ValueKey<String>(
+                              'pb_multi_settle_fee_field',
+                            ),
+                            controller: feeCtrl,
+                            label: 'Optional Transaction Fee (ETB)',
+                            hintText: '0.00',
+                            helperText: feeHelperText,
+                            errorText: hasFeeError
+                                ? 'Enter valid non-negative fee.'
+                                : null,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            onChanged: (_) => setModalState(() => error = null),
+                          ),
+                          if (!hasFeeError &&
+                              parsedFee != null &&
+                              parsedFee > 0 &&
+                              feeCatItems.isNotEmpty) ...[
+                            const SizedBox(
+                              height: SharedDesignTokens.spacingCompact,
+                            ),
+                            DaywellDropdownField<String>(
+                              label: 'Fee Category (Personal Expense)',
+                              value: selectedFeeCat,
+                              items: feeCatItems,
+                              onChanged: (v) {
+                                if (v != null) {
+                                  setModalState(() => feeCategoryId = v);
+                                }
+                              },
+                            ),
+                          ],
+                          const SizedBox(
+                            height: SharedDesignTokens.spacingCompact,
+                          ),
+                          DaywellTextField(
+                            key: const ValueKey<String>(
+                              'pb_multi_settle_note_field',
+                            ),
+                            controller: noteCtrl,
+                            label: 'Description (optional)',
+                            maxLines: 2,
+                          ),
+                          const SizedBox(height: SharedDesignTokens.spacingSm),
+                          Wrap(
+                            spacing: SharedDesignTokens.spacingSm,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text('Settlement Date: ${date.toIsoString()}'),
+                              DaywellButton(
+                                label: 'Pick Date',
+                                variant: DaywellButtonVariant.text,
+                                size: DaywellButtonSize.compact,
+                                onPressed: () async {
+                                  final picked = await FinanceUiFormatters
+                                      .pickCalendarDate(
+                                    ctx,
+                                    initialDate: date,
+                                  );
+                                  if (picked != null) {
+                                    setModalState(() => date = picked);
+                                  }
+                                },
+                              ),
+                            ],
+                          ),
+                          const SizedBox(
+                            height: SharedDesignTokens.spacingCompact,
+                          ),
                           DaywellCard.finance(
                             key: const ValueKey<String>(
-                              'pb_multi_oldest_preview_card',
+                              'pb_multi_breakdown_card',
                             ),
                             color: semantic.surfaceSubtle,
                             padding: const EdgeInsets.all(
@@ -1690,7 +2196,7 @@ class PeopleBalancesSheets {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 Text(
-                                  'Allocation Preview (Oldest First)',
+                                  'Settlement Breakdown',
                                   style: textTheme.labelLarge?.copyWith(
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -1698,492 +2204,208 @@ class PeopleBalancesSheets {
                                 const SizedBox(
                                   height: SharedDesignTokens.spacingXs,
                                 ),
-                                for (final alloc
-                                    in oldestFirstPreview.allocations) ...[
-                                  _MultiDebtPreviewRow(
-                                    key: ValueKey<String>(
-                                      'pb_multi_preview_row_${alloc.debt.id}',
-                                    ),
-                                    allocation: alloc,
-                                    isReceivable: isReceivable,
-                                  ),
-                                  const SizedBox(
-                                    height: SharedDesignTokens.spacingXs,
-                                  ),
-                                ],
+                                _SummaryLine(
+                                  label: 'Principal reduction (person balance)',
+                                  value: hasPrincipalError
+                                      ? 'Invalid amount'
+                                      : FinanceUiFormatters.formatEtbCents(
+                                          pCents,
+                                        ),
+                                ),
+                                _SummaryLine(
+                                  label: isReceivable
+                                      ? 'Interest income'
+                                      : 'Interest expense',
+                                  value: hasInterestError
+                                      ? 'Invalid amount'
+                                      : FinanceUiFormatters.formatEtbCents(
+                                          parsedInterest!,
+                                        ),
+                                ),
+                                _SummaryLine(
+                                  label: 'Transaction fee (your expense only)',
+                                  value: hasFeeError
+                                      ? 'Invalid amount'
+                                      : FinanceUiFormatters.formatEtbCents(
+                                          parsedFee!,
+                                        ),
+                                ),
                                 const Divider(height: 12),
                                 _SummaryLine(
-                                  label:
-                                      'Remaining ${isReceivable ? 'owed to you' : 'you owe'} after',
-                                  value: FinanceUiFormatters.formatEtbCents(
-                                    oldestFirstPreview
-                                        .remainingPersonOutstandingCents,
-                                  ),
+                                  label: isReceivable
+                                      ? 'Net cash received'
+                                      : 'Total cash paid',
+                                  value: netCashMoved == null
+                                      ? '—'
+                                      : FinanceUiFormatters.formatEtbCents(
+                                          netCashMoved,
+                                        ),
                                   isBold: true,
                                 ),
                               ],
                             ),
                           ),
-                      ] else ...[
-                        DaywellCard.finance(
-                          key: const ValueKey<String>(
-                            'pb_multi_manual_card',
-                          ),
-                          color: semantic.surfaceSubtle,
-                          padding: const EdgeInsets.all(
-                            SharedDesignTokens.spacingCompact,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Text(
-                                'Manual Loan Allocation',
-                                style: textTheme.labelLarge?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              const SizedBox(
-                                height: SharedDesignTokens.spacingXs,
-                              ),
-                              for (final row in eligibleRows) ...[
-                                Builder(
-                                  builder: (_) {
-                                    final loanTitle = (row.debt.description !=
-                                                null &&
-                                            row.debt.description!
-                                                .trim()
-                                                .isNotEmpty)
-                                        ? row.debt.description!.trim()
-                                        : (isReceivable
-                                            ? 'Receivable'
-                                            : 'Payable');
-                                    final loanErr =
-                                        manualPerLoanErrors[row.debt.id];
-                                    return Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(
-                                                    loanTitle,
-                                                    style: textTheme.bodyMedium
-                                                        ?.copyWith(
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                    ),
-                                                  ),
-                                                  Text(
-                                                    '${row.originDate} · Remaining ${FinanceUiFormatters.formatEtbCents(row.outstandingCents)}',
-                                                    style: textTheme.bodySmall
-                                                        ?.copyWith(
-                                                      color: semantic
-                                                          .textSecondary,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                            DaywellButton(
-                                              key: ValueKey<String>(
-                                                'pb_manual_fill_btn_${row.debt.id}',
-                                              ),
-                                              label: 'Fill',
-                                              variant:
-                                                  DaywellButtonVariant.text,
-                                              size: DaywellButtonSize.compact,
-                                              onPressed: () {
-                                                final currentRaw =
-                                                    manualControllers[
-                                                            row.debt.id]!
-                                                        .text
-                                                        .trim();
-                                                final currentVal =
-                                                    currentRaw.isEmpty
-                                                        ? 0
-                                                        : (FinanceUiFormatters
-                                                                .parseEtbToCents(
-                                                              currentRaw,
-                                                            ) ??
-                                                            0);
-                                                final otherAllocated =
-                                                    manualAllocatedTotal -
-                                                        currentVal;
-                                                final target = pCents > 0
-                                                    ? pCents
-                                                    : totalEligibleCents;
-                                                final availableToFill =
-                                                    target - otherAllocated;
-                                                final fillCents = availableToFill >
-                                                        0
-                                                    ? (availableToFill <
-                                                            row.outstandingCents
-                                                        ? availableToFill
-                                                        : row.outstandingCents)
-                                                    : row.outstandingCents;
-                                                manualControllers[row.debt.id]!
-                                                        .text =
-                                                    FinanceUiFormatters
-                                                        .formatCentsAsInput(
-                                                  fillCents,
-                                                );
-                                                setModalState(
-                                                  () => error = null,
-                                                );
-                                              },
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(
-                                          height: SharedDesignTokens.spacingXxs,
-                                        ),
-                                        DaywellTextField(
-                                          key: ValueKey<String>(
-                                            'pb_manual_alloc_field_${row.debt.id}',
-                                          ),
-                                          controller:
-                                              manualControllers[row.debt.id]!,
-                                          label: 'Allocate (ETB)',
-                                          hintText: '0.00',
-                                          keyboardType: const TextInputType
-                                              .numberWithOptions(
-                                            decimal: true,
-                                          ),
-                                          onChanged: (_) => setModalState(
-                                            () => error = null,
-                                          ),
-                                        ),
-                                        if (loanErr != null) ...[
-                                          const SizedBox(
-                                            height:
-                                                SharedDesignTokens.spacingXxs,
-                                          ),
-                                          Text(
-                                            loanErr,
-                                            style: textTheme.bodySmall
-                                                ?.copyWith(
-                                              color: semantic.error,
-                                            ),
-                                          ),
-                                        ],
-                                      ],
-                                    );
-                                  },
-                                ),
-                                const SizedBox(
-                                  height: SharedDesignTokens.spacingCompact,
-                                ),
-                              ],
-                              const Divider(height: 12),
-                              _SummaryLine(
-                                label: 'Target repayment',
-                                value: FinanceUiFormatters.formatEtbCents(
-                                  pCents,
-                                ),
-                              ),
-                              _SummaryLine(
-                                label: 'Allocated total',
-                                value: FinanceUiFormatters.formatEtbCents(
-                                  manualAllocatedTotal,
-                                ),
-                              ),
-                              _SummaryLine(
-                                label: manualRemainderCents < 0
-                                    ? 'Over-allocated'
-                                    : 'Remaining to allocate',
-                                value: FinanceUiFormatters.formatEtbCents(
-                                  manualRemainderCents.abs(),
-                                ),
-                                isBold: true,
-                              ),
-                              if (pCents > 0 && manualRemainderCents != 0) ...[
-                                const SizedBox(
-                                  height: SharedDesignTokens.spacingXs,
-                                ),
-                                DaywellStatusBanner.financeCompact(
-                                  key: const ValueKey<String>(
-                                    'pb_multi_manual_mismatch_banner',
-                                  ),
-                                  message: manualRemainderCents > 0
-                                      ? 'Allocate the remaining ${FinanceUiFormatters.formatEtbCents(manualRemainderCents)} to match the repayment total.'
-                                      : 'Reduce allocations by ${FinanceUiFormatters.formatEtbCents(-manualRemainderCents)} to match the repayment total.',
-                                  tone: DaywellStatusTone.warning,
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: SharedDesignTokens.spacingCompact),
-                      DaywellTextField(
-                        key: const ValueKey<String>(
-                          'pb_multi_settle_interest_field',
-                        ),
-                        controller: interestCtrl,
-                        label: 'Optional Interest (ETB)',
-                        hintText: '0.00',
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        onChanged: (_) => setModalState(() => error = null),
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingCompact),
-                      Divider(color: semantic.divider),
-                      const SizedBox(height: SharedDesignTokens.spacingXs),
-                      DaywellTextField(
-                        key: const ValueKey<String>(
-                          'pb_multi_settle_fee_field',
-                        ),
-                        controller: feeCtrl,
-                        label: 'Optional Transaction Fee (ETB)',
-                        hintText: '0.00',
-                        helperText: feeHelperText,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        onChanged: (_) => setModalState(() => error = null),
-                      ),
-                      if (fCents > 0 && feeCatItems.isNotEmpty) ...[
-                        const SizedBox(
-                          height: SharedDesignTokens.spacingCompact,
-                        ),
-                        DaywellDropdownField<String>(
-                          label: 'Fee Category (Personal Expense)',
-                          value: selectedFeeCat,
-                          items: feeCatItems,
-                          onChanged: (v) {
-                            if (v != null) {
-                              setModalState(() => feeCategoryId = v);
-                            }
-                          },
-                        ),
-                      ],
-                      const SizedBox(height: SharedDesignTokens.spacingCompact),
-                      DaywellTextField(
-                        key: const ValueKey<String>(
-                          'pb_multi_settle_note_field',
-                        ),
-                        controller: noteCtrl,
-                        label: 'Description (optional)',
-                        maxLines: 2,
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingSm),
-                      Wrap(
-                        spacing: SharedDesignTokens.spacingSm,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text('Settlement Date: ${date.toIsoString()}'),
+                          const SizedBox(height: SharedDesignTokens.spacingMd),
                           DaywellButton(
-                            label: 'Pick Date',
-                            variant: DaywellButtonVariant.text,
-                            size: DaywellButtonSize.compact,
-                            onPressed: () async {
-                              final picked =
-                                  await FinanceUiFormatters.pickCalendarDate(
-                                ctx,
-                                initialDate: date,
-                              );
-                              if (picked != null) {
-                                setModalState(() => date = picked);
-                              }
-                            },
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingCompact),
-                      DaywellCard.finance(
-                        color: semantic.surfaceSubtle,
-                        padding: const EdgeInsets.all(
-                          SharedDesignTokens.spacingCompact,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text(
-                              'Settlement Breakdown',
-                              style: textTheme.labelLarge?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
+                            key: const ValueKey<String>(
+                              'pb_multi_settle_submit_btn',
                             ),
-                            const SizedBox(
-                              height: SharedDesignTokens.spacingXs,
-                            ),
-                            _SummaryLine(
-                              label: 'Principal reduction (person balance)',
-                              value: FinanceUiFormatters.formatEtbCents(pCents),
-                            ),
-                            _SummaryLine(
-                              label: isReceivable
-                                  ? 'Interest income'
-                                  : 'Interest expense',
-                              value: FinanceUiFormatters.formatEtbCents(iCents),
-                            ),
-                            _SummaryLine(
-                              label: 'Transaction fee (your expense only)',
-                              value: FinanceUiFormatters.formatEtbCents(fCents),
-                            ),
-                            const Divider(height: 12),
-                            _SummaryLine(
-                              label: isReceivable
-                                  ? 'Net cash received'
-                                  : 'Total cash paid',
-                              value: FinanceUiFormatters.formatEtbCents(
-                                netCashMoved,
-                              ),
-                              isBold: true,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: SharedDesignTokens.spacingMd),
-                      DaywellButton(
-                        key: const ValueKey<String>(
-                          'pb_multi_settle_submit_btn',
-                        ),
-                        label: isReceivable
-                            ? 'Confirm Repayment Received'
-                            : 'Confirm Repayment Made',
-                        fullWidth: true,
-                        isLoading: isSaving,
-                        onPressed: isSaving ||
-                                (strategy == DebtAllocationStrategy.manual &&
-                                    !manualReconciled)
-                            ? null
-                            : () async {
-                                final principal =
-                                    FinanceUiFormatters.parseEtbToCents(
-                                  principalCtrl.text,
-                                );
-                                final interestRaw = interestCtrl.text.trim();
-                                final interest = interestRaw.isEmpty
-                                    ? 0
-                                    : FinanceUiFormatters.parseEtbToCents(
-                                        interestRaw,
+                            label: isReceivable
+                                ? 'Confirm Repayment Received'
+                                : 'Confirm Repayment Made',
+                            fullWidth: true,
+                            isLoading: isSaving,
+                            onPressed: !canSubmit
+                                ? null
+                                : () async {
+                                    final liveSubmitState = controller.state;
+                                    final liveSubmitAccounts = liveSubmitState
+                                        .activeEtbSpendableAccounts;
+                                    final chosenAccountId = effectiveAccountId;
+                                    if (chosenAccountId == null ||
+                                        !liveSubmitAccounts.any(
+                                          (a) => a.id == chosenAccountId,
+                                        )) {
+                                      setModalState(
+                                        () => error =
+                                            'The selected account is no longer available. Choose an active ETB account.',
                                       );
-                                final feeRaw = feeCtrl.text.trim();
-                                final fee = feeRaw.isEmpty
-                                    ? 0
-                                    : FinanceUiFormatters.parseEtbToCents(
-                                        feeRaw,
+                                      return;
+                                    }
+                                    final principal =
+                                        FinanceUiFormatters.parseEtbToCents(
+                                      principalCtrl.text,
+                                    );
+                                    final iRaw = interestCtrl.text.trim();
+                                    final interest = iRaw.isEmpty
+                                        ? 0
+                                        : FinanceUiFormatters.parseEtbToCents(
+                                            iRaw,
+                                          );
+                                    final fRaw = feeCtrl.text.trim();
+                                    final fee = fRaw.isEmpty
+                                        ? 0
+                                        : FinanceUiFormatters.parseEtbToCents(
+                                            fRaw,
+                                          );
+                                    if (principal == null || principal <= 0) {
+                                      setModalState(
+                                        () => error =
+                                            'Enter a repayment principal greater than 0.',
                                       );
-                                if (principal == null || principal <= 0) {
-                                  setModalState(
-                                    () => error =
-                                        'Enter a repayment principal greater than 0.',
-                                  );
-                                  return;
-                                }
-                                if (interest == null || interest < 0) {
-                                  setModalState(
-                                    () => error =
-                                        'Enter valid non-negative interest.',
-                                  );
-                                  return;
-                                }
-                                if (fee == null || fee < 0) {
-                                  setModalState(
-                                    () => error =
-                                        'Enter valid non-negative fee.',
-                                  );
-                                  return;
-                                }
-                                if (strategy ==
-                                    DebtAllocationStrategy.oldestFirst) {
-                                  if (previewError != null) {
-                                    setModalState(() => error = previewError);
-                                    return;
-                                  }
-                                } else {
-                                  if (hasManualInputError) {
-                                    setModalState(
-                                      () => error =
-                                          'Fix invalid per-loan allocation amounts before confirming.',
-                                    );
-                                    return;
-                                  }
-                                  if (manualInputs.isEmpty ||
-                                      manualAllocatedTotal != principal) {
-                                    setModalState(
-                                      () => error =
-                                          'Manual allocations must add up exactly to the repayment principal.',
-                                    );
-                                    return;
-                                  }
-                                  try {
-                                    DoubleEntryEngine
-                                        .planDebtSettlementAllocations(
+                                      return;
+                                    }
+                                    if (interest == null || interest < 0) {
+                                      setModalState(
+                                        () => error =
+                                            'Enter valid non-negative interest.',
+                                      );
+                                      return;
+                                    }
+                                    if (fee == null || fee < 0) {
+                                      setModalState(
+                                        () => error =
+                                            'Enter valid non-negative fee.',
+                                      );
+                                      return;
+                                    }
+                                    if (strategy ==
+                                        DebtAllocationStrategy.oldestFirst) {
+                                      if (previewError != null) {
+                                        setModalState(
+                                          () => error = previewError,
+                                        );
+                                        return;
+                                      }
+                                    } else {
+                                      if (hasManualInputError) {
+                                        setModalState(
+                                          () => error =
+                                              'Fix invalid per-loan allocation amounts before confirming.',
+                                        );
+                                        return;
+                                      }
+                                      if (manualInputs.isEmpty ||
+                                          manualAllocatedTotal != principal) {
+                                        setModalState(
+                                          () => error =
+                                              'Manual allocations must add up exactly to the repayment principal.',
+                                        );
+                                        return;
+                                      }
+                                      try {
+                                        DoubleEntryEngine
+                                            .planDebtSettlementAllocations(
+                                          partyId: partyId,
+                                          debtType: debtType,
+                                          repaymentPrincipalCents: principal,
+                                          debts: liveSubmitState.debts,
+                                          entries:
+                                              liveSubmitState.journalEntries,
+                                          postings: liveSubmitState.postings,
+                                          accounts: liveSubmitState.accounts,
+                                          existingAllocations: liveSubmitState
+                                              .settlementAllocations,
+                                          strategy:
+                                              DebtAllocationStrategy.manual,
+                                          manualAllocations: manualInputs,
+                                        );
+                                      } on DoubleEntryValidationError catch (e) {
+                                        setModalState(() => error = e.message);
+                                        return;
+                                      }
+                                    }
+
+                                    setModalState(() {
+                                      isSaving = true;
+                                      error = null;
+                                    });
+                                    final cleanNote = noteCtrl.text.trim();
+                                    final desc = cleanNote.isEmpty
+                                        ? 'Settlement: $partyName'
+                                        : 'Settlement: $partyName — $cleanNote';
+                                    final saved = await controller
+                                        .recordMultiDebtSettlement(
                                       partyId: partyId,
                                       debtType: debtType,
+                                      settlementAssetAccountId: chosenAccountId,
                                       repaymentPrincipalCents: principal,
-                                      debts: controller.state.debts,
-                                      entries: controller.state.journalEntries,
-                                      postings: controller.state.postings,
-                                      accounts: controller.state.accounts,
-                                      existingAllocations: controller
-                                          .state.settlementAllocations,
-                                      strategy: DebtAllocationStrategy.manual,
-                                      manualAllocations: manualInputs,
+                                      strategy: strategy,
+                                      manualAllocations: strategy ==
+                                              DebtAllocationStrategy.manual
+                                          ? manualInputs
+                                          : null,
+                                      interestCents: interest,
+                                      feeCents: fee,
+                                      feeCategoryId:
+                                          fee > 0 ? selectedFeeCat : null,
+                                      settlementDate: date.toIsoString(),
+                                      description: desc,
                                     );
-                                  } on DoubleEntryValidationError catch (e) {
-                                    setModalState(() => error = e.message);
-                                    return;
-                                  }
-                                }
-
-                                setModalState(() {
-                                  isSaving = true;
-                                  error = null;
-                                });
-                                final cleanNote = noteCtrl.text.trim();
-                                final desc = cleanNote.isEmpty
-                                    ? 'Settlement: $partyName'
-                                    : 'Settlement: $partyName — $cleanNote';
-                                final saved =
-                                    await controller.recordMultiDebtSettlement(
-                                  partyId: partyId,
-                                  debtType: debtType,
-                                  settlementAssetAccountId: accountId!,
-                                  repaymentPrincipalCents: principal,
-                                  strategy: strategy,
-                                  manualAllocations: strategy ==
-                                          DebtAllocationStrategy.manual
-                                      ? manualInputs
-                                      : null,
-                                  interestCents: interest,
-                                  feeCents: fee,
-                                  feeCategoryId: fee > 0 ? feeCategoryId : null,
-                                  settlementDate: date.toIsoString(),
-                                  description: desc,
-                                );
-                                final err = controller.state.errorMessage;
-                                if (saved == null || err != null) {
-                                  if (ctx.mounted) {
-                                    setModalState(() {
-                                      isSaving = false;
-                                      error = err ??
-                                          'Unable to record multi-loan repayment.';
-                                    });
-                                  }
-                                  return;
-                                }
-                                if (sheetCtx.mounted) {
-                                  Navigator.of(sheetCtx).pop(saved);
-                                }
-                              },
-                      ),
-                    ],
-                  ],
+                                    final err = controller.state.errorMessage;
+                                    if (saved == null || err != null) {
+                                      if (ctx.mounted) {
+                                        setModalState(() {
+                                          isSaving = false;
+                                          error = err ??
+                                              'Unable to record multi-loan repayment.';
+                                        });
+                                      }
+                                      return;
+                                    }
+                                    if (sheetCtx.mounted) {
+                                      Navigator.of(sheetCtx).pop(saved);
+                                    }
+                                  },
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );
@@ -2842,6 +3064,30 @@ class PeopleBalancesSheets {
   }) async {
     final reasonCtrl = TextEditingController();
     var isSaving = false;
+    var acknowledgedMultiLoan = false;
+    String? errorMessage;
+
+    final settlementEntryId = record.allocation.settlementEntryId;
+    final seenAllocationIds = <String>{};
+    final linkedAllocations = <SettlementAllocationModel>[];
+    for (final alloc in controller.state.settlementAllocations) {
+      if (alloc.settlementEntryId == settlementEntryId &&
+          seenAllocationIds.add(alloc.id)) {
+        linkedAllocations.add(alloc);
+      }
+    }
+    if (linkedAllocations.isEmpty) {
+      linkedAllocations.add(record.allocation);
+    }
+
+    final debtById = <String, DebtModel>{
+      for (final d in controller.state.debts) d.id: d,
+    };
+    final isMultiLoan = linkedAllocations.length > 1;
+    final totalSettlementCents = linkedAllocations.fold<int>(
+      0,
+      (sum, a) => sum + a.allocatedCents,
+    );
     final kindCopy = isExpenseOffset
         ? 'receivable-funded expense offset '
         : (record.isNonCash ? 'non-cash ' : '');
@@ -2851,64 +3097,188 @@ class PeopleBalancesSheets {
       builder: (dialogCtx) => FinanceModalDisposeScope(
         disposables: [reasonCtrl],
         child: StatefulBuilder(
-          builder: (ctx, setDlgState) => AlertDialog(
-            scrollable: true,
-            title: const Text('Void Settlement?'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Voiding this ${kindCopy}settlement of '
-                  '${FinanceUiFormatters.formatEtbCents(record.allocation.allocatedCents)} '
-                  'from ${record.allocation.settlementDate} will recompute the remaining balance.',
+          builder: (ctx, setDlgState) {
+            final semantic = ctx.daywellColors;
+            final textTheme = Theme.of(ctx).textTheme;
+            final canConfirm =
+                !isSaving && (!isMultiLoan || acknowledgedMultiLoan);
+
+            return PopScope(
+              canPop: !isSaving,
+              child: AlertDialog(
+                scrollable: true,
+                title: Text(
+                  isMultiLoan ? 'Void Entire Settlement?' : 'Void Settlement?',
                 ),
-                const SizedBox(height: SharedDesignTokens.spacingCompact),
-                DaywellTextField(
-                  key: const ValueKey<String>(
-                    'pb_void_settlement_reason_field',
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (errorMessage != null) ...[
+                      DaywellStatusBanner(
+                        key: const ValueKey<String>(
+                          'pb_void_settlement_error_banner',
+                        ),
+                        message: errorMessage!,
+                        tone: DaywellStatusTone.error,
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    ],
+                    if (isMultiLoan) ...[
+                      DaywellStatusBanner(
+                        key: const ValueKey<String>(
+                          'pb_void_multi_loan_warning_banner',
+                        ),
+                        message:
+                            'This ${kindCopy}settlement is linked to ${linkedAllocations.length} loans (${FinanceUiFormatters.formatEtbCents(totalSettlementCents)} total). Voiding reverses the entire entry and reopens or recomputes every affected loan balance.',
+                        tone: DaywellStatusTone.warning,
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingSm),
+                      DaywellCard.finance(
+                        key: const ValueKey<String>('pb_void_multi_loan_list'),
+                        color: semantic.surfaceSubtle,
+                        padding: const EdgeInsets.all(
+                          SharedDesignTokens.spacingCompact,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'Affected Loans (${linkedAllocations.length})',
+                              style: textTheme.labelMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: semantic.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(
+                              height: SharedDesignTokens.spacingXs,
+                            ),
+                            for (final alloc in linkedAllocations) ...[
+                              () {
+                                final linkedDebt = debtById[alloc.debtId];
+                                final rawDesc = linkedDebt?.description?.trim();
+                                final loanLabel =
+                                    (rawDesc != null && rawDesc.isNotEmpty)
+                                        ? rawDesc
+                                        : (linkedDebt?.debtType ==
+                                                DebtType.payable
+                                            ? 'Payable'
+                                            : 'Receivable');
+                                return _SummaryLine(
+                                  label: loanLabel,
+                                  value: FinanceUiFormatters.formatEtbCents(
+                                    alloc.allocatedCents,
+                                  ),
+                                );
+                              }(),
+                            ],
+                            const Divider(height: 12),
+                            _SummaryLine(
+                              label: 'Total settlement',
+                              value: FinanceUiFormatters.formatEtbCents(
+                                totalSettlementCents,
+                              ),
+                              isBold: true,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: SharedDesignTokens.spacingSm),
+                      CheckboxListTile(
+                        key: const ValueKey<String>(
+                          'pb_void_multi_loan_confirm_checkbox',
+                        ),
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        value: acknowledgedMultiLoan,
+                        onChanged: isSaving
+                            ? null
+                            : (checked) => setDlgState(
+                                  () => acknowledgedMultiLoan = checked ?? false,
+                                ),
+                        title: Text(
+                          'I understand all ${linkedAllocations.length} affected loans will be reopened or recomputed.',
+                          style: textTheme.bodySmall,
+                        ),
+                      ),
+                    ] else
+                      Text(
+                        'Voiding this ${kindCopy}settlement of '
+                        '${FinanceUiFormatters.formatEtbCents(record.allocation.allocatedCents)} '
+                        'from ${record.allocation.settlementDate} will recompute the remaining balance.',
+                      ),
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    DaywellTextField(
+                      key: const ValueKey<String>(
+                        'pb_void_settlement_reason_field',
+                      ),
+                      controller: reasonCtrl,
+                      label: 'Void Reason',
+                      hintText: 'e.g. Recorded in error',
+                      enabled: !isSaving,
+                    ),
+                  ],
+                ),
+                actions: [
+                  DaywellButton(
+                    label: 'Cancel',
+                    variant: DaywellButtonVariant.text,
+                    size: DaywellButtonSize.compact,
+                    onPressed: isSaving
+                        ? null
+                        : () => Navigator.of(dialogCtx).pop(false),
                   ),
-                  controller: reasonCtrl,
-                  label: 'Void Reason',
-                  hintText: 'e.g. Recorded in error',
-                ),
-              ],
-            ),
-            actions: [
-              DaywellButton(
-                label: 'Cancel',
-                variant: DaywellButtonVariant.text,
-                size: DaywellButtonSize.compact,
-                onPressed:
-                    isSaving ? null : () => Navigator.of(dialogCtx).pop(false),
+                  DaywellButton(
+                    key: const ValueKey<String>(
+                      'pb_void_settlement_confirm_btn',
+                    ),
+                    label: isMultiLoan
+                        ? 'Void Entire Settlement'
+                        : 'Void Settlement',
+                    variant: DaywellButtonVariant.destructive,
+                    size: DaywellButtonSize.compact,
+                    isLoading: isSaving,
+                    onPressed: !canConfirm
+                        ? null
+                        : () async {
+                            setDlgState(() {
+                              isSaving = true;
+                              errorMessage = null;
+                            });
+                            final reason = reasonCtrl.text.trim().isEmpty
+                                ? 'Voided settlement'
+                                : reasonCtrl.text.trim();
+                            bool ok = false;
+                            String? failure;
+                            try {
+                              ok = await controller.voidDebtSettlement(
+                                settlementEntryId: settlementEntryId,
+                                voidReason: reason,
+                              );
+                              failure = controller.state.errorMessage;
+                            } catch (e) {
+                              ok = false;
+                              failure = e.toString();
+                            }
+                            if (ok && failure == null) {
+                              if (dialogCtx.mounted) {
+                                Navigator.of(dialogCtx).pop(true);
+                              }
+                              return;
+                            }
+                            if (ctx.mounted) {
+                              setDlgState(() {
+                                isSaving = false;
+                                errorMessage = failure ??
+                                    'Unable to void this settlement. Please try again.';
+                              });
+                            }
+                          },
+                  ),
+                ],
               ),
-              DaywellButton(
-                key: const ValueKey<String>(
-                  'pb_void_settlement_confirm_btn',
-                ),
-                label: 'Void Settlement',
-                variant: DaywellButtonVariant.destructive,
-                size: DaywellButtonSize.compact,
-                isLoading: isSaving,
-                onPressed: isSaving
-                    ? null
-                    : () async {
-                        setDlgState(() => isSaving = true);
-                        final reason = reasonCtrl.text.trim().isEmpty
-                            ? 'Voided settlement'
-                            : reasonCtrl.text.trim();
-                        final ok = await controller.voidDebtSettlement(
-                          settlementEntryId:
-                              record.allocation.settlementEntryId,
-                          voidReason: reason,
-                        );
-                        if (dialogCtx.mounted) {
-                          Navigator.of(dialogCtx).pop(ok);
-                        }
-                      },
-              ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );

@@ -1774,7 +1774,7 @@ class FinanceTransactionRow extends StatelessWidget {
     final isRefund =
         vm.transactionType == UnifiedTransactionType.expenseRefund ||
             vm.isRefundEntry;
-    final Color accentColor = switch (vm.direction) {
+    final Color accentColor = switch (vm.displayDirection) {
       UnifiedFinancialDirection.inflow => semantic.income,
       UnifiedFinancialDirection.outflow => semantic.expense,
       UnifiedFinancialDirection.internalTransfer => semantic.transfer,
@@ -1786,6 +1786,9 @@ class FinanceTransactionRow extends StatelessWidget {
             UnifiedTransactionType.transfer ||
             UnifiedTransactionType.smsSplitTransfer =>
               DaywellIcons.transfer,
+            UnifiedTransactionType.thirdPartyPaidExpense => DaywellIcons.people,
+            UnifiedTransactionType.receivableSettledExpense =>
+              DaywellIcons.receipt,
             UnifiedTransactionType.lend ||
             UnifiedTransactionType.borrow ||
             UnifiedTransactionType.cashSettlement ||
@@ -1797,7 +1800,7 @@ class FinanceTransactionRow extends StatelessWidget {
             UnifiedTransactionType.smsSplitExpense ||
             UnifiedTransactionType.smsSplitReceivable =>
               DaywellIcons.split,
-            _ => switch (vm.direction) {
+            _ => switch (vm.displayDirection) {
                 UnifiedFinancialDirection.inflow => DaywellIcons.arrowDown,
                 UnifiedFinancialDirection.outflow => DaywellIcons.arrowUp,
                 UnifiedFinancialDirection.internalTransfer =>

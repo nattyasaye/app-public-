@@ -792,10 +792,10 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
         !vm.isMixedCurrency &&
         vm.principalCents > 0 &&
         vm.totalOutflowCents > vm.amountCents &&
-        vm.direction != UnifiedFinancialDirection.inflow &&
+        vm.displayDirection != UnifiedFinancialDirection.inflow &&
         vm.transactionType != UnifiedTransactionType.thirdPartyPaidExpense) {
       final total = _formatVmCents(vm, vm.totalOutflowCents);
-      return switch (vm.direction) {
+      return switch (vm.displayDirection) {
         UnifiedFinancialDirection.outflow => '-$total',
         UnifiedFinancialDirection.internalTransfer ||
         UnifiedFinancialDirection.nonCash =>
@@ -2250,6 +2250,9 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       return DaywellIcons.transfer;
     }
     if (vm.isSplitPortion || vm.isManualSplit) return DaywellIcons.split;
+    if (vm.transactionType == UnifiedTransactionType.thirdPartyPaidExpense) {
+      return DaywellIcons.people;
+    }
     if (vm.transactionType == UnifiedTransactionType.receivableSettledExpense) {
       return DaywellIcons.receipt;
     }
@@ -2261,7 +2264,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
         vm.transactionType == UnifiedTransactionType.openingDebt) {
       return DaywellIcons.bank;
     }
-    return switch (vm.direction) {
+    return switch (vm.displayDirection) {
       UnifiedFinancialDirection.inflow => DaywellIcons.incomeArrow,
       UnifiedFinancialDirection.outflow => DaywellIcons.expenseArrow,
       UnifiedFinancialDirection.internalTransfer => DaywellIcons.transfer,

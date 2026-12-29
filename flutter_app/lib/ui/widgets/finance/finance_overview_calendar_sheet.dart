@@ -191,7 +191,7 @@ class FinanceOverviewCalendarSheet extends StatefulWidget {
       final seen = seenByDate.putIfAbsent(dateIso, () => <String>{});
       if (!seen.add(vm.entryId)) continue;
 
-      switch (vm.direction) {
+      switch (vm.displayDirection) {
         case UnifiedFinancialDirection.inflow:
           inflowByDate[dateIso] = true;
         case UnifiedFinancialDirection.outflow:
@@ -261,7 +261,7 @@ class FinanceOverviewCalendarSheet extends StatefulWidget {
 
     for (final vm in matching) {
       if (seenEntries.add(vm.entryId)) {
-        switch (vm.direction) {
+        switch (vm.displayDirection) {
           case UnifiedFinancialDirection.inflow:
             inflowCents += vm.amountCents;
           case UnifiedFinancialDirection.outflow:
@@ -367,7 +367,7 @@ class FinanceOverviewCalendarSheet extends StatefulWidget {
       }
     } else {
       amountText = FinanceTransactionDetailSheet.formatVmSignedAmount(vm);
-      tone = switch (vm.direction) {
+      tone = switch (vm.displayDirection) {
         UnifiedFinancialDirection.inflow => FinanceCalendarRowTone.inflow,
         UnifiedFinancialDirection.outflow => FinanceCalendarRowTone.outflow,
         UnifiedFinancialDirection.internalTransfer =>

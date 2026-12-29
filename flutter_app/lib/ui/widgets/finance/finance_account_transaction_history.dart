@@ -261,7 +261,7 @@ class FinanceAccountHistoryBuilder {
   }) {
     final accountPostings = postings.where((p) => p.accountId == accountId);
     if (accountPostings.isEmpty) {
-      return switch (vm.direction) {
+      return switch (vm.displayDirection) {
         UnifiedFinancialDirection.inflow => vm.amountCents,
         UnifiedFinancialDirection.outflow => -vm.amountCents,
         UnifiedFinancialDirection.internalTransfer ||

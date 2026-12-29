@@ -853,6 +853,27 @@ class UnifiedTransactionViewModel {
     required this.canEditDebtInfo,
     required this.editableDebtIds,
   });
+
+  /// Whether this transaction moves liquid cash, bank, or mobile-money
+  /// accounts.
+  ///
+  /// Returns `false` for explicitly non-cash records, internal transfers, and
+  /// [UnifiedTransactionType.thirdPartyPaidExpense] (which recognizes an
+  /// expense and a payable without reducing the user's liquid assets).
+  bool get affectsLiquidCash =>
+      direction != UnifiedFinancialDirection.nonCash &&
+      direction != UnifiedFinancialDirection.internalTransfer &&
+      transactionType != UnifiedTransactionType.thirdPartyPaidExpense;
+
+  /// Presentation-layer cash-movement polarity.
+  ///
+  /// Preserves [direction] for existing consumers and contracts while ensuring
+  /// UI surfaces treat [UnifiedTransactionType.thirdPartyPaidExpense] as
+  /// non-cash (unsigned, neutral color, excluded from liquid cash outflow).
+  UnifiedFinancialDirection get displayDirection =>
+      transactionType == UnifiedTransactionType.thirdPartyPaidExpense
+          ? UnifiedFinancialDirection.nonCash
+          : direction;
 }
 
 class _PresenterIndexes {
