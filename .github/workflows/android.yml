@@ -73,7 +73,8 @@ jobs:
             test/stage_n6c1_editor_core_and_persistence_test.dart \
             test/stage_n63_appflowy_editing_capabilities_test.dart \
             test/stage_n22_note_editor_formatting_test.dart \
-            test/stage_n24_note_internal_links_test.dart; do
+            test/stage_n24_note_internal_links_test.dart \
+            test/stage_3_table_cell_editing_test.dart; do
             echo "=== Running $test_file ==="
             set +e
             timeout --kill-after=10s 180s flutter test -j 1 --reporter github "$test_file"

@@ -164,6 +164,8 @@ class DaywellAppFlowyTheme {
     void Function(Node node)? onToggleTodo,
     EditorState Function()? readEditorState,
     bool Function()? isEditable,
+    void Function(Selection selection)? onSelectTableCell,
+    VoidCallback? onTableCellTapClaimed,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
     final colors = context.daywellColors;
@@ -321,6 +323,8 @@ class DaywellAppFlowyTheme {
           ? DaywellTableBlockComponentBuilder(
               readEditorState: readEditorState,
               isEditable: isEditable,
+              onSelectPosition: onSelectTableCell,
+              onTapClaimed: onTableCellTapClaimed,
               configuration: standardBlockComponentConfiguration.copyWith(
                 padding: (Node node) => const EdgeInsets.symmetric(
                   vertical: SharedDesignTokens.spacingSm,

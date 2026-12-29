@@ -16,6 +16,7 @@ import '../../../domain/notes/note_models.dart';
 import 'appflowy_markdown_codec.dart';
 import 'daywell_appflowy_editor_commands.dart';
 import 'daywell_mobile_clipboard_toolbar.dart';
+import 'daywell_table_block.dart';
 
 export 'daywell_appflowy_editor_commands.dart';
 
@@ -715,8 +716,9 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
       if (resolvedSelection == null && pendingGlobalTapPosition != null) {
         final tappedPosition =
             widget.editorState.service.selectionService.getPositionInOffset(
-          pendingGlobalTapPosition,
-        );
+                  pendingGlobalTapPosition,
+                ) ??
+                _resolveTablePositionAtGlobalOffset(pendingGlobalTapPosition);
         if (tappedPosition != null) {
           resolvedSelection = Selection.collapsed(tappedPosition);
         }
@@ -734,6 +736,19 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     for (final child in node.children) {
       final found = _firstEditableDescendant(child);
       if (found != null) return found;
+    }
+    return null;
+  }
+
+  Position? _resolveTablePositionAtGlobalOffset(Offset globalPosition) {
+    for (final node in widget.editorState.document.root.children) {
+      if (node.type != TableBlockKeys.type) continue;
+      final position =
+          DaywellTableBlockComponentBuilder.resolvePositionAtGlobalOffset(
+        node,
+        globalPosition,
+      );
+      if (position != null) return position;
     }
     return null;
   }
@@ -803,6 +818,16 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
         final double nodeBottom = nodeTop + nodeRenderObj.size.height;
         if (nodeBottom > visibleRect.top + 4.0 &&
             nodeTop < visibleRect.bottom) {
+          if (node.type == TableBlockKeys.type) {
+            final Position? visibleCellPos =
+                DaywellTableBlockComponentBuilder.resolveFirstVisiblePosition(
+              node,
+              visibleRect,
+            );
+            if (visibleCellPos != null) {
+              return Selection.collapsed(visibleCellPos);
+            }
+          }
           final Node? editable = _firstEditableDescendant(node);
           if (editable != null) {
             return Selection.collapsed(
@@ -1137,8 +1162,9 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
     }
     final tappedPosition =
         widget.editorState.service.selectionService.getPositionInOffset(
-      globalPosition,
-    );
+              globalPosition,
+            ) ??
+            _resolveTablePositionAtGlobalOffset(globalPosition);
     final Selection? targetSelection = tappedPosition != null
         ? Selection.collapsed(tappedPosition)
         : (DaywellAppFlowyEditorCommands.buildEndSelection(
@@ -1147,6 +1173,44 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
             widget.editorState.selection);
     _activateEditorSessionNow(
       preferredSelection: targetSelection,
+      preserveExistingSelection: false,
+      forceKeyboardReopen: true,
+    );
+    widget.onEditableSurfaceTapped?.call();
+  }
+
+  void _handleTableCellTapClaimed() {
+    if (!mounted || !widget.editable || widget.editorState.isDisposed) {
+      return;
+    }
+    if (_multiPointerGestureActive || _isPinching) {
+      return;
+    }
+    _handledBlankCanvasTap = true;
+    _activationTicket++;
+  }
+
+  void _handleTableCellSelectionRequested(Selection selection) {
+    if (!mounted || !widget.editable || widget.editorState.isDisposed) {
+      return;
+    }
+    if (_multiPointerGestureActive || _isPinching) {
+      return;
+    }
+    if (_suppressNextPointerUpActivation) {
+      _suppressNextPointerUpActivation = false;
+      return;
+    }
+    _handledBlankCanvasTap = true;
+    _activationTicket++;
+    if (_focusDismissed) {
+      _focusDismissed = false;
+      _editorFocusScopeNode.descendantsAreFocusable = true;
+      _editorFocusScopeNode.canRequestFocus = true;
+      setState(() {});
+    }
+    _activateEditorSessionNow(
+      preferredSelection: selection,
       preserveExistingSelection: false,
       forceKeyboardReopen: true,
     );
@@ -1400,6 +1464,8 @@ class _DaywellAppFlowyNoteEditorState extends State<DaywellAppFlowyNoteEditor> {
         onToggleTodo: hasTodoHandler ? _handleToggleTodoFromBuilder : null,
         readEditorState: () => widget.editorState,
         isEditable: () => widget.editable,
+        onSelectTableCell: _handleTableCellSelectionRequested,
+        onTableCellTapClaimed: _handleTableCellTapClaimed,
       );
       builders[ParagraphBlockKeys.type] =
           DaywellAppFlowyTheme.buildParagraphBlockBuilder(
