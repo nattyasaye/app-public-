@@ -877,13 +877,11 @@ void main() {
           'ETB 1,500.00 from Abebe Kebede on 20/11/2026 10:00:00 '
           'Ref:FT2DINLINE01.';
       final draft = (await tester.runAsync(() async {
-        await f.controller
-            .importSmsMessages(
-              rawMessages: const [rawSms],
-              providerHint: SmsProvider.cbe,
-              receivedAtUtc: DateTime.utc(2026, 11, 20, 10, 0),
-            )
-            .timeout(const Duration(seconds: 15));
+        await f.controller.importSmsMessages(
+          rawMessages: const [rawSms],
+          providerHint: SmsProvider.cbe,
+          receivedAtUtc: DateTime.utc(2026, 11, 20, 10, 0),
+        ).timeout(const Duration(seconds: 15));
         final imported = f.controller.state.smsDrafts
             .firstWhere((d) => d.transactionReference == 'FT2DINLINE01');
         await f.controller
