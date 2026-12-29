@@ -109,6 +109,25 @@ class _HoldingMultiSettleController extends FinanceController {
   }
 }
 
+/// Test-only [PostingModel] subclass simulating a corrupted non-positive
+/// posting amount without weakening [PostingModel]'s constructor guard.
+class _CorruptPostingModel extends PostingModel {
+  final int _rawAmountCents;
+
+  _CorruptPostingModel({
+    required super.id,
+    required super.entryId,
+    required super.accountId,
+    required int rawAmountCents,
+    required super.direction,
+    required super.accountMovementDate,
+  })  : _rawAmountCents = rawAmountCents,
+        super(amountCents: 1);
+
+  @override
+  int get amountCents => _rawAmountCents;
+}
+
 Future<_Stage2B2Fixture> _createFixture(
   WidgetTester tester, {
   FinanceController Function(DriftFinanceRepository repo)? controllerFactory,
@@ -1336,11 +1355,11 @@ void main() {
                 ...otherPostings,
                 for (final p in recPostings)
                   if (p.accountId == 'acc-cbe')
-                    PostingModel(
+                    _CorruptPostingModel(
                       id: p.id,
                       entryId: p.entryId,
                       accountId: p.accountId,
-                      amountCents: -10000,
+                      rawAmountCents: -10000,
                       direction: p.direction,
                       accountMovementDate: p.accountMovementDate,
                     )

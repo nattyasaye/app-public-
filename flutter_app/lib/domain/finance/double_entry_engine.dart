@@ -4155,7 +4155,13 @@ class DoubleEntryEngine {
     List<DebtModel>? debts,
     List<SettlementAllocationModel>? allocations,
   }) {
-    final voidedIds = entries.where((e) => e.isVoided).map((e) => e.id).toSet();
+    final excludedIds = entries
+        .where(
+          (e) =>
+              e.isVoided || (e.legacySourceTxId?.startsWith('open:') ?? false),
+        )
+        .map((e) => e.id)
+        .toSet();
     final classifications = classifyAllEntries(
       accounts: accounts,
       entries: entries,
@@ -4169,7 +4175,7 @@ class DoubleEntryEngine {
     int outflowCents = 0;
 
     for (final p in postings) {
-      if (voidedIds.contains(p.entryId)) continue;
+      if (excludedIds.contains(p.entryId)) continue;
       if (!(classifications[p.entryId]?.isEligibleEtb ?? false)) continue;
       if (p.accountMovementDate.compareTo(startDateIso) < 0 ||
           p.accountMovementDate.compareTo(endDateIso) > 0) {
