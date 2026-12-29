@@ -141,6 +141,10 @@ Future<_Stage2dFixture> _createFixture({WidgetTester? tester}) async {
     addTearDown(() async {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
+      for (var i = 0; i < 6; i++) {
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump();
+      }
       fixture.controller.dispose();
       await tester.runAsync(
         () => fixture.db.close().timeout(const Duration(seconds: 10)),
@@ -873,29 +877,36 @@ void main() {
           'ETB 1,500.00 from Abebe Kebede on 20/11/2026 10:00:00 '
           'Ref:FT2DINLINE01.';
       final draft = (await tester.runAsync(() async {
-        await f.controller.importSmsMessages(
-          rawMessages: const [rawSms],
-          providerHint: SmsProvider.cbe,
-          receivedAtUtc: DateTime.utc(2026, 11, 20, 10, 0),
-        );
+        await f.controller
+            .importSmsMessages(
+              rawMessages: const [rawSms],
+              providerHint: SmsProvider.cbe,
+              receivedAtUtc: DateTime.utc(2026, 11, 20, 10, 0),
+            )
+            .timeout(const Duration(seconds: 15));
         final imported = f.controller.state.smsDrafts
             .firstWhere((d) => d.transactionReference == 'FT2DINLINE01');
-        await f.controller.updateSmsDraftReview(
-          draftId: imported.id,
-          reviewedClassification: SmsApprovalClassification.collectRepayment,
-          reviewedPartyId: f.abebe.id,
-          clearReviewedDebtId: true,
-          reviewedDebtAllocationStrategy: 'oldest_first',
-          suggestedAccountId: 'acc-cbe',
-        );
+        await f.controller
+            .updateSmsDraftReview(
+              draftId: imported.id,
+              reviewedClassification:
+                  SmsApprovalClassification.collectRepayment,
+              reviewedPartyId: f.abebe.id,
+              clearReviewedDebtId: true,
+              reviewedDebtAllocationStrategy: 'oldest_first',
+              suggestedAccountId: 'acc-cbe',
+            )
+            .timeout(const Duration(seconds: 15));
         // Drop Abebe from 2 eligible receivables to 1 (no multi-loan parties).
-        await f.controller.recordDoubleEntrySettlement(
-          debt: f.abebeOldReceivable,
-          settlementAssetAccountId: 'acc-cbe',
-          allocatedCents: 100000,
-          settlementDate: '2026-11-18',
-          description: 'Settled earlier',
-        );
+        await f.controller
+            .recordDoubleEntrySettlement(
+              debt: f.abebeOldReceivable,
+              settlementAssetAccountId: 'acc-cbe',
+              allocatedCents: 100000,
+              settlementDate: '2026-11-18',
+              description: 'Settled earlier',
+            )
+            .timeout(const Duration(seconds: 15));
         return imported;
       }))!;
 
@@ -909,6 +920,13 @@ void main() {
             ),
           ),
         ),
+      );
+      await tester.pumpAndSettle();
+      // Let initState's post-frame refreshSmsInboxStatus() finish cleanly
+      // before subsequent runAsync DB mutations.
+      await tester.runAsync(
+        () => Future<void>.delayed(Duration.zero)
+            .timeout(const Duration(seconds: 5)),
       );
       await tester.pumpAndSettle();
 
@@ -937,13 +955,15 @@ void main() {
 
       // Drop Abebe from 1 eligible receivable to 0.
       await tester.runAsync(
-        () => f.controller.recordDoubleEntrySettlement(
-          debt: f.abebeNewReceivable,
-          settlementAssetAccountId: 'acc-cbe',
-          allocatedCents: 200000,
-          settlementDate: '2026-11-19',
-          description: 'Settled second loan',
-        ),
+        () => f.controller
+            .recordDoubleEntrySettlement(
+              debt: f.abebeNewReceivable,
+              settlementAssetAccountId: 'acc-cbe',
+              allocatedCents: 200000,
+              settlementDate: '2026-11-19',
+              description: 'Settled second loan',
+            )
+            .timeout(const Duration(seconds: 15)),
       );
       await tester.pumpAndSettle();
 

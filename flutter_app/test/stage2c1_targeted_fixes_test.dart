@@ -10,6 +10,7 @@ import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_composer_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/people_balances_workspace.dart';
+import 'package:personal_management_app/ui/widgets/finance/finance_shared_widgets.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_transaction_detail_sheet.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
@@ -21,6 +22,23 @@ Future<void> _settle(WidgetTester tester) {
     EnginePhase.sendSemanticsUpdate,
     const Duration(seconds: 5),
   );
+}
+
+Future<void> _pumpUntil(
+  WidgetTester tester,
+  bool Function() predicate, {
+  String reason = 'Condition did not become true in time.',
+}) async {
+  final watch = Stopwatch()..start();
+  while (!predicate()) {
+    if (watch.elapsed > const Duration(seconds: 12)) {
+      throw StateError(reason);
+    }
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
+    );
+  }
 }
 
 Widget _wrapHost(Widget child) {
@@ -270,8 +288,30 @@ void main() {
           find.text('Debt Repayment & Bank Fee Breakdown'),
           findsOneWidget,
         );
-        expect(find.text('Debt principal repaid'), findsOneWidget);
-        expect(find.text('400.00 ETB'), findsOneWidget);
+        final debtPrincipalRow = find.ancestor(
+          of: find.text('Debt principal repaid'),
+          matching: find.byType(FinanceMetricRow),
+        );
+        expect(debtPrincipalRow, findsOneWidget);
+        expect(
+          find.descendant(
+            of: debtPrincipalRow,
+            matching: find.text('400.00 ETB'),
+          ),
+          findsOneWidget,
+        );
+        final outstandingRow = find.ancestor(
+          of: find.text('Outstanding balance'),
+          matching: find.byType(FinanceMetricRow),
+        );
+        expect(outstandingRow, findsOneWidget);
+        expect(
+          find.descendant(
+            of: outstandingRow,
+            matching: find.text('400.00 ETB'),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('Interest paid'), findsOneWidget);
         expect(find.text('30.00 ETB'), findsOneWidget);
         expect(
@@ -511,6 +551,11 @@ void main() {
 
         await tester.ensureVisible(find.text('Record Paid by Other'));
         await tester.tap(find.text('Record Paid by Other'));
+        await _pumpUntil(
+          tester,
+          () => find.byType(FinanceComposerSheet).evaluate().isEmpty,
+          reason: 'FinanceComposerSheet did not close after submitting.',
+        );
         await _settle(tester);
 
         expect(f.controller.state.journalEntries.length, entriesBefore + 1);
@@ -565,6 +610,11 @@ void main() {
 
         await tester.ensureVisible(find.text('Record Paid by Other'));
         await tester.tap(find.text('Record Paid by Other'));
+        await _pumpUntil(
+          tester,
+          () => find.byType(FinanceComposerSheet).evaluate().isEmpty,
+          reason: 'FinanceComposerSheet did not close after submitting.',
+        );
         await _settle(tester);
 
         final marta = f.controller.state.parties.singleWhere(

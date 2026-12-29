@@ -645,7 +645,11 @@ void main() {
             scrollable: phoneScrollable,
           );
         }
-        await tester.ensureVisible(tileFinder.first);
+        await Scrollable.ensureVisible(
+          tester.element(tileFinder.first),
+          alignment: 0.5,
+        );
+        await tester.pumpAndSettle();
         await tester.tap(tileFinder.first);
         await tester.pumpAndSettle();
         expect(
