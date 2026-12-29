@@ -192,7 +192,7 @@ Future<void> _waitForDbAction(
 }
 
 void main() {
-  setUpAll(configureSqliteForTests);
+  setUpAll(configureSqliteForHostTests);
 
   group('Stage 2D — SMS multi-loan repayment domain & persistence', () {
     test(

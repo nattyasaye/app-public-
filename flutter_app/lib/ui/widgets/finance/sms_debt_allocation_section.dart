@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../application/finance/finance_state.dart';
+import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/finance_contracts.dart';
 import '../../screens/finance/finance_formatters.dart';
@@ -40,7 +41,7 @@ class SmsMultiLoanEvaluation {
   final List<SmsEligibleDebtRow> eligibleRows;
   final int totalEligibleCents;
   final int principalCents;
-  final DebtSettlementAllocationPlan? plan;
+  final MultiDebtSettlementPlan? plan;
   final List<ManualDebtAllocationInput> manualInputs;
   final int manualAllocatedCents;
   final bool hasInputError;
@@ -399,7 +400,7 @@ SmsMultiLoanEvaluation evaluateSmsMultiLoanSelection({
     }
   }
 
-  DebtSettlementAllocationPlan? plan;
+  MultiDebtSettlementPlan? plan;
   if (!hasInputError &&
       !hasTotalOverpay &&
       errorMessage == null &&
@@ -616,7 +617,7 @@ class _SmsMultiLoanAllocationCardState
     };
     final totalAllocated = isManual
         ? evaluation.manualAllocatedCents
-        : (evaluation.plan?.totalAllocatedCents ?? 0);
+        : (evaluation.plan?.repaymentPrincipalCents ?? 0);
     final remainingUnalloc = evaluation.principalCents - totalAllocated;
 
     return Container(

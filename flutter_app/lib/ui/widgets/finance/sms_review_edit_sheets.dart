@@ -806,7 +806,7 @@ Future<SmsSettlementTarget?> showSmsSettlementTargetPickerSheet({
           else ...[
             if (multiLoanParties.isNotEmpty) ...[
               DaywellGroupedSection.finance(
-                headerText: 'By person (multi-loan)',
+                title: 'By person (multi-loan)',
                 footerText:
                     'Allocate across multiple loans for the same person '
                     '(oldest first or manual).',
@@ -839,7 +839,7 @@ Future<SmsSettlementTarget?> showSmsSettlementTargetPickerSheet({
               SizedBox(height: metrics.spacingSm),
             ],
             DaywellGroupedSection.finance(
-              headerText: multiLoanParties.isNotEmpty ? 'Specific loan' : null,
+              title: multiLoanParties.isNotEmpty ? 'Specific loan' : null,
               footerText: 'Settlements never create a new debt.',
               children: [
                 for (final debt in eligibleDebts)
