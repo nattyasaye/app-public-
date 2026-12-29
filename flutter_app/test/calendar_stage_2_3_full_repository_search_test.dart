@@ -407,8 +407,10 @@ void main() {
           'team',
         );
         expect(matches, hasLength(1));
-        final occ = CalendarViewHelpers.buildPersistedOccurrence(matches.single);
-        expect(occ.identity, ('evt-weekly', CalendarDate(year: 2026, month: 1, day: 5)));
+        final occ =
+            CalendarViewHelpers.buildPersistedOccurrence(matches.single);
+        expect(occ.identity,
+            ('evt-weekly', CalendarDate(year: 2026, month: 1, day: 5)));
         expect(occ.startDate, CalendarDate(year: 2026, month: 1, day: 5));
         expect(occ.endDate, CalendarDate(year: 2026, month: 1, day: 6));
       },
@@ -706,7 +708,8 @@ void main() {
 
         await tester.tap(find.byKey(CalendarMonthHeaderBar.searchButtonKey));
         await tester.pumpAndSettle();
-        final textField = tester.widget<TextField>(find.byType(TextField).first);
+        final textField =
+            tester.widget<TextField>(find.byType(TextField).first);
         expect(textField.controller?.text, isEmpty);
         expect(find.byType(CalendarSearchResultsView), findsNothing);
       },
@@ -867,7 +870,10 @@ void main() {
         await calCtrl.loadAll();
         addTearDown(calCtrl.dispose);
 
-        for (final theme in <ThemeData>[DaywellTheme.light, DaywellTheme.dark]) {
+        for (final theme in <ThemeData>[
+          DaywellTheme.light,
+          DaywellTheme.dark
+        ]) {
           await tester.pumpWidget(
             _wrapCalendar(
               calendarController: calCtrl,
@@ -878,8 +884,8 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
 
-          final searchBtnSize =
-              tester.getSize(find.byKey(CalendarMonthHeaderBar.searchButtonKey));
+          final searchBtnSize = tester
+              .getSize(find.byKey(CalendarMonthHeaderBar.searchButtonKey));
           expect(searchBtnSize.width, greaterThanOrEqualTo(48.0));
           expect(searchBtnSize.height, greaterThanOrEqualTo(48.0));
 

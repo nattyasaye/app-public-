@@ -168,11 +168,10 @@ Future<void> showCalendarMonthYearJumpDialog({
                         pickerYear,
                         opt.month,
                       );
-                      final isMonthEnabled =
-                          (minDate == null ||
-                                  !monthBounds.end.isBefore(minDate)) &&
-                              (maxDate == null ||
-                                  !monthBounds.start.isAfter(maxDate));
+                      final isMonthEnabled = (minDate == null ||
+                              !monthBounds.end.isBefore(minDate)) &&
+                          (maxDate == null ||
+                              !monthBounds.start.isAfter(maxDate));
                       final sameYear = pickerYear == currentYear;
                       final isSelectedOption = isMonthEnabled &&
                           sameYear &&
@@ -226,8 +225,7 @@ Future<void> showCalendarMonthYearJumpDialog({
                                 color: isSelectedOption
                                     ? colorScheme.primary
                                     : !isMonthEnabled
-                                        ? semantic.border
-                                            .withValues(alpha: 0.5)
+                                        ? semantic.border.withValues(alpha: 0.5)
                                         : semantic.border,
                               ),
                             ),

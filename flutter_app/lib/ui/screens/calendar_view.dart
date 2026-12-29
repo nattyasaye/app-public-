@@ -751,9 +751,8 @@ class _CalendarViewState extends State<CalendarView> {
             searchErrorMessage: _searchErrorMessage,
             onRetrySearch: _retrySearch,
             onSelectSearchEvent: _handleSelectSearchEvent,
-            onSelectSearchTask: widget.onOpenTask != null
-                ? _handleSelectSearchTask
-                : null,
+            onSelectSearchTask:
+                widget.onOpenTask != null ? _handleSelectSearchTask : null,
             onToggleTask: tasksCtrl != null
                 ? (TaskEntity task) => unawaited(
                       toggleCalendarTaskWithUndo(

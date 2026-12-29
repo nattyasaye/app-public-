@@ -96,10 +96,9 @@ class CalendarSearchResultsView extends StatelessWidget {
             emptySubtitle: trimmedQuery.isEmpty
                 ? 'Type a title, note, or location to search saved Calendar entries.'
                 : 'No saved Calendar entries match "$trimmedQuery".',
-            emptyActionLabel:
-                onClearSearch != null && trimmedQuery.isNotEmpty
-                    ? 'Clear search'
-                    : null,
+            emptyActionLabel: onClearSearch != null && trimmedQuery.isNotEmpty
+                ? 'Clear search'
+                : null,
             onEmptyAction: onClearSearch,
           ),
         ),
@@ -168,8 +167,7 @@ class CalendarSearchResultsView extends StatelessWidget {
           padding: const EdgeInsets.only(bottom: SharedDesignTokens.spacingXs),
           child: Semantics(
             liveRegion: true,
-            label:
-                '${summaryParts.join(', ')} found for ${item.query}',
+            label: '${summaryParts.join(', ')} found for ${item.query}',
             child: Text(
               '${summaryParts.join(' · ')} for "${item.query}"',
               maxLines: 2,
@@ -206,14 +204,16 @@ class CalendarSearchResultsView extends StatelessWidget {
         );
       case _SearchRowKind.task:
         final task = item.task!;
-        final primaryDate = TaskCalendarEngine.getTaskPrimaryCalendarDate(task)!;
+        final primaryDate =
+            TaskCalendarEngine.getTaskPrimaryCalendarDate(task)!;
         final selectTask = onSelectTask;
         return _CalendarSearchTaskCard(
           key: taskCardKey(task.id),
           task: task,
           targetDate: primaryDate,
           primarySystem: primarySystem,
-          onTap: selectTask != null ? () => selectTask(task, primaryDate) : null,
+          onTap:
+              selectTask != null ? () => selectTask(task, primaryDate) : null,
         );
     }
   }
@@ -299,9 +299,8 @@ class _CalendarSearchEventCard extends StatelessWidget {
     final normalizedRecurrence = CalendarEventRecurrence.normalize(
       event.recurrence,
     );
-    final recurrenceLabel = normalizedRecurrence != null
-        ? 'Repeats $normalizedRecurrence'
-        : null;
+    final recurrenceLabel =
+        normalizedRecurrence != null ? 'Repeats $normalizedRecurrence' : null;
     final String cleanLocation = event.location?.trim() ?? '';
     final bool hasLocation = cleanLocation.isNotEmpty;
     final String cleanNotes = event.notes?.trim() ?? '';
@@ -342,9 +341,8 @@ class _CalendarSearchEventCard extends StatelessWidget {
                   margin: EdgeInsets.only(top: multiDay.isMultiDay ? 2 : 5),
                   decoration: BoxDecoration(
                     color: multiDay.isMultiDay ? colorScheme.primary : accent,
-                    borderRadius: multiDay.isMultiDay
-                        ? BorderRadius.circular(2)
-                        : null,
+                    borderRadius:
+                        multiDay.isMultiDay ? BorderRadius.circular(2) : null,
                     shape: multiDay.isMultiDay
                         ? BoxShape.rectangle
                         : BoxShape.circle,
@@ -487,7 +485,8 @@ class _CalendarSearchTaskCard extends StatelessWidget {
       targetDate,
       primarySystem,
     );
-    final dateKindLabel = task.scheduledDate != null && task.dueDate != null &&
+    final dateKindLabel = task.scheduledDate != null &&
+            task.dueDate != null &&
             task.scheduledDate == task.dueDate
         ? 'Scheduled & Due'
         : task.scheduledDate != null

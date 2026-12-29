@@ -475,17 +475,17 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
             widget.onEditEvent(event);
           }
         },
-        onSelectTask: (widget.onSelectSearchTask != null ||
-                widget.onOpenTask != null)
-            ? (TaskEntity task, CalendarDate targetDate) {
-                if (widget.onSelectSearchTask != null) {
-                  widget.onSelectSearchTask!(task, targetDate);
-                } else {
-                  widget.onSelectDate?.call(targetDate);
-                  widget.onOpenTask?.call(task.id);
-                }
-              }
-            : null,
+        onSelectTask:
+            (widget.onSelectSearchTask != null || widget.onOpenTask != null)
+                ? (TaskEntity task, CalendarDate targetDate) {
+                    if (widget.onSelectSearchTask != null) {
+                      widget.onSelectSearchTask!(task, targetDate);
+                    } else {
+                      widget.onSelectDate?.call(targetDate);
+                      widget.onOpenTask?.call(task.id);
+                    }
+                  }
+                : null,
       );
       if (!widget.showSearchField) {
         return resultsView;

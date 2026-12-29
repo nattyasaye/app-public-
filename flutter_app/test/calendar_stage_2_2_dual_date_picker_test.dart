@@ -592,7 +592,8 @@ void main() {
           expect(jumpedToToday, isFalse);
 
           // At minimum year 2020: Previous Year disabled, Next Year enabled.
-          expect(findNavIconButton(tester, Icons.chevron_left).onPressed, isNull);
+          expect(
+              findNavIconButton(tester, Icons.chevron_left).onPressed, isNull);
           expect(
             findNavIconButton(tester, Icons.chevron_right).onPressed,
             isNotNull,
@@ -697,7 +698,8 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(find.text('2019 E.C.'), findsOneWidget);
-          expect(findNavIconButton(tester, Icons.chevron_left).onPressed, isNull);
+          expect(
+              findNavIconButton(tester, Icons.chevron_left).onPressed, isNull);
           expect(
             findNavIconButton(tester, Icons.chevron_right).onPressed,
             isNotNull,
@@ -744,7 +746,8 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(find.text('Gregorian Month & Year'), findsOneWidget);
-          expect(findNavIconButton(tester, Icons.chevron_left).onPressed, isNull);
+          expect(
+              findNavIconButton(tester, Icons.chevron_left).onPressed, isNull);
           expect(
             findNavIconButton(tester, Icons.chevron_right).onPressed,
             isNull,
