@@ -311,6 +311,120 @@ class CalendarViewHelpers {
         (event.location?.toLowerCase().contains(q) ?? false);
   }
 
+  /// Deterministic ordering for full-repository Calendar search results:
+  /// start date ascending, all-day first, start time ascending, title, id.
+  static int compareSearchResultEvents(
+    CalendarEventEntity a,
+    CalendarEventEntity b,
+  ) {
+    final dateCmp = a.dateIso.compareTo(b.dateIso);
+    if (dateCmp != 0) return dateCmp;
+    if (a.isAllDay != b.isAllDay) return a.isAllDay ? -1 : 1;
+    final timeCmp = (a.startTime ?? '00:00').compareTo(b.startTime ?? '00:00');
+    if (timeCmp != 0) return timeCmp;
+    final titleCmp = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+    if (titleCmp != 0) return titleCmp;
+    return a.id.compareTo(b.id);
+  }
+
+  /// Searches the full supplied [events] collection without any date-window
+  /// restriction, deduplicating by persisted event ID and sorting results
+  /// deterministically.
+  ///
+  /// Matches trimmed, case-insensitive substrings across `title`, `notes`, and
+  /// `location`, and applies [categoryFilter] using normalized category keys.
+  static List<CalendarEventEntity> searchEvents(
+    Iterable<CalendarEventEntity> events,
+    String searchQuery, {
+    String categoryFilter = 'all',
+  }) {
+    final trimmed = searchQuery.trim();
+    if (trimmed.isEmpty) return const <CalendarEventEntity>[];
+
+    final seenIds = <String>{};
+    final matches = <CalendarEventEntity>[];
+    for (final ev in events) {
+      if (!matchesCategoryFilter(ev.category, categoryFilter)) continue;
+      if (!matchesSearchQuery(ev, trimmed)) continue;
+      final normalizedId = ev.id.trim();
+      if (normalizedId.isNotEmpty && !seenIds.add(normalizedId)) {
+        continue;
+      }
+      matches.add(ev);
+    }
+
+    matches.sort(compareSearchResultEvents);
+    return List<CalendarEventEntity>.unmodifiable(matches);
+  }
+
+  /// Formats primary and secondary dual-calendar date labels for a single date
+  /// or multi-day span while preserving Ethiopian 13-month (Pagume 5/6) and
+  /// Gregorian identity.
+  static ({String primary, String secondary}) formatDualDateSpanForSystem(
+    CalendarDate start,
+    CalendarDate end,
+    CalendarSystem primarySystem,
+  ) {
+    final gregorianLabel = _formatGregorianFullDateSpan(start, end);
+    final ethiopianLabel = _formatEthiopianFullDateSpan(start, end);
+    if (primarySystem == CalendarSystem.ethiopian) {
+      return (primary: ethiopianLabel, secondary: gregorianLabel);
+    }
+    return (primary: gregorianLabel, secondary: ethiopianLabel);
+  }
+
+  static String _formatGregorianFullDateSpan(
+    CalendarDate start,
+    CalendarDate end,
+  ) {
+    if (start == end) {
+      return '${start.gregorianShortMonthName} ${start.day}, ${start.year}';
+    }
+    if (start.year != end.year) {
+      return '${start.gregorianShortMonthName} ${start.day}, ${start.year} – '
+          '${end.gregorianShortMonthName} ${end.day}, ${end.year}';
+    }
+    if (start.month == end.month) {
+      return '${start.gregorianShortMonthName} ${start.day}–${end.day}, '
+          '${start.year}';
+    }
+    return '${start.gregorianShortMonthName} ${start.day} – '
+        '${end.gregorianShortMonthName} ${end.day}, ${start.year}';
+  }
+
+  static String _formatEthiopianFullDateSpan(
+    CalendarDate start,
+    CalendarDate end,
+  ) {
+    final startEth = start.toEthiopian();
+    final endEth = end.toEthiopian();
+    if (start == end) {
+      return '${startEth.englishMonthName} ${startEth.day}, ${startEth.year} E.C.';
+    }
+    if (startEth.year != endEth.year) {
+      return '${startEth.englishMonthName} ${startEth.day}, ${startEth.year} – '
+          '${endEth.englishMonthName} ${endEth.day}, ${endEth.year} E.C.';
+    }
+    if (startEth.month == endEth.month) {
+      return '${startEth.englishMonthName} ${startEth.day}–${endEth.day}, '
+          '${startEth.year} E.C.';
+    }
+    return '${startEth.englishMonthName} ${startEth.day} – '
+        '${endEth.englishMonthName} ${endEth.day}, ${startEth.year} E.C.';
+  }
+
+  /// Resolves the canonical persisted occurrence identity for a search result
+  /// without duplicating recurring series.
+  static CalendarEventOccurrence buildPersistedOccurrence(
+    CalendarEventEntity event,
+  ) {
+    return CalendarEventOccurrence(
+      event: event,
+      startDate: event.startDate,
+      endDate: event.endDate ?? event.startDate,
+    );
+  }
+
   /// Returns distinct [CalendarEventOccurrence]s covering [day], preserving
   /// overlapping multi-day recurring occurrences while suppressing true
   /// duplicate `(event.id, occurrenceStartDate)` entries.

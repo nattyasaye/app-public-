@@ -506,10 +506,10 @@ Future<void> showCalendarEventFormSheet({
                       const SizedBox(height: SharedDesignTokens.spacingXs),
                       LayoutBuilder(
                         builder: (layoutCtx, constraints) {
-                          final textScale = MediaQuery.textScalerOf(layoutCtx)
-                              .scale(1.0);
-                          final stackDates = constraints.maxWidth < 400 ||
-                              textScale >= 1.3;
+                          final textScale =
+                              MediaQuery.textScalerOf(layoutCtx).scale(1.0);
+                          final stackDates =
+                              constraints.maxWidth < 400 || textScale >= 1.3;
                           final startDateButton = DaywellButton(
                             label: 'Date: ${eventDate.toIsoString()}',
                             variant: DaywellButtonVariant.outlined,
@@ -608,8 +608,8 @@ Future<void> showCalendarEventFormSheet({
                         const SizedBox(height: SharedDesignTokens.spacingSm),
                         LayoutBuilder(
                           builder: (layoutCtx, constraints) {
-                            final textScale = MediaQuery.textScalerOf(layoutCtx)
-                                .scale(1.0);
+                            final textScale =
+                                MediaQuery.textScalerOf(layoutCtx).scale(1.0);
                             final stackTimes = constraints.maxWidth < 300 ||
                                 (constraints.maxWidth < 360 &&
                                     textScale >= 1.3);

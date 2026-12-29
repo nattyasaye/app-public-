@@ -72,6 +72,11 @@ class _CalendarViewState extends State<CalendarView> {
   String _categoryFilter = 'all';
   String _searchQuery = '';
   bool _isSearchExpanded = false;
+  int _searchRequestId = 0;
+  List<CalendarEventEntity> _searchEventResults = const <CalendarEventEntity>[];
+  bool _isSearchLoading = false;
+  String? _searchErrorMessage;
+  List<CalendarEventEntity>? _lastObservedControllerEvents;
   late final TextEditingController _searchController;
   late final FocusNode _searchFocusNode;
   final List<({String viewMode, CalendarDate selectedDate})> _navHistory =
@@ -88,6 +93,7 @@ class _CalendarViewState extends State<CalendarView> {
     _searchController = TextEditingController();
     _searchFocusNode = FocusNode();
     final state = widget.calendarController.state;
+    _lastObservedControllerEvents = state.events;
     _lastSyncedSelectedDate = state.selectedCalendarDate;
     _lastPrimarySystem = state.primaryCalendarSystem;
     _lastSyncedViewMode = normalizeCalendarViewMode(state.viewMode);
@@ -151,6 +157,7 @@ class _CalendarViewState extends State<CalendarView> {
 
   @override
   void dispose() {
+    _searchRequestId += 1;
     widget.shellController?.unregisterTabBackHandler(
       DaywellTabId.calendar,
       _handleModuleBack,
@@ -218,6 +225,14 @@ class _CalendarViewState extends State<CalendarView> {
     final selected = state.selectedCalendarDate;
     final system = state.primaryCalendarSystem;
     final mode = normalizeCalendarViewMode(state.viewMode);
+    final eventsChanged =
+        !identical(state.events, _lastObservedControllerEvents);
+    if (eventsChanged || controllerSwapped) {
+      _lastObservedControllerEvents = state.events;
+      if (_searchQuery.trim().isNotEmpty && mounted) {
+        unawaited(_runRepositorySearch(_searchQuery));
+      }
+    }
     final systemChanged = system != _lastPrimarySystem;
     final modeChanged = mode != _lastSyncedViewMode;
     final dateChanged = selected != _lastSyncedSelectedDate;
@@ -296,7 +311,10 @@ class _CalendarViewState extends State<CalendarView> {
     if (_isSearchExpanded || _searchQuery.trim().isNotEmpty) {
       _cancelSearch();
     } else {
-      setState(() => _isSearchExpanded = true);
+      setState(() {
+        _isSearchExpanded = true;
+        _searchErrorMessage = null;
+      });
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _isSearchExpanded) {
           _searchFocusNode.requestFocus();
@@ -305,16 +323,86 @@ class _CalendarViewState extends State<CalendarView> {
     }
   }
 
+  void _handleSearchChanged(String rawValue) {
+    final hasQuery = rawValue.trim().isNotEmpty;
+    if (!hasQuery) {
+      _searchRequestId += 1;
+      setState(() {
+        _searchQuery = rawValue;
+        _searchEventResults = const <CalendarEventEntity>[];
+        _isSearchLoading = false;
+        _searchErrorMessage = null;
+      });
+      return;
+    }
+    setState(() {
+      _searchQuery = rawValue;
+      _isSearchLoading = true;
+      _searchErrorMessage = null;
+    });
+    unawaited(_runRepositorySearch(rawValue));
+  }
+
+  Future<void> _runRepositorySearch(String rawValue) async {
+    final trimmed = rawValue.trim();
+    if (trimmed.isEmpty) return;
+    final requestId = ++_searchRequestId;
+    final activeCategory = _categoryFilter;
+    final controller = widget.calendarController;
+    try {
+      final results = await controller.searchEvents(
+        trimmed,
+        categoryFilter: activeCategory,
+      );
+      if (!mounted ||
+          requestId != _searchRequestId ||
+          _searchQuery.trim() != trimmed) {
+        return;
+      }
+      setState(() {
+        _searchEventResults = results;
+        _isSearchLoading = false;
+        _searchErrorMessage = null;
+      });
+    } catch (_) {
+      if (!mounted || requestId != _searchRequestId) return;
+      setState(() {
+        _isSearchLoading = false;
+        _searchErrorMessage =
+            'Unable to search saved calendar events. Please try again.';
+      });
+    }
+  }
+
+  void _retrySearch() {
+    if (_searchQuery.trim().isEmpty) return;
+    setState(() {
+      _isSearchLoading = true;
+      _searchErrorMessage = null;
+    });
+    unawaited(_runRepositorySearch(_searchQuery));
+  }
+
   void _clearSearch() {
+    _searchRequestId += 1;
     if (_searchController.text.isNotEmpty) {
       _searchController.clear();
     }
-    if (_searchQuery.isNotEmpty) {
-      setState(() => _searchQuery = '');
+    if (_searchQuery.isNotEmpty ||
+        _searchEventResults.isNotEmpty ||
+        _isSearchLoading ||
+        _searchErrorMessage != null) {
+      setState(() {
+        _searchQuery = '';
+        _searchEventResults = const <CalendarEventEntity>[];
+        _isSearchLoading = false;
+        _searchErrorMessage = null;
+      });
     }
   }
 
   void _cancelSearch() {
+    _searchRequestId += 1;
     _searchFocusNode.unfocus();
     if (_searchController.text.isNotEmpty) {
       _searchController.clear();
@@ -322,7 +410,43 @@ class _CalendarViewState extends State<CalendarView> {
     setState(() {
       _isSearchExpanded = false;
       _searchQuery = '';
+      _searchEventResults = const <CalendarEventEntity>[];
+      _isSearchLoading = false;
+      _searchErrorMessage = null;
     });
+  }
+
+  void _navigateToSearchDate(CalendarDate targetDate) {
+    final system = widget.calendarController.state.primaryCalendarSystem;
+    setState(() {
+      _displayedMonth = CalendarViewHelpers.normalizeMonthAnchor(
+        targetDate,
+        system,
+      );
+      _agendaAnchorDate = targetDate;
+      _tickerWindowStartDate =
+          CalendarAgendaRangeHelper.resolveTickerWindowStart(
+        selectedDate: targetDate,
+        currentStart: _tickerWindowStartDate,
+      );
+      _agendaScrollNonce += 1;
+    });
+    widget.calendarController.setSelectedCalendarDate(targetDate);
+  }
+
+  void _handleSelectSearchEvent(
+    CalendarEventEntity event,
+    CalendarDate targetDate,
+  ) {
+    _cancelSearch();
+    _navigateToSearchDate(targetDate);
+    unawaited(_openEventForm(existing: event));
+  }
+
+  void _handleSelectSearchTask(TaskEntity task, CalendarDate targetDate) {
+    _cancelSearch();
+    _navigateToSearchDate(targetDate);
+    widget.onOpenTask?.call(task.id);
   }
 
   void _navigateMonth(int delta) {
@@ -431,7 +555,16 @@ class _CalendarViewState extends State<CalendarView> {
       context: context,
       calendarController: widget.calendarController,
       categoryFilter: _categoryFilter,
-      onSelectCategoryFilter: (next) => setState(() => _categoryFilter = next),
+      onSelectCategoryFilter: (next) {
+        setState(() => _categoryFilter = next);
+        if (_searchQuery.trim().isNotEmpty) {
+          setState(() {
+            _isSearchLoading = true;
+            _searchErrorMessage = null;
+          });
+          unawaited(_runRepositorySearch(_searchQuery));
+        }
+      },
     );
   }
 
@@ -534,8 +667,16 @@ class _CalendarViewState extends State<CalendarView> {
             onOpenToday: _jumpToToday,
             onToggleSearch: _toggleSearch,
             onOpenOptions: () => unawaited(_openOptionsSheet()),
-            onClearCategoryFilter: () =>
-                setState(() => _categoryFilter = 'all'),
+            onClearCategoryFilter: () {
+              setState(() => _categoryFilter = 'all');
+              if (_searchQuery.trim().isNotEmpty) {
+                setState(() {
+                  _isSearchLoading = true;
+                  _searchErrorMessage = null;
+                });
+                unawaited(_runRepositorySearch(_searchQuery));
+              }
+            },
             onNavigateMonth: _navigateMonth,
             onRequestNotificationPermission: () => unawaited(
               widget.calendarController.requestNotificationPermission(),
@@ -550,7 +691,7 @@ class _CalendarViewState extends State<CalendarView> {
             onAgendaVisibleDateChanged: _handleAgendaVisibleDateChanged,
             onStepWeek: _stepWeek,
             onStepDay: _stepDay,
-            onSearchChanged: (val) => setState(() => _searchQuery = val),
+            onSearchChanged: _handleSearchChanged,
             onClearSearch: _clearSearch,
             onCancelSearch: _cancelSearch,
             onAgendaAnchorChanged: (anchor) =>
@@ -560,6 +701,14 @@ class _CalendarViewState extends State<CalendarView> {
                 unawaited(_openEventForm(initialDate: initialDate)),
             onOpenTasks: widget.onOpenTasks,
             onOpenTask: widget.onOpenTask,
+            searchEventResults: _searchEventResults,
+            isSearchLoading: _isSearchLoading,
+            searchErrorMessage: _searchErrorMessage,
+            onRetrySearch: _retrySearch,
+            onSelectSearchEvent: _handleSelectSearchEvent,
+            onSelectSearchTask: widget.onOpenTask != null
+                ? _handleSelectSearchTask
+                : null,
             onToggleTask: tasksCtrl != null
                 ? (TaskEntity task) => unawaited(
                       toggleCalendarTaskWithUndo(

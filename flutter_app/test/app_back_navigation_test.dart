@@ -316,11 +316,11 @@ void main() {
       await settle(tester);
       await tester.tap(find.text('Agenda'));
       await settle(tester);
-      expect(find.text('Search events & tasks in window...'), findsOneWidget);
+      expect(find.text('Search events & tasks...'), findsOneWidget);
 
       await tester.binding.handlePopRoute();
       await settle(tester);
-      expect(find.text('Search events & tasks in window...'), findsNothing);
+      expect(find.text('Search events & tasks...'), findsNothing);
       expect(shell.currentTab, DaywellTabId.calendar);
 
       await tester.binding.handlePopRoute();

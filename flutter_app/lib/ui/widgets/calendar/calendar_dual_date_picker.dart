@@ -63,9 +63,8 @@ Future<CalendarDate?> showCalendarDualDatePicker({
           selectedEth,
           primarySystem,
         );
-        final secondarySystem = isEth
-            ? CalendarSystem.gregorian
-            : CalendarSystem.ethiopian;
+        final secondarySystem =
+            isEth ? CalendarSystem.gregorian : CalendarSystem.ethiopian;
         final secondaryDateLabel = _formatDateForSystem(
           selectedDate,
           selectedEth,

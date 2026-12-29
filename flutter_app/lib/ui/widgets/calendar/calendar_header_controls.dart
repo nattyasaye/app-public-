@@ -229,12 +229,64 @@ class CalendarSearchBar extends StatelessWidget {
       controller: controller,
       focusNode: focusNode,
       autofocus: autofocus,
-      hintText: 'Search events & tasks in window...',
+      hintText: 'Search events & tasks...',
       semanticLabel: 'Search Calendar events and tasks',
       showCancelButton: true,
       onChanged: onChanged,
       onCleared: onCleared,
       onCancelled: onCancelled,
+    );
+  }
+}
+
+/// Smooth, restrained animated reveal container for the Calendar search bar.
+///
+/// Mirrors Daywell's existing `AnimatedSize` search reveal pattern while adding
+/// a subtle fade-in on open, clipping during resize, unmounting [child] when
+/// collapsed, and respecting `MediaQuery.disableAnimationsOf(context)`.
+class CalendarAnimatedSearchReveal extends StatelessWidget {
+  static const Duration revealDuration = Duration(milliseconds: 200);
+  static const Duration fadeDuration = Duration(milliseconds: 160);
+  static const Curve revealCurve = Curves.easeOutCubic;
+
+  final bool isVisible;
+  final Widget child;
+
+  const CalendarAnimatedSearchReveal({
+    super.key,
+    required this.isVisible,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final Widget content = isVisible
+        ? (disableAnimations
+            ? child
+            : TweenAnimationBuilder<double>(
+                key: const ValueKey<String>('calendar_search_reveal_fade'),
+                tween: Tween<double>(begin: 0.0, end: 1.0),
+                duration: fadeDuration,
+                curve: revealCurve,
+                builder: (BuildContext context, double value, Widget? inner) {
+                  return Opacity(opacity: value, child: inner);
+                },
+                child: child,
+              ))
+        : const SizedBox.shrink();
+
+    if (disableAnimations) {
+      return content;
+    }
+
+    return ClipRect(
+      child: AnimatedSize(
+        duration: revealDuration,
+        curve: revealCurve,
+        alignment: Alignment.topCenter,
+        child: content,
+      ),
     );
   }
 }

@@ -301,4 +301,64 @@ class TaskCalendarEngine {
         .where((o) => o.occurrenceDate == date)
         .toList(growable: false);
   }
+
+  /// Searches the full supplied [tasks] list for active Calendar-linked tasks
+  /// (tasks having a persisted `scheduledDate` or `dueDate`) without
+  /// restricting to a visible date window or duplicating projected recurring
+  /// occurrences.
+  ///
+  /// Matches trimmed, case-insensitive substrings against `title`,
+  /// `description`, and formatted recurrence summary.
+  static List<TaskEntity> searchCalendarTasks(
+    Iterable<TaskEntity> tasks,
+    String searchQuery,
+  ) {
+    final query = searchQuery.trim().toLowerCase();
+    if (query.isEmpty) return const <TaskEntity>[];
+
+    final seenIds = <String>{};
+    final matches = <TaskEntity>[];
+    for (final task in tasks) {
+      if (!_isTaskActiveForCalendar(task)) continue;
+      if (getTaskPrimaryCalendarDate(task) == null) continue;
+
+      final titleMatches = task.title.toLowerCase().contains(query);
+      final descriptionMatches =
+          task.description?.toLowerCase().contains(query) ?? false;
+      final recConfig = TaskRecurrenceEngine.resolveEffectiveConfig(task);
+      final recSummary = recConfig != null
+          ? TaskRecurrenceEngine.formatSummary(recConfig).toLowerCase()
+          : '';
+      final recMatches = recSummary.isNotEmpty && recSummary.contains(query);
+      if (!titleMatches && !descriptionMatches && !recMatches) continue;
+
+      final normalizedId = task.id.trim();
+      if (normalizedId.isNotEmpty && !seenIds.add(normalizedId)) {
+        continue;
+      }
+      matches.add(task);
+    }
+
+    matches.sort((a, b) {
+      final dateA = getTaskPrimaryCalendarDate(a)!;
+      final dateB = getTaskPrimaryCalendarDate(b)!;
+      final dateCmp = dateA.compareTo(dateB);
+      if (dateCmp != 0) return dateCmp;
+      if (a.isCompleted != b.isCompleted) return a.isCompleted ? 1 : -1;
+      final timeA = a.scheduledTime ?? '';
+      final timeB = b.scheduledTime ?? '';
+      if (timeA != timeB) {
+        if (timeA.isEmpty) return 1;
+        if (timeB.isEmpty) return -1;
+        return timeA.compareTo(timeB);
+      }
+      final rankA = _priorityRank[a.priority] ?? 2;
+      final rankB = _priorityRank[b.priority] ?? 2;
+      if (rankA != rankB) return rankA.compareTo(rankB);
+      final titleCmp = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+      if (titleCmp != 0) return titleCmp;
+      return a.id.compareTo(b.id);
+    });
+    return List<TaskEntity>.unmodifiable(matches);
+  }
 }

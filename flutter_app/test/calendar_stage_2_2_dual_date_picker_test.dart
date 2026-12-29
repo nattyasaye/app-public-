@@ -52,8 +52,7 @@ class _InMemoryCalendarRepository implements ICalendarRepository {
   }
 }
 
-Finder _dayCell(String isoDate) =>
-    find.bySemanticsLabel(RegExp('^$isoDate,'));
+Finder _dayCell(String isoDate) => find.bySemanticsLabel(RegExp('^$isoDate,'));
 
 Widget _buildPickerHost({
   required CalendarDate initialDate,

@@ -10,6 +10,7 @@ import '../../core/shared_foundation_core.dart';
 import '../../domain/calendar/calendar_contracts.dart';
 import '../../domain/calendar/calendar_models.dart';
 import '../../domain/calendar/calendar_reminder_engine.dart';
+import '../../domain/calendar/calendar_view_helpers.dart';
 import '../../domain/notifications/notification_contracts.dart';
 import '../../domain/notifications/notification_models.dart';
 import 'calendar_state.dart';
@@ -589,6 +590,36 @@ class CalendarController extends ChangeNotifier {
       );
     }
     notifyListeners();
+  }
+
+  /// Searches the complete persisted Calendar event repository without any
+  /// visible-window restriction.
+  ///
+  /// Uses [ICalendarRepository.getEvents] as the authoritative source of truth,
+  /// excludes any recently deleted IDs pending refresh, and delegates matching,
+  /// deduplication, and deterministic sorting to [CalendarViewHelpers.searchEvents].
+  Future<List<CalendarEventEntity>> searchEvents(
+    String query, {
+    String categoryFilter = 'all',
+  }) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty || _isDisposed) {
+      return const <CalendarEventEntity>[];
+    }
+    final allEvents = await _repository.getEvents();
+    if (_isDisposed) {
+      return const <CalendarEventEntity>[];
+    }
+    final visibleEvents = _recentlyDeletedEventIds.isEmpty
+        ? allEvents
+        : allEvents
+            .where((e) => !_recentlyDeletedEventIds.contains(e.id))
+            .toList(growable: false);
+    return CalendarViewHelpers.searchEvents(
+      visibleEvents,
+      trimmed,
+      categoryFilter: categoryFilter,
+    );
   }
 
   bool _matchesAttemptedCreatePayload(

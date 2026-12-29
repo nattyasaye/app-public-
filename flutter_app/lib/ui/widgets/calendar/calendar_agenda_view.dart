@@ -7,6 +7,7 @@ import '../../../core/date/shared_date.dart';
 import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/calendar/calendar_models.dart';
+import '../../../domain/calendar/calendar_view_helpers.dart';
 import '../../../domain/daily_rhythm/daily_rhythm_models.dart';
 import '../../../domain/daily_rhythm/daily_rhythm_workflows.dart';
 import '../../../domain/notes/note_models.dart';
@@ -16,6 +17,7 @@ import '../daily_rhythm_dashboard_widgets.dart';
 import '../shared_ui_widgets.dart';
 import 'calendar_agenda_range_helper.dart';
 import 'calendar_event_cards.dart';
+import 'calendar_search_results_view.dart';
 
 /// Continuous, vertically scrolling date-grouped Calendar agenda synchronized
 /// bidirectionally with [CalendarDayTicker] and header navigation.
@@ -54,6 +56,15 @@ class CalendarAgendaView extends StatefulWidget {
   final void Function(String taskId)? onOpenTask;
   final void Function(TaskEntity task)? onToggleTask;
   final bool showSearchField;
+  final List<CalendarEventEntity>? searchEventResults;
+  final bool isSearchLoading;
+  final String? searchErrorMessage;
+  final VoidCallback? onRetrySearch;
+  final VoidCallback? onClearSearch;
+  final void Function(CalendarEventEntity event, CalendarDate targetDate)?
+      onSelectSearchEvent;
+  final void Function(TaskEntity task, CalendarDate targetDate)?
+      onSelectSearchTask;
 
   const CalendarAgendaView({
     super.key,
@@ -79,6 +90,13 @@ class CalendarAgendaView extends StatefulWidget {
     this.onOpenTask,
     this.onToggleTask,
     this.showSearchField = true,
+    this.searchEventResults,
+    this.isSearchLoading = false,
+    this.searchErrorMessage,
+    this.onRetrySearch,
+    this.onClearSearch,
+    this.onSelectSearchEvent,
+    this.onSelectSearchTask,
   });
 
   @override
@@ -428,6 +446,71 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
 
   @override
   Widget build(BuildContext context) {
+    if (_isSearching) {
+      final matchingEvents = widget.searchEventResults ??
+          CalendarViewHelpers.searchEvents(
+            widget.events,
+            widget.searchQuery,
+            categoryFilter: widget.effectiveCategoryFilter,
+          );
+      final matchingTasks = TaskCalendarEngine.searchCalendarTasks(
+        widget.allTasks,
+        widget.searchQuery,
+      );
+      final resultsView = CalendarSearchResultsView(
+        query: widget.searchQuery,
+        events: matchingEvents,
+        tasks: matchingTasks,
+        primarySystem: widget.primarySystem,
+        notes: widget.notes,
+        isLoading: widget.isSearchLoading,
+        errorMessage: widget.searchErrorMessage,
+        onRetry: widget.onRetrySearch,
+        onClearSearch: widget.onClearSearch,
+        onSelectEvent: (CalendarEventEntity event, CalendarDate targetDate) {
+          if (widget.onSelectSearchEvent != null) {
+            widget.onSelectSearchEvent!(event, targetDate);
+          } else {
+            widget.onSelectDate?.call(targetDate);
+            widget.onEditEvent(event);
+          }
+        },
+        onSelectTask: (widget.onSelectSearchTask != null ||
+                widget.onOpenTask != null)
+            ? (TaskEntity task, CalendarDate targetDate) {
+                if (widget.onSelectSearchTask != null) {
+                  widget.onSelectSearchTask!(task, targetDate);
+                } else {
+                  widget.onSelectDate?.call(targetDate);
+                  widget.onOpenTask?.call(task.id);
+                }
+              }
+            : null,
+      );
+      if (!widget.showSearchField) {
+        return resultsView;
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              SharedDesignTokens.spacingMd,
+              SharedDesignTokens.spacingSm,
+              SharedDesignTokens.spacingMd,
+              SharedDesignTokens.spacingXs,
+            ),
+            child: DaywellSearchField(
+              controller: widget.searchController,
+              hintText: 'Search events & tasks...',
+              onChanged: widget.onSearchChanged,
+            ),
+          ),
+          Expanded(child: resultsView),
+        ],
+      );
+    }
+
     final semantic = context.daywellColors;
     final projectedTasks = TaskCalendarEngine.projectTasksForDateRange(
       widget.allTasks,
@@ -465,7 +548,7 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
             ),
             child: DaywellSearchField(
               controller: widget.searchController,
-              hintText: 'Search events & tasks in window...',
+              hintText: 'Search events & tasks...',
               onChanged: widget.onSearchChanged,
             ),
           ),

@@ -65,6 +65,14 @@ class CalendarWorkspaceContent extends StatelessWidget {
   final void Function(String taskId)? onOpenTask;
   final void Function(TaskEntity task)? onToggleTask;
   final VoidCallback? onRetryRhythm;
+  final List<CalendarEventEntity>? searchEventResults;
+  final bool isSearchLoading;
+  final String? searchErrorMessage;
+  final VoidCallback? onRetrySearch;
+  final void Function(CalendarEventEntity event, CalendarDate targetDate)?
+      onSelectSearchEvent;
+  final void Function(TaskEntity task, CalendarDate targetDate)?
+      onSelectSearchTask;
 
   const CalendarWorkspaceContent({
     super.key,
@@ -108,6 +116,12 @@ class CalendarWorkspaceContent extends StatelessWidget {
     this.onOpenTask,
     this.onToggleTask,
     this.onRetryRhythm,
+    this.searchEventResults,
+    this.isSearchLoading = false,
+    this.searchErrorMessage,
+    this.onRetrySearch,
+    this.onSelectSearchEvent,
+    this.onSelectSearchTask,
   });
 
   @override
@@ -202,17 +216,22 @@ class CalendarWorkspaceContent extends StatelessWidget {
                 onToggleSearch: onToggleSearch,
                 onOpenOptions: onOpenOptions,
               ),
-              if (showHeaderSearchBar) ...[
-                const SizedBox(height: SharedDesignTokens.spacingXs),
-                CalendarSearchBar(
-                  controller: searchController,
-                  focusNode: searchFocusNode,
-                  autofocus: isSearchExpanded && !hasActiveSearchQuery,
-                  onChanged: onSearchChanged,
-                  onCleared: onClearSearch,
-                  onCancelled: onCancelSearch,
+              CalendarAnimatedSearchReveal(
+                isVisible: showHeaderSearchBar,
+                child: Padding(
+                  padding: const EdgeInsets.only(
+                    top: SharedDesignTokens.spacingXs,
+                  ),
+                  child: CalendarSearchBar(
+                    controller: searchController,
+                    focusNode: searchFocusNode,
+                    autofocus: isSearchExpanded && !hasActiveSearchQuery,
+                    onChanged: onSearchChanged,
+                    onCleared: onClearSearch,
+                    onCancelled: onCancelSearch,
+                  ),
                 ),
-              ],
+              ),
               const SizedBox(height: SharedDesignTokens.spacingXs),
               CalendarViewModeSwitcher(
                 viewMode: viewMode,
@@ -290,6 +309,13 @@ class CalendarWorkspaceContent extends StatelessWidget {
               onOpenTask: onOpenTask,
               onToggleTask: onToggleTask,
               showSearchField: false,
+              searchEventResults: searchEventResults,
+              isSearchLoading: isSearchLoading,
+              searchErrorMessage: searchErrorMessage,
+              onRetrySearch: onRetrySearch,
+              onClearSearch: onClearSearch,
+              onSelectSearchEvent: onSelectSearchEvent,
+              onSelectSearchTask: onSelectSearchTask,
             ),
           ),
         ] else
