@@ -2822,7 +2822,11 @@ class DriftFinanceRepository implements IFinanceRepository {
       );
 
       await _assertEtbAccountsInTx(built.postings.map((p) => p.accountId));
-      await _insertEntryAndPostingsInTx(built.entry, built.postings);
+      await _insertEntryAndPostingsInTx(
+        built.entry,
+        built.postings,
+        allowValidatedNonCashControlEntry: true,
+      );
 
       final effectiveUpdatedAt = built.debt.updatedAt ?? built.debt.createdAt;
       await _db.into(_db.debtsTable).insert(
@@ -3042,7 +3046,11 @@ class DriftFinanceRepository implements IFinanceRepository {
       }
 
       await _assertEtbAccountsInTx(built.postings.map((p) => p.accountId));
-      await _insertEntryAndPostingsInTx(built.entry, built.postings);
+      await _insertEntryAndPostingsInTx(
+        built.entry,
+        built.postings,
+        allowValidatedNonCashControlEntry: true,
+      );
 
       for (final alloc in built.allocations) {
         await _db.into(_db.settlementAllocationsTable).insert(
@@ -5139,6 +5147,7 @@ class DriftFinanceRepository implements IFinanceRepository {
     JournalEntryModel entry,
     List<PostingModel> postings, {
     bool allowValidatedEquityDebtEntry = false,
+    bool allowValidatedNonCashControlEntry = false,
   }) async {
     if (!entry.isVoided) {
       if (postings
@@ -5153,7 +5162,8 @@ class DriftFinanceRepository implements IFinanceRepository {
           .toSet();
       if (nonSystemIds.isEmpty &&
           entry.entryType != EntryType.writeOff &&
-          !allowValidatedEquityDebtEntry) {
+          !allowValidatedEquityDebtEntry &&
+          !allowValidatedNonCashControlEntry) {
         throw DoubleEntryValidationError(
           'New ledger entries must involve at least one active ETB account.',
         );
