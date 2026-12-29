@@ -8,14 +8,23 @@ import '../shared_ui_widgets.dart';
 
 /// Opens the Ethiopian/Gregorian Month & Year Jump dialog and invokes
 /// [onSelectDate] with the resolved date or [onJumpToToday] when Today is tapped.
+///
+/// When [minDate] and/or [maxDate] are supplied, out-of-range year navigation,
+/// month selections, and Today are disabled using [CalendarDate.yearBounds] and
+/// [CalendarDate.monthBounds] so callers never lose bounds or close silently.
 Future<void> showCalendarMonthYearJumpDialog({
   required BuildContext context,
   required CalendarDate displayedMonth,
   required CalendarDate selectedDate,
   required CalendarSystem system,
+  CalendarDate? minDate,
+  CalendarDate? maxDate,
   required VoidCallback onJumpToToday,
   required void Function(CalendarDate resolvedDate) onSelectDate,
 }) async {
+  if (minDate != null && maxDate != null && minDate.isAfter(maxDate)) {
+    throw ArgumentError('minDate must not be after maxDate.');
+  }
   final initialCoords = CalendarViewHelpers.getMonthCoordinatesForSystem(
     displayedMonth,
     system,
@@ -23,6 +32,9 @@ Future<void> showCalendarMonthYearJumpDialog({
   var pickerYear = initialCoords.year;
   final currentMonth = initialCoords.month;
   final currentYear = initialCoords.year;
+  final today = CalendarDate.today();
+  final canJumpToToday = (minDate == null || !today.isBefore(minDate)) &&
+      (maxDate == null || !today.isAfter(maxDate));
 
   await showDialog<void>(
     context: context,
@@ -37,6 +49,12 @@ Future<void> showCalendarMonthYearJumpDialog({
         );
         final isEth = system == CalendarSystem.ethiopian;
         final isLeap = CalendarDate.isLeapYearFor(system, pickerYear);
+        final prevYearBounds = CalendarDate.yearBounds(system, pickerYear - 1);
+        final canGoPrevYear =
+            minDate == null || !prevYearBounds.end.isBefore(minDate);
+        final nextYearBounds = CalendarDate.yearBounds(system, pickerYear + 1);
+        final canGoNextYear =
+            maxDate == null || !nextYearBounds.start.isAfter(maxDate);
 
         return Dialog(
           child: ConstrainedBox(
@@ -64,10 +82,12 @@ Future<void> showCalendarMonthYearJumpDialog({
                         label: 'Today',
                         variant: DaywellButtonVariant.secondary,
                         size: DaywellButtonSize.compact,
-                        onPressed: () {
-                          Navigator.pop(dialogContext);
-                          onJumpToToday();
-                        },
+                        onPressed: canJumpToToday
+                            ? () {
+                                Navigator.pop(dialogContext);
+                                onJumpToToday();
+                              }
+                            : null,
                       ),
                     ],
                   ),
@@ -90,8 +110,9 @@ Future<void> showCalendarMonthYearJumpDialog({
                         DaywellIconButton(
                           icon: Icons.chevron_left,
                           tooltip: 'Previous Year',
-                          onPressed: () =>
-                              setDialogState(() => pickerYear -= 1),
+                          onPressed: canGoPrevYear
+                              ? () => setDialogState(() => pickerYear -= 1)
+                              : null,
                         ),
                         Expanded(
                           child: Column(
@@ -121,8 +142,9 @@ Future<void> showCalendarMonthYearJumpDialog({
                         DaywellIconButton(
                           icon: Icons.chevron_right,
                           tooltip: 'Next Year',
-                          onPressed: () =>
-                              setDialogState(() => pickerYear += 1),
+                          onPressed: canGoNextYear
+                              ? () => setDialogState(() => pickerYear += 1)
+                              : null,
                         ),
                       ],
                     ),
@@ -141,82 +163,119 @@ Future<void> showCalendarMonthYearJumpDialog({
                     ),
                     itemBuilder: (_, idx) {
                       final opt = options[idx];
+                      final monthBounds = CalendarDate.monthBounds(
+                        system,
+                        pickerYear,
+                        opt.month,
+                      );
+                      final isMonthEnabled =
+                          (minDate == null ||
+                                  !monthBounds.end.isBefore(minDate)) &&
+                              (maxDate == null ||
+                                  !monthBounds.start.isAfter(maxDate));
                       final sameYear = pickerYear == currentYear;
-                      final isSelectedOption =
-                          sameYear && opt.month == currentMonth;
-                      return InkWell(
-                        borderRadius: BorderRadius.circular(
-                          SharedDesignTokens.radiusSm,
-                        ),
-                        onTap: () {
-                          final resolved =
-                              CalendarViewHelpers.resolveDateForMonthJump(
-                            currentSelectedDate: selectedDate,
-                            system: system,
-                            targetYear: pickerYear,
-                            targetMonth: opt.month,
-                          );
-                          Navigator.pop(dialogContext);
-                          onSelectDate(resolved);
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: SharedDesignTokens.spacingXs,
-                            vertical: 4,
+                      final isSelectedOption = isMonthEnabled &&
+                          sameYear &&
+                          opt.month == currentMonth;
+                      return Semantics(
+                        button: isMonthEnabled,
+                        enabled: isMonthEnabled,
+                        selected: isSelectedOption,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(
+                            SharedDesignTokens.radiusSm,
                           ),
-                          decoration: BoxDecoration(
-                            color: isSelectedOption
-                                ? colorScheme.primary
-                                : opt.isPagume
-                                    ? colorScheme.primaryContainer
-                                    : semantic.surfaceSubtle,
-                            borderRadius: BorderRadius.circular(
-                              SharedDesignTokens.radiusSm,
+                          onTap: isMonthEnabled
+                              ? () {
+                                  var resolved = CalendarViewHelpers
+                                      .resolveDateForMonthJump(
+                                    currentSelectedDate: selectedDate,
+                                    system: system,
+                                    targetYear: pickerYear,
+                                    targetMonth: opt.month,
+                                  );
+                                  if (minDate != null &&
+                                      resolved.isBefore(minDate)) {
+                                    resolved = minDate;
+                                  } else if (maxDate != null &&
+                                      resolved.isAfter(maxDate)) {
+                                    resolved = maxDate;
+                                  }
+                                  Navigator.pop(dialogContext);
+                                  onSelectDate(resolved);
+                                }
+                              : null,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: SharedDesignTokens.spacingXs,
+                              vertical: 4,
                             ),
-                            border: Border.all(
+                            decoration: BoxDecoration(
                               color: isSelectedOption
                                   ? colorScheme.primary
-                                  : semantic.border,
-                            ),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                opt.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: textTheme.labelMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: isSelectedOption
-                                      ? colorScheme.onPrimary
-                                      : semantic.textPrimary,
-                                ),
+                                  : !isMonthEnabled
+                                      ? semantic.surfaceSubtle
+                                          .withValues(alpha: 0.5)
+                                      : opt.isPagume
+                                          ? colorScheme.primaryContainer
+                                          : semantic.surfaceSubtle,
+                              borderRadius: BorderRadius.circular(
+                                SharedDesignTokens.radiusSm,
                               ),
-                              if (opt.isPagume)
+                              border: Border.all(
+                                color: isSelectedOption
+                                    ? colorScheme.primary
+                                    : !isMonthEnabled
+                                        ? semantic.border
+                                            .withValues(alpha: 0.5)
+                                        : semantic.border,
+                              ),
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
                                 Text(
-                                  '13th · ${opt.daysInMonth}d',
-                                  style: textTheme.labelSmall?.copyWith(
-                                    fontSize: 10,
-                                    color: isSelectedOption
-                                        ? colorScheme.onPrimary
-                                        : colorScheme.primary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                )
-                              else if (opt.amharicName != null)
-                                Text(
-                                  opt.amharicName!,
+                                  opt.name,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: textTheme.labelSmall?.copyWith(
-                                    fontSize: 10,
+                                  style: textTheme.labelMedium?.copyWith(
+                                    fontWeight: FontWeight.w700,
                                     color: isSelectedOption
                                         ? colorScheme.onPrimary
-                                        : semantic.textMuted,
+                                        : !isMonthEnabled
+                                            ? semantic.textDisabled
+                                            : semantic.textPrimary,
                                   ),
                                 ),
-                            ],
+                                if (opt.isPagume)
+                                  Text(
+                                    '13th · ${opt.daysInMonth}d',
+                                    style: textTheme.labelSmall?.copyWith(
+                                      fontSize: 10,
+                                      color: isSelectedOption
+                                          ? colorScheme.onPrimary
+                                          : !isMonthEnabled
+                                              ? semantic.textDisabled
+                                              : colorScheme.primary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  )
+                                else if (opt.amharicName != null)
+                                  Text(
+                                    opt.amharicName!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme.labelSmall?.copyWith(
+                                      fontSize: 10,
+                                      color: isSelectedOption
+                                          ? colorScheme.onPrimary
+                                          : !isMonthEnabled
+                                              ? semantic.textDisabled
+                                              : semantic.textMuted,
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       );

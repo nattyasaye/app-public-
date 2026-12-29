@@ -90,8 +90,8 @@ Future<void> showCalendarEventFormSheet({
       context: context,
       initialDate: initial,
       primarySystem: calendarController.state.primaryCalendarSystem,
-      firstDate: firstDate ?? CalendarDate(year: 2000, month: 1, day: 1),
-      lastDate: lastDate ?? CalendarDate(year: 2100, month: 12, day: 31),
+      firstDate: firstDate,
+      lastDate: lastDate,
       title: title,
     );
   }

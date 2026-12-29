@@ -10,6 +10,8 @@ import 'package:personal_management_app/domain/calendar/calendar_contracts.dart'
 import 'package:personal_management_app/domain/calendar/calendar_models.dart';
 import 'package:personal_management_app/ui/widgets/calendar/calendar_dual_date_picker.dart';
 import 'package:personal_management_app/ui/widgets/calendar/calendar_event_form_sheet.dart';
+import 'package:personal_management_app/ui/widgets/calendar/calendar_month_year_jump_dialog.dart';
+import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 class _InMemoryCalendarRepository implements ICalendarRepository {
   final List<CalendarEventEntity> events;
@@ -500,4 +502,480 @@ void main() {
       },
     );
   });
+
+  group(
+    'Calendar Stage 2.6 — Date Picker Boundary Safety (Defects A & B)',
+    () {
+      Widget buildJumpDialogHost({
+        required CalendarDate displayedMonth,
+        required CalendarDate selectedDate,
+        required CalendarSystem system,
+        CalendarDate? minDate,
+        CalendarDate? maxDate,
+        required VoidCallback onJumpToToday,
+        required ValueChanged<CalendarDate> onSelectDate,
+      }) {
+        return MaterialApp(
+          theme: DaywellTheme.light,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Center(
+                child: FilledButton(
+                  onPressed: () => unawaited(
+                    showCalendarMonthYearJumpDialog(
+                      context: context,
+                      displayedMonth: displayedMonth,
+                      selectedDate: selectedDate,
+                      system: system,
+                      minDate: minDate,
+                      maxDate: maxDate,
+                      onJumpToToday: onJumpToToday,
+                      onSelectDate: onSelectDate,
+                    ),
+                  ),
+                  child: const Text('Open Jump Dialog'),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      IconButton findNavIconButton(WidgetTester tester, IconData icon) {
+        return tester.widget<IconButton>(
+          find.ancestor(
+            of: find.byIcon(icon),
+            matching: find.byType(IconButton),
+          ),
+        );
+      }
+
+      InkWell findMonthTile(WidgetTester tester, String monthName) {
+        return tester.widget<InkWell>(
+          find.ancestor(
+            of: find.text(monthName),
+            matching: find.byType(InkWell),
+          ),
+        );
+      }
+
+      testWidgets(
+        'A1. Jump dialog enforces Gregorian min/max years, months, and disables out-of-range Today',
+        (WidgetTester tester) async {
+          CalendarDate? selected;
+          var jumpedToToday = false;
+          final minDate = CalendarDate(year: 2020, month: 5, day: 10);
+          final maxDate = CalendarDate(year: 2021, month: 2, day: 15);
+
+          await tester.pumpWidget(
+            buildJumpDialogHost(
+              displayedMonth: CalendarDate(year: 2020, month: 5, day: 1),
+              selectedDate: CalendarDate(year: 2020, month: 5, day: 25),
+              system: CalendarSystem.gregorian,
+              minDate: minDate,
+              maxDate: maxDate,
+              onJumpToToday: () => jumpedToToday = true,
+              onSelectDate: (d) => selected = d,
+            ),
+          );
+          await tester.tap(find.text('Open Jump Dialog'));
+          await tester.pumpAndSettle();
+
+          // Today is outside 2020-05-10..2021-02-15 and must be disabled.
+          final todayBtn = tester.widget<DaywellButton>(
+            find.widgetWithText(DaywellButton, 'Today'),
+          );
+          expect(todayBtn.onPressed, isNull);
+          await tester.tap(find.text('Today'));
+          await tester.pumpAndSettle();
+          expect(find.text('Gregorian Month & Year'), findsOneWidget);
+          expect(jumpedToToday, isFalse);
+
+          // At minimum year 2020: Previous Year disabled, Next Year enabled.
+          expect(findNavIconButton(tester, Icons.chevron_left).onPressed, isNull);
+          expect(
+            findNavIconButton(tester, Icons.chevron_right).onPressed,
+            isNotNull,
+          );
+          expect(findMonthTile(tester, 'April').onTap, isNull);
+          expect(findMonthTile(tester, 'May').onTap, isNotNull);
+
+          // Advance to maximum year 2021: Next Year disabled, Prev enabled.
+          await tester.tap(find.byTooltip('Next Year'));
+          await tester.pumpAndSettle();
+          expect(find.text('2021'), findsOneWidget);
+          expect(
+            findNavIconButton(tester, Icons.chevron_right).onPressed,
+            isNull,
+          );
+          expect(
+            findNavIconButton(tester, Icons.chevron_left).onPressed,
+            isNotNull,
+          );
+          expect(findMonthTile(tester, 'March').onTap, isNull);
+          expect(findMonthTile(tester, 'February').onTap, isNotNull);
+
+          // Selecting partially allowed February clamps day 25 -> maxDate.
+          await tester.tap(find.text('February'));
+          await tester.pumpAndSettle();
+          expect(selected, maxDate);
+        },
+      );
+
+      testWidgets(
+        'A2. Jump dialog enables Today when inside bounds and preserves unbounded defaults',
+        (WidgetTester tester) async {
+          final today = CalendarDate.today();
+          var jumpedToToday = false;
+
+          await tester.pumpWidget(
+            buildJumpDialogHost(
+              displayedMonth: today,
+              selectedDate: today,
+              system: CalendarSystem.gregorian,
+              minDate: today.subtractDays(30),
+              maxDate: today.addDays(30),
+              onJumpToToday: () => jumpedToToday = true,
+              onSelectDate: (_) {},
+            ),
+          );
+          await tester.tap(find.text('Open Jump Dialog'));
+          await tester.pumpAndSettle();
+          final todayBtn = tester.widget<DaywellButton>(
+            find.widgetWithText(DaywellButton, 'Today'),
+          );
+          expect(todayBtn.onPressed, isNotNull);
+          await tester.tap(find.text('Today'));
+          await tester.pumpAndSettle();
+          expect(jumpedToToday, isTrue);
+          expect(find.text('Gregorian Month & Year'), findsNothing);
+
+          // Unbounded dialog preserves full navigation.
+          await tester.pumpWidget(
+            buildJumpDialogHost(
+              displayedMonth: today,
+              selectedDate: today,
+              system: CalendarSystem.gregorian,
+              onJumpToToday: () {},
+              onSelectDate: (_) {},
+            ),
+          );
+          await tester.tap(find.text('Open Jump Dialog'));
+          await tester.pumpAndSettle();
+          expect(
+            findNavIconButton(tester, Icons.chevron_left).onPressed,
+            isNotNull,
+          );
+          expect(
+            findNavIconButton(tester, Icons.chevron_right).onPressed,
+            isNotNull,
+          );
+          expect(findMonthTile(tester, 'January').onTap, isNotNull);
+          expect(findMonthTile(tester, 'December').onTap, isNotNull);
+        },
+      );
+
+      testWidgets(
+        'A3. Jump dialog enforces Ethiopian year and Pagume boundary transitions',
+        (WidgetTester tester) async {
+          final minDate = CalendarDate.fromEthiopian(2019, 13, 1);
+          final maxDate = CalendarDate.fromEthiopian(2020, 1, 10);
+          CalendarDate? selected;
+
+          await tester.pumpWidget(
+            buildJumpDialogHost(
+              displayedMonth: minDate,
+              selectedDate: minDate,
+              system: CalendarSystem.ethiopian,
+              minDate: minDate,
+              maxDate: maxDate,
+              onJumpToToday: () {},
+              onSelectDate: (d) => selected = d,
+            ),
+          );
+          await tester.tap(find.text('Open Jump Dialog'));
+          await tester.pumpAndSettle();
+
+          expect(find.text('2019 E.C.'), findsOneWidget);
+          expect(findNavIconButton(tester, Icons.chevron_left).onPressed, isNull);
+          expect(
+            findNavIconButton(tester, Icons.chevron_right).onPressed,
+            isNotNull,
+          );
+          expect(findMonthTile(tester, 'Nehase').onTap, isNull);
+          expect(findMonthTile(tester, 'Pagume').onTap, isNotNull);
+          final todayBtn = tester.widget<DaywellButton>(
+            find.widgetWithText(DaywellButton, 'Today'),
+          );
+          expect(todayBtn.onPressed, isNull);
+
+          await tester.tap(find.byTooltip('Next Year'));
+          await tester.pumpAndSettle();
+          expect(find.text('2020 E.C.'), findsOneWidget);
+          expect(
+            findNavIconButton(tester, Icons.chevron_right).onPressed,
+            isNull,
+          );
+          expect(findMonthTile(tester, 'Meskerem').onTap, isNotNull);
+          expect(findMonthTile(tester, 'Tikimt').onTap, isNull);
+
+          await tester.tap(find.text('Meskerem'));
+          await tester.pumpAndSettle();
+          expect(selected, CalendarDate.fromEthiopian(2020, 1, 1));
+        },
+      );
+
+      testWidgets(
+        'A4. Dual date picker passes effective bounds into the Month & Year jump dialog',
+        (WidgetTester tester) async {
+          await tester.pumpWidget(
+            _buildPickerHost(
+              initialDate: CalendarDate(year: 2020, month: 7, day: 15),
+              primarySystem: CalendarSystem.gregorian,
+              firstDate: CalendarDate(year: 2020, month: 6, day: 10),
+              lastDate: CalendarDate(year: 2020, month: 8, day: 20),
+              onResult: (_) {},
+            ),
+          );
+          await tester.tap(find.text('Open Picker'));
+          await tester.pumpAndSettle();
+
+          await tester.tap(find.text('July 2020'));
+          await tester.pumpAndSettle();
+
+          expect(find.text('Gregorian Month & Year'), findsOneWidget);
+          expect(findNavIconButton(tester, Icons.chevron_left).onPressed, isNull);
+          expect(
+            findNavIconButton(tester, Icons.chevron_right).onPressed,
+            isNull,
+          );
+          expect(findMonthTile(tester, 'May').onTap, isNull);
+          expect(findMonthTile(tester, 'July').onTap, isNotNull);
+          expect(
+            tester
+                .widget<DaywellButton>(
+                  find.widgetWithText(DaywellButton, 'Today'),
+                )
+                .onPressed,
+            isNull,
+          );
+        },
+      );
+
+      testWidgets(
+        'B1. Legacy event before 2000 remains selectable, preservable, and enforces start/end validation',
+        (WidgetTester tester) async {
+          final legacyEvent = CalendarEventEntity(
+            id: 'evt-pre-2000',
+            title: 'Founding Day',
+            dateIso: '1995-05-10',
+            endDateIso: '1995-05-14',
+            isAllDay: true,
+          );
+          final repo = _InMemoryCalendarRepository([legacyEvent]);
+          final ctrl = CalendarController(
+            repository: repo,
+            initialState: CalendarModuleState(
+              primaryCalendarSystem: CalendarSystem.gregorian,
+              selectedCalendarDate: CalendarDate(year: 1995, month: 5, day: 10),
+            ),
+          );
+          addTearDown(ctrl.dispose);
+          await ctrl.loadAll();
+
+          await tester.pumpWidget(
+            _buildFormHost(controller: ctrl, existing: legacyEvent),
+          );
+          await tester.tap(find.text('Open Form'));
+          await tester.pumpAndSettle();
+
+          // Open start-date picker and Cancel -> preserves original date.
+          final startBtn = find.text('Date: 1995-05-10');
+          await tester.ensureVisible(startBtn);
+          await tester.pumpAndSettle();
+          await tester.tap(startBtn);
+          await tester.pumpAndSettle();
+          expect(find.text('May 10, 1995'), findsOneWidget);
+          await tester.tap(
+            find.descendant(
+              of: find.byType(Dialog),
+              matching: find.text('Cancel'),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Date: 1995-05-10'), findsOneWidget);
+
+          // Open start-date picker and confirm unchanged -> preserves 1995-05-10.
+          await tester.tap(startBtn);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('OK'));
+          await tester.pumpAndSettle();
+          expect(find.text('Date: 1995-05-10'), findsOneWidget);
+
+          // End-date picker preserves 1995-05-14 and enforces start >= 1995-05-10.
+          final endBtn = find.text('End: 1995-05-14');
+          await tester.ensureVisible(endBtn);
+          await tester.pumpAndSettle();
+          await tester.tap(endBtn);
+          await tester.pumpAndSettle();
+          expect(find.text('May 14, 1995'), findsOneWidget);
+          expect(
+            find.bySemanticsLabel(RegExp(r'^1995-05-09,.*Unavailable')),
+            findsOneWidget,
+          );
+          await tester.tap(find.text('OK'));
+          await tester.pumpAndSettle();
+
+          final saveBtn = find.widgetWithText(FilledButton, 'Save');
+          await tester.ensureVisible(saveBtn);
+          await tester.pumpAndSettle();
+          await tester.tap(saveBtn);
+          await tester.pumpAndSettle();
+
+          final saved = repo.events.single;
+          expect(saved.dateIso, '1995-05-10');
+          expect(saved.endDateIso, '1995-05-14');
+          expect(saved.spanInDays, 5);
+        },
+      );
+
+      testWidgets(
+        'B2. Legacy event after 2100 remains selectable, preservable, and enforces start/end validation',
+        (WidgetTester tester) async {
+          final futureEvent = CalendarEventEntity(
+            id: 'evt-post-2100',
+            title: 'Centennial Plan',
+            dateIso: '2105-06-10',
+            endDateIso: '2105-06-14',
+            isAllDay: true,
+          );
+          final repo = _InMemoryCalendarRepository([futureEvent]);
+          final ctrl = CalendarController(
+            repository: repo,
+            initialState: CalendarModuleState(
+              primaryCalendarSystem: CalendarSystem.gregorian,
+              selectedCalendarDate: CalendarDate(year: 2105, month: 6, day: 10),
+            ),
+          );
+          addTearDown(ctrl.dispose);
+          await ctrl.loadAll();
+
+          await tester.pumpWidget(
+            _buildFormHost(controller: ctrl, existing: futureEvent),
+          );
+          await tester.tap(find.text('Open Form'));
+          await tester.pumpAndSettle();
+
+          final startBtn = find.text('Date: 2105-06-10');
+          await tester.ensureVisible(startBtn);
+          await tester.pumpAndSettle();
+          await tester.tap(startBtn);
+          await tester.pumpAndSettle();
+          expect(find.text('June 10, 2105'), findsOneWidget);
+          await tester.tap(
+            find.descendant(
+              of: find.byType(Dialog),
+              matching: find.text('Cancel'),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Date: 2105-06-10'), findsOneWidget);
+
+          await tester.tap(startBtn);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('OK'));
+          await tester.pumpAndSettle();
+          expect(find.text('Date: 2105-06-10'), findsOneWidget);
+
+          final endBtn = find.text('End: 2105-06-14');
+          await tester.ensureVisible(endBtn);
+          await tester.pumpAndSettle();
+          await tester.tap(endBtn);
+          await tester.pumpAndSettle();
+          expect(find.text('June 14, 2105'), findsOneWidget);
+          expect(
+            find.bySemanticsLabel(RegExp(r'^2105-06-09,.*Unavailable')),
+            findsOneWidget,
+          );
+          await tester.tap(find.text('OK'));
+          await tester.pumpAndSettle();
+
+          final saveBtn = find.widgetWithText(FilledButton, 'Save');
+          await tester.ensureVisible(saveBtn);
+          await tester.pumpAndSettle();
+          await tester.tap(saveBtn);
+          await tester.pumpAndSettle();
+
+          final saved = repo.events.single;
+          expect(saved.dateIso, '2105-06-10');
+          expect(saved.endDateIso, '2105-06-14');
+          expect(saved.spanInDays, 5);
+        },
+      );
+
+      testWidgets(
+        'B3. Explicit caller-supplied bounds remain enforced when initialDate falls outside them',
+        (WidgetTester tester) async {
+          CalendarDate? lowResult;
+          final explicitMin = CalendarDate(year: 2005, month: 1, day: 1);
+          final explicitMax = CalendarDate(year: 2005, month: 12, day: 31);
+
+          await tester.pumpWidget(
+            _buildPickerHost(
+              initialDate: CalendarDate(year: 1995, month: 5, day: 10),
+              primarySystem: CalendarSystem.gregorian,
+              firstDate: explicitMin,
+              lastDate: explicitMax,
+              onResult: (d) => lowResult = d,
+            ),
+          );
+          await tester.tap(find.text('Open Picker'));
+          await tester.pumpAndSettle();
+          expect(find.text('January 1, 2005'), findsOneWidget);
+          await tester.tap(find.text('OK'));
+          await tester.pumpAndSettle();
+          expect(lowResult, explicitMin);
+
+          CalendarDate? highResult;
+          await tester.pumpWidget(
+            _buildPickerHost(
+              initialDate: CalendarDate(year: 2105, month: 6, day: 10),
+              primarySystem: CalendarSystem.gregorian,
+              firstDate: explicitMin,
+              lastDate: explicitMax,
+              onResult: (d) => highResult = d,
+            ),
+          );
+          await tester.tap(find.text('Open Picker'));
+          await tester.pumpAndSettle();
+          expect(find.text('December 31, 2005'), findsOneWidget);
+          await tester.tap(find.text('OK'));
+          await tester.pumpAndSettle();
+          expect(highResult, explicitMax);
+        },
+      );
+
+      testWidgets(
+        'B4. Ethiopian-primary legacy date before 2000 preserves exact date on unchanged confirm',
+        (WidgetTester tester) async {
+          final ethLegacy = CalendarDate.fromEthiopian(1990, 1, 1);
+          CalendarDate? result;
+
+          await tester.pumpWidget(
+            _buildPickerHost(
+              initialDate: ethLegacy,
+              primarySystem: CalendarSystem.ethiopian,
+              onResult: (d) => result = d,
+            ),
+          );
+          await tester.tap(find.text('Open Picker'));
+          await tester.pumpAndSettle();
+          expect(find.text('Meskerem 1, 1990 E.C.'), findsOneWidget);
+          await tester.tap(find.text('OK'));
+          await tester.pumpAndSettle();
+          expect(result, ethLegacy);
+        },
+      );
+    },
+  );
 }

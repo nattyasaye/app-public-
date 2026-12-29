@@ -24,8 +24,20 @@ Future<CalendarDate?> showCalendarDualDatePicker({
   CalendarDate? lastDate,
   String? title,
 }) async {
-  final minDate = firstDate ?? CalendarDate(year: 2000, month: 1, day: 1);
-  final maxDate = lastDate ?? CalendarDate(year: 2100, month: 12, day: 31);
+  final defaultMin = CalendarDate(year: 2000, month: 1, day: 1);
+  final defaultMax = CalendarDate(year: 2100, month: 12, day: 31);
+  final initialCoords = CalendarViewHelpers.getMonthCoordinatesForSystem(
+    initialDate,
+    primarySystem,
+  );
+  final initialYearBounds = CalendarDate.yearBounds(
+    primarySystem,
+    initialCoords.year,
+  );
+  final minDate = firstDate ??
+      (initialDate.isBefore(defaultMin) ? initialYearBounds.start : defaultMin);
+  final maxDate = lastDate ??
+      (initialDate.isAfter(defaultMax) ? initialYearBounds.end : defaultMax);
   if (minDate.isAfter(maxDate)) {
     throw ArgumentError('firstDate must not be after lastDate.');
   }
@@ -124,6 +136,8 @@ Future<CalendarDate?> showCalendarDualDatePicker({
             displayedMonth: displayedMonthAnchor,
             selectedDate: selectedDate,
             system: primarySystem,
+            minDate: minDate,
+            maxDate: maxDate,
             onJumpToToday: () {
               if (!today.isBefore(minDate) && !today.isAfter(maxDate)) {
                 applySelectedDate(today);
