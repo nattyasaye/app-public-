@@ -1343,11 +1343,10 @@ class UnifiedTransactionPresenter {
     }
 
     final vm = _presentEntryWithIndexes(targetEntry, idx);
-    final isReceivableExpenseOffset =
-        kind != UnifiedDebtHistoryEntryKind.origin &&
-            kind != UnifiedDebtHistoryEntryKind.writeOff &&
-            vm.transactionType ==
-                UnifiedTransactionType.receivableSettledExpense;
+    final isReceivableExpenseOffset = kind !=
+            UnifiedDebtHistoryEntryKind.origin &&
+        kind != UnifiedDebtHistoryEntryKind.writeOff &&
+        vm.transactionType == UnifiedTransactionType.receivableSettledExpense;
     final isEquityNonCash = kind != UnifiedDebtHistoryEntryKind.origin &&
         kind != UnifiedDebtHistoryEntryKind.writeOff &&
         vm.transactionType == UnifiedTransactionType.nonCashSettlement;
@@ -1528,9 +1527,10 @@ class UnifiedTransactionPresenter {
       if (_isIncomeAccountId(p.accountId, accountById)) return false;
 
       final acc = accountById[p.accountId];
-      final isNominalExpense = (acc == null || acc.type == AccountType.expense) &&
-          (p.accountId == SystemControlAccounts.expense ||
-              acc?.subType == AccountSubType.nominalExpense);
+      final isNominalExpense =
+          (acc == null || acc.type == AccountType.expense) &&
+              (p.accountId == SystemControlAccounts.expense ||
+                  acc?.subType == AccountSubType.nominalExpense);
       if (isNominalExpense && !DoubleEntryEngine.isExpenseFeePosting(p)) {
         if (p.direction != PostingDirection.debit) return false;
         expenseDebitTotal += p.amountCents;

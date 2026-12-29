@@ -172,9 +172,8 @@ void main() {
     }
 
     test(
-      '1 & 3. Automatic oldest-first allocation across two loans with '
-      'partial next loan',
-      () {
+        '1 & 3. Automatic oldest-first allocation across two loans with '
+        'partial next loan', () {
       final loanA = makeReceivable(
         entryId: 'e-loan-a',
         debtId: 'debt-a',
@@ -238,9 +237,8 @@ void main() {
       expect(recCredit.amountCents, 2500);
     });
 
-    test(
-      '2. Automatic allocation across three loans in chronological order',
-      () {
+    test('2. Automatic allocation across three loans in chronological order',
+        () {
       final loan1 = makeReceivable(
         entryId: 'e-1',
         debtId: 'debt-1',
@@ -298,9 +296,8 @@ void main() {
     });
 
     test(
-      '4 & 5. Manual allocation across multiple loans preserves '
-      'unallocated balances',
-      () {
+        '4 & 5. Manual allocation across multiple loans preserves '
+        'unallocated balances', () {
       final loanA = makeReceivable(
         entryId: 'e-ma',
         debtId: 'debt-a',
@@ -363,9 +360,8 @@ void main() {
     });
 
     test(
-      '6. Deterministic ordering uses createdAt UTC then debt ID '
-      'ascending when dates tie',
-      () {
+        '6. Deterministic ordering uses createdAt UTC then debt ID '
+        'ascending when dates tie', () {
       final sameTime = DateTime.utc(2026, 11, 1, 10, 0);
       final laterTime = DateTime.utc(2026, 11, 1, 12, 0);
 
@@ -458,8 +454,8 @@ void main() {
     });
 
     test(
-      '8. Rejects manual allocation totals below or above repayment principal',
-      () {
+        '8. Rejects manual allocation totals below or above repayment principal',
+        () {
       final loanA = makeReceivable(
         entryId: 'e-sa',
         debtId: 'debt-a',

@@ -14,11 +14,255 @@ import '../../widgets/finance/finance_shared_widgets.dart';
 import '../../widgets/shared_ui_widgets.dart';
 import 'finance_formatters.dart';
 
-enum FinanceComposerMode { expense, income, transfer, split, lend, borrow }
+enum FinanceComposerMode {
+  expense,
+  income,
+  transfer,
+  split,
+  lend,
+  borrow,
+  collectRepayment,
+  payBackDebt,
+}
 
-/// Unified double-entry composer modal supporting Expense, Income, Transfer
+enum ExpenseFundingMethod {
+  myAccount,
+  fromReceivable,
+  paidByOther,
+}
+
+class _ComposerEligibleDebtRow {
+  final DebtModel debt;
+  final String originDate;
+  final int outstandingCents;
+
+  const _ComposerEligibleDebtRow({
+    required this.debt,
+    required this.originDate,
+    required this.outstandingCents,
+  });
+}
+
+class _ComposerEligibleDebtSnapshot {
+  final List<_ComposerEligibleDebtRow> rows;
+  final int totalEligibleCents;
+  final String? planWarning;
+
+  const _ComposerEligibleDebtSnapshot({
+    required this.rows,
+    required this.totalEligibleCents,
+    this.planWarning,
+  });
+}
+
+class _ComposerEligiblePartyOption {
+  final PartyModel party;
+  final _ComposerEligibleDebtSnapshot snapshot;
+
+  const _ComposerEligiblePartyOption({
+    required this.party,
+    required this.snapshot,
+  });
+}
+
+class _ComposerCashSettlementBreakdown {
+  final int? principalCents;
+  final int? interestCents;
+  final int? feeCents;
+  final bool isPrincipalEmpty;
+  final bool hasPrincipalError;
+  final String? principalErrorText;
+  final bool hasInterestError;
+  final String? interestErrorText;
+  final bool hasFeeError;
+  final String? feeErrorText;
+  final String? feeExceedsIncomingError;
+  final int? netCashMovedCents;
+
+  const _ComposerCashSettlementBreakdown({
+    required this.principalCents,
+    required this.interestCents,
+    required this.feeCents,
+    required this.isPrincipalEmpty,
+    required this.hasPrincipalError,
+    required this.principalErrorText,
+    required this.hasInterestError,
+    required this.interestErrorText,
+    required this.hasFeeError,
+    required this.feeErrorText,
+    required this.feeExceedsIncomingError,
+    required this.netCashMovedCents,
+  });
+}
+
+_ComposerEligibleDebtSnapshot _resolveComposerEligibleDebts({
+  required FinanceModuleState state,
+  required String partyId,
+  required DebtType debtType,
+}) {
+  final entryById = <String, JournalEntryModel>{
+    for (final e in state.journalEntries) e.id: e,
+  };
+  final candidates = state.debts
+      .where(
+        (d) =>
+            d.partyId == partyId &&
+            d.debtType == debtType &&
+            d.status == DebtStatus.active &&
+            d.outstandingCents > 0,
+      )
+      .toList()
+    ..sort((a, b) {
+      final dateA = entryById[a.originEntryId]?.occurrenceDate ?? '';
+      final dateB = entryById[b.originEntryId]?.occurrenceDate ?? '';
+      final dateCmp = dateA.compareTo(dateB);
+      if (dateCmp != 0) return dateCmp;
+      final createdCmp = a.createdAt.toUtc().compareTo(b.createdAt.toUtc());
+      if (createdCmp != 0) return createdCmp;
+      return a.id.compareTo(b.id);
+    });
+
+  final rawTotal = candidates.fold<int>(
+    0,
+    (sum, d) => sum + d.outstandingCents,
+  );
+  if (rawTotal <= 0) {
+    return const _ComposerEligibleDebtSnapshot(
+      rows: <_ComposerEligibleDebtRow>[],
+      totalEligibleCents: 0,
+    );
+  }
+
+  try {
+    final baselinePlan = DoubleEntryEngine.planDebtSettlementAllocations(
+      partyId: partyId,
+      debtType: debtType,
+      repaymentPrincipalCents: rawTotal,
+      debts: state.debts,
+      entries: state.journalEntries,
+      postings: state.postings,
+      accounts: state.accounts,
+      existingAllocations: state.settlementAllocations,
+      strategy: DebtAllocationStrategy.oldestFirst,
+    );
+    final rows = <_ComposerEligibleDebtRow>[
+      for (final alloc in baselinePlan.allocations)
+        _ComposerEligibleDebtRow(
+          debt: alloc.debt,
+          originDate: alloc.originOccurrenceDate,
+          outstandingCents: alloc.reconciledOutstandingBeforeCents,
+        ),
+    ];
+    final total = rows.fold<int>(0, (sum, row) => sum + row.outstandingCents);
+    return _ComposerEligibleDebtSnapshot(
+      rows: rows,
+      totalEligibleCents: total,
+    );
+  } on DoubleEntryValidationError catch (e) {
+    return _ComposerEligibleDebtSnapshot(
+      rows: const <_ComposerEligibleDebtRow>[],
+      totalEligibleCents: 0,
+      planWarning: e.message,
+    );
+  }
+}
+
+_ComposerCashSettlementBreakdown _evaluateComposerCashSettlementBreakdown({
+  required String principalRaw,
+  required String interestRaw,
+  required String feeRaw,
+  required bool isReceivable,
+  int? maxPrincipalCents,
+}) {
+  final trimmedPrincipal = principalRaw.trim();
+  final isPrincipalEmpty = trimmedPrincipal.isEmpty;
+  final parsedPrincipal = isPrincipalEmpty
+      ? null
+      : FinanceUiFormatters.parseEtbToCents(trimmedPrincipal);
+  bool hasPrincipalError = false;
+  String? principalErrorText;
+  if (!isPrincipalEmpty) {
+    if (parsedPrincipal == null || parsedPrincipal <= 0) {
+      hasPrincipalError = true;
+      principalErrorText = 'Enter a repayment principal greater than 0.';
+    } else if (maxPrincipalCents != null &&
+        parsedPrincipal > maxPrincipalCents) {
+      hasPrincipalError = true;
+      principalErrorText =
+          'Enter principal between 0.01 and outstanding balance.';
+    }
+  }
+
+  final trimmedInterest = interestRaw.trim();
+  final parsedInterest = trimmedInterest.isEmpty
+      ? 0
+      : FinanceUiFormatters.parseEtbToCents(trimmedInterest);
+  final hasInterestError =
+      trimmedInterest.isNotEmpty && (parsedInterest == null || parsedInterest < 0);
+  final interestErrorText =
+      hasInterestError ? 'Enter valid non-negative interest.' : null;
+
+  final trimmedFee = feeRaw.trim();
+  final parsedFee =
+      trimmedFee.isEmpty ? 0 : FinanceUiFormatters.parseEtbToCents(trimmedFee);
+  final hasFeeError =
+      trimmedFee.isNotEmpty && (parsedFee == null || parsedFee < 0);
+  final feeErrorText = hasFeeError ? 'Enter valid non-negative fee.' : null;
+
+  final hasBasicError =
+      isPrincipalEmpty || hasPrincipalError || hasInterestError || hasFeeError;
+
+  String? feeExceedsIncomingError;
+  int? netCashMovedCents;
+  if (!hasBasicError) {
+    final p = parsedPrincipal!;
+    final i = parsedInterest!;
+    final f = parsedFee!;
+    if (isReceivable) {
+      final grossIncoming = p + i;
+      if (grossIncoming > FinanceUiFormatters.maxSafeEtbCents) {
+        feeExceedsIncomingError =
+            'Incoming amount exceeds the supported maximum.';
+      } else if (f >= grossIncoming) {
+        feeExceedsIncomingError =
+            'Transaction fee cannot consume or exceed the incoming amount '
+            '(net cash received must be greater than 0 ETB).';
+      } else {
+        netCashMovedCents = grossIncoming - f;
+      }
+    } else {
+      final grossOut = p + i + f;
+      if (grossOut > FinanceUiFormatters.maxSafeEtbCents) {
+        feeExceedsIncomingError =
+            'Total cash paid exceeds the supported maximum amount.';
+      } else {
+        netCashMovedCents = grossOut;
+      }
+    }
+  }
+
+  return _ComposerCashSettlementBreakdown(
+    principalCents:
+        (!isPrincipalEmpty && !hasPrincipalError) ? parsedPrincipal : null,
+    interestCents: hasInterestError ? null : parsedInterest,
+    feeCents: hasFeeError ? null : parsedFee,
+    isPrincipalEmpty: isPrincipalEmpty,
+    hasPrincipalError: hasPrincipalError,
+    principalErrorText: principalErrorText,
+    hasInterestError: hasInterestError,
+    interestErrorText: interestErrorText,
+    hasFeeError: hasFeeError,
+    feeErrorText: feeErrorText,
+    feeExceedsIncomingError: feeExceedsIncomingError,
+    netCashMovedCents: netCashMovedCents,
+  );
+}
+
+/// Unified double-entry composer modal supporting Expense (including
+/// receivable-funded and third-party-paid funding methods), Income, Transfer
 /// (with optional bank fee + fee category), Split Expense, Lend, Borrow,
-/// optional separate Cash Movement Date, and Correct/Replace Journal Entry mode.
+/// Collect Repayment, Pay Back Debt, optional separate Cash Movement Date,
+/// and Correct/Replace Journal Entry mode.
 class FinanceComposerSheet extends StatefulWidget {
   final FinanceController controller;
   final FinanceComposerMode initialMode;
@@ -116,6 +360,9 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
   static const Uuid _uuid = Uuid();
 
   late FinanceComposerMode _mode;
+  ExpenseFundingMethod _expenseFundingMethod = ExpenseFundingMethod.myAccount;
+  DebtAllocationStrategy _allocationStrategy =
+      DebtAllocationStrategy.oldestFirst;
   late CalendarDate _selectedDate;
   late CalendarDate _movementDate;
   bool _isMovementDateSynced = true;
@@ -126,14 +373,22 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
   String? _categoryId;
   String? _feeCategoryId;
   String? _partyId;
+  bool _accountWasInvalidated = false;
+
+  String? _allocationBaselineKey;
+  Set<String> _initialEligibleDebtIds = <String>{};
+  Map<String, int> _initialEligibleOutstandingById = <String, int>{};
 
   late final TextEditingController _amountCtrl;
   late final TextEditingController _feeCtrl;
+  late final TextEditingController _interestCtrl;
   late final TextEditingController _theirShareCtrl;
   late final TextEditingController _descriptionCtrl;
   late final TextEditingController _payeeCtrl;
   late final TextEditingController _correctionReasonCtrl;
   late final TextEditingController _newPartyCtrl;
+  final Map<String, TextEditingController> _manualAllocCtrls =
+      <String, TextEditingController>{};
 
   bool _showNewPartyField = false;
   bool _isSaving = false;
@@ -145,6 +400,7 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
   late FinanceComposerMode _initialMode;
   late String _initialAmount;
   late String _initialFee;
+  late String _initialInterest;
   late String _initialTheirShare;
   late String _initialDescription;
   late String _initialPayee;
@@ -169,13 +425,17 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
 
   bool get _hasUnsavedChanges {
     if (_didSubmit) return false;
+    final hasManualAllocText =
+        _manualAllocCtrls.values.any((c) => c.text.trim().isNotEmpty);
     final hasTextChanges = _amountCtrl.text.trim() != _initialAmount ||
         _feeCtrl.text.trim() != _initialFee ||
+        _interestCtrl.text.trim() != _initialInterest ||
         _theirShareCtrl.text.trim() != _initialTheirShare ||
         _descriptionCtrl.text.trim() != _initialDescription ||
         _payeeCtrl.text.trim() != _initialPayee ||
         _correctionReasonCtrl.text.trim() != _initialCorrectionReason ||
-        _newPartyCtrl.text.trim() != _initialNewParty;
+        _newPartyCtrl.text.trim() != _initialNewParty ||
+        hasManualAllocText;
     final hasDateChanges = _selectedDate != _initialSelectedDate ||
         _movementDate != _initialMovementDate ||
         _isMovementDateSynced != _initialIsMovementDateSynced ||
@@ -192,30 +452,67 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     return hasTextChanges || hasDateChanges;
   }
 
+  bool get _isRepaymentMode =>
+      _mode == FinanceComposerMode.collectRepayment ||
+      _mode == FinanceComposerMode.payBackDebt;
+
+  bool get _isReceivableExpenseMode =>
+      !_isEditing &&
+      _mode == FinanceComposerMode.expense &&
+      _expenseFundingMethod == ExpenseFundingMethod.fromReceivable;
+
+  bool get _isThirdPartyExpenseMode =>
+      !_isEditing &&
+      _mode == FinanceComposerMode.expense &&
+      _expenseFundingMethod == ExpenseFundingMethod.paidByOther;
+
+  bool get _usesDebtAllocation => _isRepaymentMode || _isReceivableExpenseMode;
+
+  DebtType get _activeDebtType => _mode == FinanceComposerMode.payBackDebt
+      ? DebtType.payable
+      : DebtType.receivable;
+
+  bool get _modeUsesCashAccount =>
+      !_isReceivableExpenseMode && !_isThirdPartyExpenseMode;
+
   bool get _modeUsesCategory =>
       _mode == FinanceComposerMode.expense ||
       _mode == FinanceComposerMode.income ||
       _mode == FinanceComposerMode.split;
 
   bool get _modeUsesFee =>
-      _mode == FinanceComposerMode.expense ||
-      _mode == FinanceComposerMode.transfer;
+      (_mode == FinanceComposerMode.expense &&
+          _expenseFundingMethod == ExpenseFundingMethod.myAccount) ||
+      _mode == FinanceComposerMode.transfer ||
+      _isRepaymentMode;
 
   bool get _modeUsesParty =>
       _mode == FinanceComposerMode.split ||
       _mode == FinanceComposerMode.lend ||
-      _mode == FinanceComposerMode.borrow;
+      _mode == FinanceComposerMode.borrow ||
+      _isThirdPartyExpenseMode;
 
   bool get _modeUsesDueDate => _modeUsesParty;
 
   bool get _modeUsesPayee =>
-      _mode == FinanceComposerMode.expense ||
+      (_mode == FinanceComposerMode.expense &&
+          _expenseFundingMethod == ExpenseFundingMethod.myAccount) ||
       _mode == FinanceComposerMode.income;
+
+  bool get _modeUsesMovementDate =>
+      !_isRepaymentMode &&
+      !_isReceivableExpenseMode &&
+      !_isThirdPartyExpenseMode;
 
   bool get _isEverydayMode =>
       _mode == FinanceComposerMode.expense ||
       _mode == FinanceComposerMode.income ||
       _mode == FinanceComposerMode.transfer;
+
+  bool get _isSharedOrLoanMode =>
+      _mode == FinanceComposerMode.split ||
+      _mode == FinanceComposerMode.lend ||
+      _mode == FinanceComposerMode.borrow;
 
   int get _parsedFeeCents {
     final text = _feeCtrl.text.trim();
@@ -238,16 +535,99 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     return state.activeEtbSpendableAccounts;
   }
 
+  List<_ComposerEligiblePartyOption> _eligiblePartiesForDebtType(
+    FinanceModuleState state,
+    DebtType debtType,
+  ) {
+    final activeParties = state.parties
+        .where((p) => !p.isArchived)
+        .toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final options = <_ComposerEligiblePartyOption>[];
+    for (final party in activeParties) {
+      final snapshot = _resolveComposerEligibleDebts(
+        state: state,
+        partyId: party.id,
+        debtType: debtType,
+      );
+      if (snapshot.totalEligibleCents > 0) {
+        options.add(
+          _ComposerEligiblePartyOption(party: party, snapshot: snapshot),
+        );
+      }
+    }
+    return options;
+  }
+
+  TextEditingController _controllerForDebt(String debtId) {
+    final existing = _manualAllocCtrls[debtId];
+    if (existing != null) return existing;
+    final created = TextEditingController();
+    created.addListener(_onAllocationTextChanged);
+    _manualAllocCtrls[debtId] = created;
+    return created;
+  }
+
+  void _clearManualAllocations() {
+    for (final ctrl in _manualAllocCtrls.values) {
+      ctrl.clear();
+    }
+  }
+
+  void _syncDebtPartySelectionForCurrentMode(FinanceModuleState state) {
+    if (!_usesDebtAllocation) return;
+    final options = _eligiblePartiesForDebtType(state, _activeDebtType);
+    if (_partyId != null && options.any((o) => o.party.id == _partyId)) {
+      _syncAllocationBaseline(state, forceReset: true);
+      return;
+    }
+    _partyId = options.isNotEmpty ? options.first.party.id : null;
+    _syncAllocationBaseline(state, forceReset: true);
+  }
+
+  void _syncAllocationBaseline(
+    FinanceModuleState state, {
+    bool forceReset = false,
+  }) {
+    if (!_usesDebtAllocation || _partyId == null) {
+      _allocationBaselineKey = null;
+      _initialEligibleDebtIds = <String>{};
+      _initialEligibleOutstandingById = <String, int>{};
+      return;
+    }
+    final key = '${_partyId!}|${_activeDebtType.name}';
+    if (!forceReset && _allocationBaselineKey == key) return;
+    final snapshot = _resolveComposerEligibleDebts(
+      state: state,
+      partyId: _partyId!,
+      debtType: _activeDebtType,
+    );
+    _allocationBaselineKey = key;
+    _initialEligibleDebtIds = {
+      for (final row in snapshot.rows) row.debt.id,
+    };
+    _initialEligibleOutstandingById = <String, int>{
+      for (final row in snapshot.rows) row.debt.id: row.outstandingCents,
+    };
+  }
+
   void _onControllerTextChanged() {
     if (!mounted || _isApplyingWidgetConfig) return;
     final nextHasUnsaved = _hasUnsavedChanges;
     if (_mode == FinanceComposerMode.expense ||
         _mode == FinanceComposerMode.transfer ||
         _mode == FinanceComposerMode.split ||
+        _usesDebtAllocation ||
         nextHasUnsaved != _lastHasUnsavedChanges) {
       _lastHasUnsavedChanges = nextHasUnsaved;
       setState(() {});
     }
+  }
+
+  void _onAllocationTextChanged() {
+    if (!mounted || _isApplyingWidgetConfig) return;
+    _lastHasUnsavedChanges = _hasUnsavedChanges;
+    setState(() {});
   }
 
   void _onSecondaryTextChanged() {
@@ -264,6 +644,7 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     super.initState();
     _amountCtrl = TextEditingController();
     _feeCtrl = TextEditingController();
+    _interestCtrl = TextEditingController();
     _theirShareCtrl = TextEditingController();
     _descriptionCtrl = TextEditingController();
     _payeeCtrl = TextEditingController();
@@ -272,6 +653,7 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
 
     _amountCtrl.addListener(_onControllerTextChanged);
     _feeCtrl.addListener(_onControllerTextChanged);
+    _interestCtrl.addListener(_onControllerTextChanged);
     _theirShareCtrl.addListener(_onControllerTextChanged);
     _descriptionCtrl.addListener(_onSecondaryTextChanged);
     _payeeCtrl.addListener(_onSecondaryTextChanged);
@@ -304,6 +686,8 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     try {
       final state = widget.controller.state;
       _mode = widget.initialMode;
+      _expenseFundingMethod = ExpenseFundingMethod.myAccount;
+      _allocationStrategy = DebtAllocationStrategy.oldestFirst;
       _selectedDate = CalendarDate.today();
       _movementDate = _selectedDate;
       _isMovementDateSynced = true;
@@ -313,15 +697,18 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
       _categoryId = null;
       _feeCategoryId = SystemControlAccounts.feeCategoryId;
       _partyId = null;
+      _accountWasInvalidated = false;
       _showNewPartyField = false;
       _didSubmit = false;
       _validationError = null;
       _lastHasUnsavedChanges = false;
+      _clearManualAllocations();
 
       _amountCtrl.text = widget.initialAmountText ?? '';
       _feeCtrl.text = (widget.initialFeeText?.trim().isNotEmpty ?? false)
           ? widget.initialFeeText!.trim()
           : '0';
+      _interestCtrl.text = '';
       _theirShareCtrl.text = '';
       _descriptionCtrl.text = widget.initialDescription ?? '';
       _payeeCtrl.text = widget.initialPayee ?? '';
@@ -366,11 +753,18 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
         }
         _syncAccountsForMode();
         _syncDefaultCategory(onlyIfMissing: _categoryId != null);
+        if (_usesDebtAllocation) {
+          _partyId = null;
+          _syncDebtPartySelectionForCurrentMode(state);
+        } else {
+          _syncAllocationBaseline(state, forceReset: true);
+        }
       }
 
       _initialMode = _mode;
       _initialAmount = _amountCtrl.text.trim();
       _initialFee = _feeCtrl.text.trim();
+      _initialInterest = _interestCtrl.text.trim();
       _initialTheirShare = _theirShareCtrl.text.trim();
       _initialDescription = _descriptionCtrl.text.trim();
       _initialPayee = _payeeCtrl.text.trim();
@@ -604,13 +998,20 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
   void dispose() {
     _amountCtrl.removeListener(_onControllerTextChanged);
     _feeCtrl.removeListener(_onControllerTextChanged);
+    _interestCtrl.removeListener(_onControllerTextChanged);
     _theirShareCtrl.removeListener(_onControllerTextChanged);
     _descriptionCtrl.removeListener(_onSecondaryTextChanged);
     _payeeCtrl.removeListener(_onSecondaryTextChanged);
     _correctionReasonCtrl.removeListener(_onSecondaryTextChanged);
     _newPartyCtrl.removeListener(_onSecondaryTextChanged);
+    for (final ctrl in _manualAllocCtrls.values) {
+      ctrl.removeListener(_onAllocationTextChanged);
+      ctrl.dispose();
+    }
+    _manualAllocCtrls.clear();
     _amountCtrl.dispose();
     _feeCtrl.dispose();
+    _interestCtrl.dispose();
     _theirShareCtrl.dispose();
     _descriptionCtrl.dispose();
     _payeeCtrl.dispose();
@@ -648,45 +1049,58 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     if (_isSaving || _didSubmit) return;
 
     final state = widget.controller.state;
-    final eligibleAccounts = _eligibleAccountsForMode(state, _mode);
-    if (eligibleAccounts.isEmpty) {
-      setState(() {
-        _validationError = _mode == FinanceComposerMode.transfer
-            ? 'Create or restore an active ETB account before recording a transfer.'
-            : 'Create or restore an active spendable ETB account (savings vaults can only participate in transfers).';
-      });
+
+    // Live-validated repayment and non-cash expense submission paths.
+    if (!_isEditing && _isRepaymentMode) {
+      await _submitRepayment(state);
+      return;
+    }
+    if (!_isEditing && _isReceivableExpenseMode) {
+      await _submitReceivableFundedExpense(state);
       return;
     }
 
-    if (_accountId == null ||
-        !eligibleAccounts.any((a) => a.id == _accountId)) {
-      setState(
-        () => _validationError = 'Select an active verified ETB account.',
-      );
-      return;
-    }
-
-    if (_mode == FinanceComposerMode.transfer) {
-      if (eligibleAccounts.length < 2) {
+    if (_modeUsesCashAccount) {
+      final eligibleAccounts = _eligibleAccountsForMode(state, _mode);
+      if (eligibleAccounts.isEmpty) {
         setState(() {
-          _validationError =
-              'Add at least 2 active ETB accounts (including savings vaults) to record a transfer.';
+          _validationError = _mode == FinanceComposerMode.transfer
+              ? 'Create or restore an active ETB account before recording a transfer.'
+              : 'Create or restore an active spendable ETB account (savings vaults can only participate in transfers).';
         });
         return;
       }
-      if (_destinationAccountId == null ||
-          !eligibleAccounts.any((a) => a.id == _destinationAccountId)) {
+
+      if (_accountId == null ||
+          !eligibleAccounts.any((a) => a.id == _accountId)) {
         setState(
-          () => _validationError = 'Select an active ETB destination account.',
+          () => _validationError = 'Select an active verified ETB account.',
         );
         return;
       }
-      if (_destinationAccountId == _accountId) {
-        setState(
-          () => _validationError =
-              'Source and destination accounts must be different.',
-        );
-        return;
+
+      if (_mode == FinanceComposerMode.transfer) {
+        if (eligibleAccounts.length < 2) {
+          setState(() {
+            _validationError =
+                'Add at least 2 active ETB accounts (including savings vaults) to record a transfer.';
+          });
+          return;
+        }
+        if (_destinationAccountId == null ||
+            !eligibleAccounts.any((a) => a.id == _destinationAccountId)) {
+          setState(
+            () => _validationError = 'Select an active ETB destination account.',
+          );
+          return;
+        }
+        if (_destinationAccountId == _accountId) {
+          setState(
+            () => _validationError =
+                'Source and destination accounts must be different.',
+          );
+          return;
+        }
       }
     }
 
@@ -796,6 +1210,8 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
   String _defaultDescription() {
     switch (_mode) {
       case FinanceComposerMode.expense:
+        if (_isThirdPartyExpenseMode) return 'Paid by another person';
+        if (_isReceivableExpenseMode) return 'Receivable-funded expense';
         return 'Expense';
       case FinanceComposerMode.income:
         return 'Income';
@@ -807,6 +1223,402 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
         return 'Money Lent';
       case FinanceComposerMode.borrow:
         return 'Money Borrowed';
+      case FinanceComposerMode.collectRepayment:
+        return 'Repayment Collected';
+      case FinanceComposerMode.payBackDebt:
+        return 'Debt Repayment';
+    }
+  }
+
+  List<ManualDebtAllocationInput>? _validateAndBuildManualAllocations({
+    required _ComposerEligibleDebtSnapshot liveEligible,
+    required int principalCents,
+    required String amountNoun,
+  }) {
+    final liveManualInputs = <ManualDebtAllocationInput>[];
+    var liveManualTotal = 0;
+    for (final row in liveEligible.rows) {
+      final raw = _manualAllocCtrls[row.debt.id]?.text.trim() ?? '';
+      if (raw.isEmpty) continue;
+      final parsed = FinanceUiFormatters.parseEtbToCents(raw);
+      if (parsed == null || parsed < 0) {
+        setState(
+          () => _validationError =
+              'Fix invalid per-loan allocation amounts before confirming.',
+        );
+        return null;
+      }
+      if (parsed == 0) continue;
+      if (parsed > row.outstandingCents) {
+        setState(
+          () => _validationError =
+              'Allocation for "${row.debt.description ?? 'Loan'}" exceeds '
+              '${FinanceUiFormatters.formatEtbCents(row.outstandingCents)} remaining.',
+        );
+        return null;
+      }
+      liveManualTotal += parsed;
+      liveManualInputs.add(
+        ManualDebtAllocationInput(
+          debtId: row.debt.id,
+          allocatedCents: parsed,
+        ),
+      );
+    }
+    if (liveManualInputs.isEmpty || liveManualTotal != principalCents) {
+      setState(
+        () => _validationError =
+            'Manual allocations must add up exactly to the $amountNoun.',
+      );
+      return null;
+    }
+    return liveManualInputs;
+  }
+
+  Future<void> _submitRepayment(FinanceModuleState liveState) async {
+    final isReceivable = _mode == FinanceComposerMode.collectRepayment;
+    final debtType = _activeDebtType;
+    final accounts = liveState.activeEtbSpendableAccounts;
+    if (accounts.isEmpty) {
+      setState(
+        () => _validationError =
+            'Create or restore an active spendable ETB account before recording a repayment.',
+      );
+      return;
+    }
+    if (_accountId == null || !accounts.any((a) => a.id == _accountId)) {
+      setState(() {
+        if (_accountId != null) {
+          _accountId = null;
+          _accountWasInvalidated = true;
+        }
+        _validationError =
+            'The selected account is no longer available. Choose an active ETB account.';
+      });
+      return;
+    }
+    final chosenAccountId = _accountId!;
+
+    final chosenPartyId = _partyId;
+    final party = chosenPartyId == null
+        ? null
+        : liveState.parties
+            .where((p) => p.id == chosenPartyId && !p.isArchived)
+            .firstOrNull;
+    if (party == null) {
+      setState(
+        () => _validationError = isReceivable
+            ? 'Select a person with outstanding receivables.'
+            : 'Select a person with outstanding payables.',
+      );
+      return;
+    }
+
+    final liveEligible = _resolveComposerEligibleDebts(
+      state: liveState,
+      partyId: party.id,
+      debtType: debtType,
+    );
+    if (liveEligible.planWarning != null) {
+      setState(() => _validationError = liveEligible.planWarning);
+      return;
+    }
+    if (liveEligible.rows.isEmpty) {
+      setState(
+        () => _validationError = isReceivable
+            ? 'No eligible outstanding receivables remain for ${party.name}.'
+            : 'No eligible outstanding payables remain for ${party.name}.',
+      );
+      return;
+    }
+
+    final breakdown = _evaluateComposerCashSettlementBreakdown(
+      principalRaw: _amountCtrl.text,
+      interestRaw: _interestCtrl.text,
+      feeRaw: _feeCtrl.text,
+      isReceivable: isReceivable,
+    );
+    if (breakdown.isPrincipalEmpty || breakdown.hasPrincipalError) {
+      setState(
+        () => _validationError = breakdown.principalErrorText ??
+            'Enter a repayment principal greater than 0.',
+      );
+      return;
+    }
+    if (breakdown.hasInterestError) {
+      setState(
+        () => _validationError = breakdown.interestErrorText ??
+            'Enter valid non-negative interest.',
+      );
+      return;
+    }
+    if (breakdown.hasFeeError) {
+      setState(
+        () => _validationError =
+            breakdown.feeErrorText ?? 'Enter valid non-negative fee.',
+      );
+      return;
+    }
+    if (breakdown.feeExceedsIncomingError != null) {
+      setState(() => _validationError = breakdown.feeExceedsIncomingError);
+      return;
+    }
+
+    final principalCents = breakdown.principalCents!;
+    final interestCents = breakdown.interestCents!;
+    final feeCents = breakdown.feeCents!;
+
+    if (principalCents > liveEligible.totalEligibleCents) {
+      setState(
+        () => _validationError =
+            'Repayment principal exceeds eligible outstanding balance '
+            '(${FinanceUiFormatters.formatEtbCents(liveEligible.totalEligibleCents)}).',
+      );
+      return;
+    }
+
+    List<ManualDebtAllocationInput>? manualPayload;
+    if (_allocationStrategy == DebtAllocationStrategy.manual) {
+      final liveDebtIds = {for (final row in liveEligible.rows) row.debt.id};
+      final editedRemovedLoan = _manualAllocCtrls.entries.any(
+        (entry) =>
+            !liveDebtIds.contains(entry.key) &&
+            entry.value.text.trim().isNotEmpty,
+      );
+      if (editedRemovedLoan) {
+        setState(
+          () => _validationError =
+              'One or more allocated loans are no longer eligible. Review remaining loans before confirming.',
+        );
+        return;
+      }
+      manualPayload = _validateAndBuildManualAllocations(
+        liveEligible: liveEligible,
+        principalCents: principalCents,
+        amountNoun: 'repayment principal',
+      );
+      if (manualPayload == null) return;
+    }
+
+    try {
+      DoubleEntryEngine.planDebtSettlementAllocations(
+        partyId: party.id,
+        debtType: debtType,
+        repaymentPrincipalCents: principalCents,
+        debts: liveState.debts,
+        entries: liveState.journalEntries,
+        postings: liveState.postings,
+        accounts: liveState.accounts,
+        existingAllocations: liveState.settlementAllocations,
+        strategy: _allocationStrategy,
+        manualAllocations: manualPayload,
+      );
+    } on DoubleEntryValidationError catch (e) {
+      setState(() => _validationError = e.message);
+      return;
+    }
+
+    final feeCatItems = FinanceUiFormatters.buildFeeCategoryDropdownItems(
+      liveState.categories,
+      preserveCategoryId: _feeCategoryId,
+    );
+    final resolvedFeeCatId = feeCatItems.any((i) => i.value == _feeCategoryId)
+        ? _feeCategoryId
+        : (feeCatItems.isNotEmpty
+            ? feeCatItems.first.value
+            : SystemControlAccounts.feeCategoryId);
+
+    final cleanDesc = _descriptionCtrl.text.trim();
+    final desc = cleanDesc.isEmpty
+        ? 'Settlement: ${party.name}'
+        : 'Settlement: ${party.name} — $cleanDesc';
+
+    setState(() {
+      _isSaving = true;
+      _validationError = null;
+    });
+
+    try {
+      final saved = await widget.controller.recordMultiDebtSettlement(
+        partyId: party.id,
+        debtType: debtType,
+        settlementAssetAccountId: chosenAccountId,
+        repaymentPrincipalCents: principalCents,
+        strategy: _allocationStrategy,
+        manualAllocations: manualPayload,
+        interestCents: interestCents,
+        feeCents: feeCents,
+        feeCategoryId: feeCents > 0 ? resolvedFeeCatId : null,
+        settlementDate: _selectedDate.toIsoString(),
+        description: desc,
+      );
+      final err = widget.controller.state.errorMessage;
+      if (saved == null || err != null) {
+        if (mounted) {
+          setState(() {
+            _isSaving = false;
+            _validationError = err ?? 'Unable to record repayment.';
+          });
+        }
+        return;
+      }
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+          _didSubmit = true;
+        });
+        Navigator.of(context).pop(true);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+          _validationError = e.toString();
+        });
+      }
+    }
+  }
+
+  Future<void> _submitReceivableFundedExpense(
+    FinanceModuleState liveState,
+  ) async {
+    final amountCents = FinanceUiFormatters.parseEtbToCents(_amountCtrl.text);
+    if (amountCents == null || amountCents <= 0) {
+      setState(() {
+        _validationError =
+            'Enter a valid ETB amount greater than 0 (up to 2 decimal places).';
+      });
+      return;
+    }
+    if (_categoryId == null || _categoryId!.trim().isEmpty) {
+      setState(() => _validationError = 'Select an expense category.');
+      return;
+    }
+    final chosenPartyId = _partyId;
+    final party = chosenPartyId == null
+        ? null
+        : liveState.parties
+            .where((p) => p.id == chosenPartyId && !p.isArchived)
+            .firstOrNull;
+    if (party == null) {
+      setState(
+        () => _validationError =
+            'Select a person with an outstanding receivable to fund this expense.',
+      );
+      return;
+    }
+
+    final liveEligible = _resolveComposerEligibleDebts(
+      state: liveState,
+      partyId: party.id,
+      debtType: DebtType.receivable,
+    );
+    if (liveEligible.planWarning != null) {
+      setState(() => _validationError = liveEligible.planWarning);
+      return;
+    }
+    if (liveEligible.rows.isEmpty) {
+      setState(
+        () => _validationError =
+            'No eligible outstanding receivables remain for ${party.name}.',
+      );
+      return;
+    }
+    if (amountCents > liveEligible.totalEligibleCents) {
+      setState(
+        () => _validationError =
+            'Expense amount exceeds eligible receivable balance '
+            '(${FinanceUiFormatters.formatEtbCents(liveEligible.totalEligibleCents)}).',
+      );
+      return;
+    }
+
+    List<ManualDebtAllocationInput>? manualPayload;
+    if (_allocationStrategy == DebtAllocationStrategy.manual) {
+      final liveDebtIds = {for (final row in liveEligible.rows) row.debt.id};
+      final editedRemovedLoan = _manualAllocCtrls.entries.any(
+        (entry) =>
+            !liveDebtIds.contains(entry.key) &&
+            entry.value.text.trim().isNotEmpty,
+      );
+      if (editedRemovedLoan) {
+        setState(
+          () => _validationError =
+              'One or more allocated receivables are no longer eligible. Review remaining loans before confirming.',
+        );
+        return;
+      }
+      manualPayload = _validateAndBuildManualAllocations(
+        liveEligible: liveEligible,
+        principalCents: amountCents,
+        amountNoun: 'expense amount',
+      );
+      if (manualPayload == null) return;
+    }
+
+    try {
+      DoubleEntryEngine.planDebtSettlementAllocations(
+        partyId: party.id,
+        debtType: DebtType.receivable,
+        repaymentPrincipalCents: amountCents,
+        debts: liveState.debts,
+        entries: liveState.journalEntries,
+        postings: liveState.postings,
+        accounts: liveState.accounts,
+        existingAllocations: liveState.settlementAllocations,
+        strategy: _allocationStrategy,
+        manualAllocations: manualPayload,
+      );
+    } on DoubleEntryValidationError catch (e) {
+      setState(() => _validationError = e.message);
+      return;
+    }
+
+    final cleanDesc = _descriptionCtrl.text.trim();
+    final desc = cleanDesc.isEmpty
+        ? 'Receivable-funded expense (${party.name})'
+        : cleanDesc;
+
+    setState(() {
+      _isSaving = true;
+      _validationError = null;
+    });
+
+    try {
+      final saved = await widget.controller.recordReceivableFundedExpense(
+        partyId: party.id,
+        expenseAmountCents: amountCents,
+        expenseDate: _selectedDate.toIsoString(),
+        description: desc,
+        categoryId: _categoryId!,
+        strategy: _allocationStrategy,
+        manualAllocations: manualPayload,
+      );
+      final err = widget.controller.state.errorMessage;
+      if (saved == null || err != null) {
+        if (mounted) {
+          setState(() {
+            _isSaving = false;
+            _validationError =
+                err ?? 'Unable to record receivable-funded expense.';
+          });
+        }
+        return;
+      }
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+          _didSubmit = true;
+        });
+        Navigator.of(context).pop(true);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+          _validationError = e.toString();
+        });
+      }
     }
   }
 
@@ -838,6 +1650,24 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
 
     switch (_mode) {
       case FinanceComposerMode.expense:
+        if (_isThirdPartyExpenseMode) {
+          final resolvedPartyId = await _resolvePartyIdForSubmission();
+          final created = await widget.controller.recordThirdPartyPaidExpense(
+            partyId: resolvedPartyId,
+            amountCents: amountCents,
+            occurrenceDate: _selectedDate.toIsoString(),
+            description: description,
+            categoryId: _categoryId!,
+            dueDate: _dueDate?.toIsoString(),
+          );
+          if (created == null) {
+            throw StateError(
+              widget.controller.state.errorMessage ??
+                  'Unable to record third-party paid expense.',
+            );
+          }
+          break;
+        }
         final feeText = _feeCtrl.text.trim();
         final feeCents =
             feeText.isEmpty ? 0 : FinanceUiFormatters.parseEtbToCents(feeText)!;
@@ -949,6 +1779,9 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
                 'Unable to record loan payable.',
           );
         }
+      case FinanceComposerMode.collectRepayment:
+      case FinanceComposerMode.payBackDebt:
+        throw StateError('Repayment modes must submit via _submitRepayment.');
     }
 
     final controllerError = widget.controller.state.errorMessage;
@@ -1047,8 +1880,55 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     setState(() {
       _mode = nextMode;
       _validationError = null;
+      _accountWasInvalidated = false;
+      _allocationStrategy = DebtAllocationStrategy.oldestFirst;
+      _clearManualAllocations();
+      if (_mode != FinanceComposerMode.expense) {
+        _expenseFundingMethod = ExpenseFundingMethod.myAccount;
+      }
+      final state = widget.controller.state;
       _syncAccountsForMode();
       _syncDefaultCategory();
+      if (_usesDebtAllocation) {
+        _syncDebtPartySelectionForCurrentMode(state);
+      } else {
+        _syncAllocationBaseline(state, forceReset: true);
+        if (_modeUsesParty &&
+            (_partyId == null ||
+                !state.parties.any((p) => !p.isArchived && p.id == _partyId))) {
+          final firstActive =
+              state.parties.where((p) => !p.isArchived).firstOrNull;
+          _partyId = firstActive?.id;
+          _showNewPartyField = firstActive == null;
+        }
+      }
+    });
+  }
+
+  void _switchExpenseFundingMethod(ExpenseFundingMethod nextMethod) {
+    if (_expenseFundingMethod == nextMethod) return;
+    setState(() {
+      _expenseFundingMethod = nextMethod;
+      _validationError = null;
+      _allocationStrategy = DebtAllocationStrategy.oldestFirst;
+      _clearManualAllocations();
+      final state = widget.controller.state;
+      if (nextMethod == ExpenseFundingMethod.fromReceivable) {
+        _syncDebtPartySelectionForCurrentMode(state);
+      } else {
+        _syncAllocationBaseline(state, forceReset: true);
+        if (nextMethod == ExpenseFundingMethod.paidByOther) {
+          final activeParties =
+              state.parties.where((p) => !p.isArchived).toList();
+          if (_partyId == null ||
+              !activeParties.any((p) => p.id == _partyId)) {
+            _partyId = activeParties.isNotEmpty ? activeParties.first.id : null;
+          }
+          _showNewPartyField = activeParties.isEmpty;
+        } else {
+          _syncAccountsForMode();
+        }
+      }
     });
   }
 
@@ -1057,6 +1937,10 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
       case FinanceComposerMode.income:
       case FinanceComposerMode.borrow:
         return 'Deposit Account';
+      case FinanceComposerMode.collectRepayment:
+        return 'Receiving Account';
+      case FinanceComposerMode.payBackDebt:
+        return 'Payment Account';
       case FinanceComposerMode.transfer:
         return 'From Account';
       case FinanceComposerMode.lend:
@@ -1071,6 +1955,8 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     if (_isEditing) return 'Save Correction';
     switch (_mode) {
       case FinanceComposerMode.expense:
+        if (_isReceivableExpenseMode) return 'Record Receivable Expense';
+        if (_isThirdPartyExpenseMode) return 'Record Paid by Other';
         return 'Post Expense';
       case FinanceComposerMode.income:
         return 'Post Income';
@@ -1082,18 +1968,27 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
         return 'Post Loan Out';
       case FinanceComposerMode.borrow:
         return 'Post Loan In';
+      case FinanceComposerMode.collectRepayment:
+        return 'Confirm Collection';
+      case FinanceComposerMode.payBackDebt:
+        return 'Confirm Repayment';
     }
   }
 
   FinanceAmountTone _amountToneForMode() {
     return switch (_mode) {
       FinanceComposerMode.income ||
-      FinanceComposerMode.borrow =>
+      FinanceComposerMode.borrow ||
+      FinanceComposerMode.collectRepayment =>
         FinanceAmountTone.income,
       FinanceComposerMode.transfer => FinanceAmountTone.transfer,
-      FinanceComposerMode.expense ||
+      FinanceComposerMode.expense =>
+        (_isReceivableExpenseMode || _isThirdPartyExpenseMode)
+            ? FinanceAmountTone.neutral
+            : FinanceAmountTone.expense,
       FinanceComposerMode.split ||
-      FinanceComposerMode.lend =>
+      FinanceComposerMode.lend ||
+      FinanceComposerMode.payBackDebt =>
         FinanceAmountTone.expense,
     };
   }
@@ -1106,6 +2001,8 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
       FinanceComposerMode.split => 'Split Expense',
       FinanceComposerMode.lend => 'Lend',
       FinanceComposerMode.borrow => 'Borrow',
+      FinanceComposerMode.collectRepayment => 'Collect Repayment',
+      FinanceComposerMode.payBackDebt => 'Pay Back Debt',
     };
   }
 
@@ -1119,7 +2016,10 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final Widget body = Builder(builder: _buildThemedBody);
+    final Widget body = ListenableBuilder(
+      listenable: widget.controller,
+      builder: (BuildContext context, _) => _buildThemedBody(context),
+    );
     final Widget scoped = DaywellFinanceTheme.isActive(context)
         ? body
         : FinanceThemeScope(child: body);
@@ -1168,6 +2068,29 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
     final hairline = context.daywellHairline;
+
+    // Detect mid-session account disappearance for repayment modes without
+    // silently re-selecting another account if it disappears later.
+    if (_isRepaymentMode &&
+        _accountId != null &&
+        !accounts.any((a) => a.id == _accountId)) {
+      _accountId = null;
+      _accountWasInvalidated = true;
+    }
+
+    final List<_ComposerEligiblePartyOption> eligiblePartyOptions =
+        _usesDebtAllocation
+            ? _eligiblePartiesForDebtType(state, _activeDebtType)
+            : const <_ComposerEligiblePartyOption>[];
+    final _ComposerEligibleDebtSnapshot? liveDebtSnapshot =
+        (_usesDebtAllocation && _partyId != null)
+            ? _resolveComposerEligibleDebts(
+                state: state,
+                partyId: _partyId!,
+                debtType: _activeDebtType,
+              )
+            : null;
+    final String? liveDebtWarning = _buildLiveDebtStateWarning(liveDebtSnapshot);
 
     final mySharePreviewCents =
         FinanceUiFormatters.parseEtbToCents(_amountCtrl.text) ?? 0;
@@ -1219,6 +2142,11 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
       ),
     );
 
+    final needsCashAccounts = _modeUsesCashAccount;
+    final showNoAccountsBanner = needsCashAccounts && accounts.isEmpty;
+    final bool hasNoEligibleLoansForSubmit = _usesDebtAllocation &&
+        (liveDebtSnapshot == null || liveDebtSnapshot.rows.isEmpty);
+
     final Widget formSections = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1249,7 +2177,7 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
             context,
             title: 'Shared & Loans',
             semanticLabel: 'Shared and loan transaction types',
-            selectedValue: _isEverydayMode ? null : _mode,
+            selectedValue: _isSharedOrLoanMode ? _mode : null,
             options: const [
               DaywellSegmentOption(
                 value: FinanceComposerMode.split,
@@ -1265,6 +2193,23 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
               ),
             ],
           ),
+          SizedBox(height: metrics.spacingSm),
+          _buildModeGroup(
+            context,
+            title: 'Repayments',
+            semanticLabel: 'Debt repayment transaction types',
+            selectedValue: _isRepaymentMode ? _mode : null,
+            options: const [
+              DaywellSegmentOption(
+                value: FinanceComposerMode.collectRepayment,
+                label: 'Collect Repayment',
+              ),
+              DaywellSegmentOption(
+                value: FinanceComposerMode.payBackDebt,
+                label: 'Pay Back Debt',
+              ),
+            ],
+          ),
         ],
         if (_validationError != null) ...[
           SizedBox(height: metrics.spacingCompact),
@@ -1276,7 +2221,7 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
           ),
         ],
         SizedBox(height: metrics.spacingCompact),
-        if (accounts.isEmpty)
+        if (showNoAccountsBanner)
           DaywellStatusBanner.finance(
             title: 'No Eligible Active ETB Accounts Available',
             message: _mode == FinanceComposerMode.transfer
@@ -1285,37 +2230,125 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
             tone: DaywellStatusTone.warning,
           )
         else ...[
-          _buildAmountSection(
-            context,
-            mySharePreviewCents: mySharePreviewCents,
-            theirSharePreviewCents: theirSharePreviewCents,
-          ),
-          SizedBox(height: metrics.spacingCompact),
-          _buildAccountsAndCategorySection(
-            context,
-            state: state,
-            accounts: accounts,
-            categoryItems: categoryItems,
-          ),
-          if (_modeUsesFee) ...[
+          if (!_isEditing && _mode == FinanceComposerMode.expense) ...[
+            _buildExpenseFundingMethodSection(context),
             SizedBox(height: metrics.spacingCompact),
-            _buildFeeSection(
+          ],
+          if (_isRepaymentMode) ...[
+            _buildDebtPartyAndAllocationSection(
+              context,
+              state: state,
+              eligiblePartyOptions: eligiblePartyOptions,
+              liveSnapshot: liveDebtSnapshot,
+              liveWarning: liveDebtWarning,
+              amountCents: mySharePreviewCents,
+              amountNoun: 'repayment',
+            ),
+            SizedBox(height: metrics.spacingCompact),
+            _buildAmountSection(
               context,
               mySharePreviewCents: mySharePreviewCents,
+              theirSharePreviewCents: theirSharePreviewCents,
+              eligibleTotalCents: liveDebtSnapshot?.totalEligibleCents,
+            ),
+            SizedBox(height: metrics.spacingCompact),
+            _buildRepaymentAccountSection(
+              context,
+              state: state,
+              accounts: accounts,
+            ),
+            SizedBox(height: metrics.spacingCompact),
+            _buildRepaymentInterestAndFeeSection(
+              context,
               feeCategoryItems: feeCategoryItems,
             ),
-          ],
-          if (_modeUsesParty) ...[
+            SizedBox(height: metrics.spacingCompact),
+            _buildRepaymentSummarySection(
+              context,
+              liveSnapshot: liveDebtSnapshot,
+            ),
+            SizedBox(height: metrics.spacingCompact),
+            _buildDetailsAndDatesSection(context),
+          ] else if (_isReceivableExpenseMode) ...[
+            _buildDebtPartyAndAllocationSection(
+              context,
+              state: state,
+              eligiblePartyOptions: eligiblePartyOptions,
+              liveSnapshot: liveDebtSnapshot,
+              liveWarning: liveDebtWarning,
+              amountCents: mySharePreviewCents,
+              amountNoun: 'expense',
+            ),
+            SizedBox(height: metrics.spacingCompact),
+            _buildAmountSection(
+              context,
+              mySharePreviewCents: mySharePreviewCents,
+              theirSharePreviewCents: theirSharePreviewCents,
+              eligibleTotalCents: liveDebtSnapshot?.totalEligibleCents,
+            ),
+            SizedBox(height: metrics.spacingCompact),
+            _buildCategoryOnlySection(context, categoryItems: categoryItems),
+            SizedBox(height: metrics.spacingCompact),
+            _buildNonCashExpenseSummarySection(
+              context,
+              state: state,
+              amountCents: mySharePreviewCents,
+              liveSnapshot: liveDebtSnapshot,
+            ),
+            SizedBox(height: metrics.spacingCompact),
+            _buildDetailsAndDatesSection(context),
+          ] else if (_isThirdPartyExpenseMode) ...[
+            _buildAmountSection(
+              context,
+              mySharePreviewCents: mySharePreviewCents,
+              theirSharePreviewCents: theirSharePreviewCents,
+            ),
+            SizedBox(height: metrics.spacingCompact),
+            _buildCategoryOnlySection(context, categoryItems: categoryItems),
             SizedBox(height: metrics.spacingCompact),
             _buildPartySection(context, activeParties: activeParties),
+            SizedBox(height: metrics.spacingCompact),
+            _buildNonCashExpenseSummarySection(
+              context,
+              state: state,
+              amountCents: mySharePreviewCents,
+              liveSnapshot: null,
+            ),
+            SizedBox(height: metrics.spacingCompact),
+            _buildDetailsAndDatesSection(context),
+          ] else ...[
+            _buildAmountSection(
+              context,
+              mySharePreviewCents: mySharePreviewCents,
+              theirSharePreviewCents: theirSharePreviewCents,
+            ),
+            SizedBox(height: metrics.spacingCompact),
+            _buildAccountsAndCategorySection(
+              context,
+              state: state,
+              accounts: accounts,
+              categoryItems: categoryItems,
+            ),
+            if (_modeUsesFee) ...[
+              SizedBox(height: metrics.spacingCompact),
+              _buildFeeSection(
+                context,
+                mySharePreviewCents: mySharePreviewCents,
+                feeCategoryItems: feeCategoryItems,
+              ),
+            ],
+            if (_modeUsesParty) ...[
+              SizedBox(height: metrics.spacingCompact),
+              _buildPartySection(context, activeParties: activeParties),
+            ],
+            SizedBox(height: metrics.spacingCompact),
+            _buildDetailsAndDatesSection(context),
           ],
-          SizedBox(height: metrics.spacingCompact),
-          _buildDetailsAndDatesSection(context),
         ],
       ],
     );
 
-    final Widget? stickyFooter = accounts.isEmpty
+    final Widget? stickyFooter = showNoAccountsBanner
         ? null
         : Container(
             decoration: BoxDecoration(
@@ -1339,7 +2372,11 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
               size: DaywellFinanceButtonSize.large,
               isLoading: _isSaving,
               fullWidth: true,
-              onPressed: (_isSaving || _didSubmit) ? null : _submit,
+              onPressed: (_isSaving ||
+                      _didSubmit ||
+                      hasNoEligibleLoansForSubmit)
+                  ? null
+                  : _submit,
             ),
           );
 
@@ -1426,39 +2463,146 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     );
   }
 
+  String? _buildLiveDebtStateWarning(_ComposerEligibleDebtSnapshot? liveDebt) {
+    if (!_usesDebtAllocation || _partyId == null || liveDebt == null) {
+      return null;
+    }
+    final liveDebtIds = {for (final row in liveDebt.rows) row.debt.id};
+    final hadEditedRemovedLoan = _manualAllocCtrls.entries.any(
+      (entry) =>
+          !liveDebtIds.contains(entry.key) &&
+          entry.value.text.trim().isNotEmpty,
+    );
+    if (hadEditedRemovedLoan) {
+      return 'One or more loans you allocated to were settled, voided, or became ineligible. Review the remaining loans before confirming.';
+    }
+    final lostInitialLoan =
+        _initialEligibleDebtIds.any((id) => !liveDebtIds.contains(id));
+    final balanceChanged = liveDebt.rows.any(
+      (row) =>
+          _initialEligibleOutstandingById.containsKey(row.debt.id) &&
+          _initialEligibleOutstandingById[row.debt.id] != row.outstandingCents,
+    );
+    final addedNewLoan = liveDebt.rows.any(
+      (row) => !_initialEligibleDebtIds.contains(row.debt.id),
+    );
+    if (lostInitialLoan || balanceChanged) {
+      return 'Eligible loan balances changed while this sheet was open. Review the updated amounts before confirming.';
+    }
+    if (addedNewLoan) {
+      return 'A new eligible loan was added while this sheet was open. Review the updated list before confirming.';
+    }
+    return null;
+  }
+
+  Widget _buildExpenseFundingMethodSection(BuildContext context) {
+    return DaywellGroupedSection(
+      title: 'Funding Method',
+      children: [
+        DaywellDropdownField<ExpenseFundingMethod>.finance(
+          style: DaywellFinanceDropdownStyle.borderless,
+          label: 'How was this expense funded?',
+          leadingIcon: DaywellIcons.wallet,
+          value: _expenseFundingMethod,
+          items: const [
+            DropdownMenuItem(
+              value: ExpenseFundingMethod.myAccount,
+              child: Text(
+                'Paid from my account',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            DropdownMenuItem(
+              value: ExpenseFundingMethod.fromReceivable,
+              child: Text(
+                "Funded from someone's receivable",
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            DropdownMenuItem(
+              value: ExpenseFundingMethod.paidByOther,
+              child: Text(
+                'Paid by another person',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+          onChanged: (val) {
+            if (val != null) _switchExpenseFundingMethod(val);
+          },
+        ),
+      ],
+    );
+  }
+
   Widget _buildAmountSection(
     BuildContext context, {
     required int mySharePreviewCents,
     required int theirSharePreviewCents,
+    int? eligibleTotalCents,
   }) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
     final hasSplitTotals = _mode == FinanceComposerMode.split &&
         (mySharePreviewCents > 0 || theirSharePreviewCents > 0);
     final totalPaidCents = mySharePreviewCents + theirSharePreviewCents;
+    final amountLabel = switch (_mode) {
+      FinanceComposerMode.split => 'My Share Amount (ETB)',
+      FinanceComposerMode.collectRepayment =>
+        'Principal Collected (ETB)',
+      FinanceComposerMode.payBackDebt => 'Principal Repaid (ETB)',
+      _ => 'Amount (ETB)',
+    };
+
+    Widget? footer;
+    if (hasSplitTotals) {
+      footer = Text(
+        'Total Paid: ${FinanceUiFormatters.formatEtbCents(totalPaidCents)}',
+        style: DaywellTypography.withTabularFigures(
+          DaywellTypography.footnote(color: semantic.labelSecondary),
+        ).copyWith(fontWeight: FontWeight.w600),
+      );
+    } else if (_usesDebtAllocation &&
+        eligibleTotalCents != null &&
+        eligibleTotalCents > 0) {
+      footer = Wrap(
+        spacing: metrics.spacingSm,
+        runSpacing: metrics.spacingXxs,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            'Eligible balance: '
+            '${FinanceUiFormatters.formatEtbCents(eligibleTotalCents)}',
+            style: DaywellTypography.withTabularFigures(
+              DaywellTypography.footnote(color: semantic.labelSecondary),
+            ).copyWith(fontWeight: FontWeight.w600),
+          ),
+          DaywellButton.finance(
+            label: 'Use Full Balance',
+            variant: DaywellFinanceButtonVariant.plain,
+            size: DaywellFinanceButtonSize.small,
+            onPressed: () {
+              _amountCtrl.text =
+                  FinanceUiFormatters.formatCentsAsInput(eligibleTotalCents);
+            },
+          ),
+        ],
+      );
+    }
 
     return DaywellGroupedSection(
-      title: 'Amount',
+      title: _isRepaymentMode ? 'Principal' : 'Amount',
       headerTrailing: FinanceAmountText(
         text: FinanceUiFormatters.formatEtbCents(mySharePreviewCents),
         tone: _amountToneForMode(),
         isProminent: true,
       ),
-      footer: hasSplitTotals
-          ? Text(
-              'Total Paid: ${FinanceUiFormatters.formatEtbCents(totalPaidCents)}',
-              style: DaywellTypography.withTabularFigures(
-                DaywellTypography.footnote(color: semantic.labelSecondary),
-              ).copyWith(fontWeight: FontWeight.w600),
-            )
-          : null,
+      footer: footer,
       children: [
         DaywellTextField.finance(
           style: DaywellFinanceTextFieldStyle.borderless,
           controller: _amountCtrl,
-          label: _mode == FinanceComposerMode.split
-              ? 'My Share Amount (ETB)'
-              : 'Amount (ETB)',
+          label: amountLabel,
           hintText: '0.00',
           isRequired: true,
           prefix: Padding(
@@ -1491,6 +2635,618 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
             ),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
           ),
+      ],
+    );
+  }
+
+  Widget _buildCategoryOnlySection(
+    BuildContext context, {
+    required List<DropdownMenuItem<String>> categoryItems,
+  }) {
+    return DaywellGroupedSection(
+      title: 'Category',
+      children: [
+        DaywellDropdownField<String>.finance(
+          style: DaywellFinanceDropdownStyle.borderless,
+          label: 'Category',
+          leadingIcon: DaywellIcons.category,
+          value: categoryItems.any((i) => i.value == _categoryId)
+              ? _categoryId
+              : (categoryItems.isNotEmpty ? categoryItems.first.value : null),
+          items: categoryItems,
+          onChanged: (val) => setState(() => _categoryId = val),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDebtPartyAndAllocationSection(
+    BuildContext context, {
+    required FinanceModuleState state,
+    required List<_ComposerEligiblePartyOption> eligiblePartyOptions,
+    required _ComposerEligibleDebtSnapshot? liveSnapshot,
+    required String? liveWarning,
+    required int amountCents,
+    required String amountNoun,
+  }) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final isReceivable = _activeDebtType == DebtType.receivable;
+    final selectedPartyName = _partyId == null
+        ? null
+        : state.parties.where((p) => p.id == _partyId).firstOrNull?.name;
+    final rows = liveSnapshot?.rows ?? const <_ComposerEligibleDebtRow>[];
+    final totalEligibleCents = liveSnapshot?.totalEligibleCents ?? 0;
+
+    final partyDropdownItems = <DropdownMenuItem<String>>[
+      for (final opt in eligiblePartyOptions)
+        DropdownMenuItem(
+          value: opt.party.id,
+          child: Text(
+            '${opt.party.name} '
+            '(${FinanceUiFormatters.formatEtbCents(opt.snapshot.totalEligibleCents)})',
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      if (_partyId != null &&
+          !eligiblePartyOptions.any((o) => o.party.id == _partyId))
+        DropdownMenuItem(
+          value: _partyId,
+          child: Text(
+            '${selectedPartyName ?? 'Selected person'} (0.00 ETB)',
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+    ];
+
+    MultiDebtSettlementPlan? oldestFirstPlan;
+    String? oldestFirstError;
+    if (_allocationStrategy == DebtAllocationStrategy.oldestFirst &&
+        _partyId != null &&
+        rows.isNotEmpty &&
+        amountCents > 0) {
+      try {
+        oldestFirstPlan = DoubleEntryEngine.planDebtSettlementAllocations(
+          partyId: _partyId!,
+          debtType: _activeDebtType,
+          repaymentPrincipalCents: amountCents,
+          debts: state.debts,
+          entries: state.journalEntries,
+          postings: state.postings,
+          accounts: state.accounts,
+          existingAllocations: state.settlementAllocations,
+          strategy: DebtAllocationStrategy.oldestFirst,
+        );
+      } on DoubleEntryValidationError catch (e) {
+        oldestFirstError = e.message;
+      }
+    }
+
+    var manualAllocatedTotal = 0;
+    var hasManualInvalid = false;
+    final manualErrors = <String, String>{};
+    for (final row in rows) {
+      final raw = _controllerForDebt(row.debt.id).text.trim();
+      if (raw.isEmpty) continue;
+      final parsed = FinanceUiFormatters.parseEtbToCents(raw);
+      if (parsed == null || parsed < 0) {
+        manualErrors[row.debt.id] = 'Enter a valid amount.';
+        hasManualInvalid = true;
+        continue;
+      }
+      if (parsed == 0) continue;
+      if (parsed > row.outstandingCents) {
+        manualErrors[row.debt.id] =
+            'Exceeds ${FinanceUiFormatters.formatEtbCents(row.outstandingCents)} remaining.';
+        hasManualInvalid = true;
+      }
+      manualAllocatedTotal += parsed;
+    }
+    final manualRemainderCents = amountCents - manualAllocatedTotal;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (liveWarning != null) ...[
+          DaywellStatusBanner.finance(
+            message: liveWarning,
+            tone: DaywellStatusTone.warning,
+            liveRegion: true,
+          ),
+          SizedBox(height: metrics.spacingSm),
+        ],
+        if (liveSnapshot?.planWarning != null) ...[
+          DaywellStatusBanner.finance(
+            message: liveSnapshot!.planWarning!,
+            tone: DaywellStatusTone.error,
+          ),
+          SizedBox(height: metrics.spacingSm),
+        ],
+        if (partyDropdownItems.isEmpty)
+          DaywellStatusBanner.finance(
+            title: isReceivable
+                ? 'No Outstanding Receivables'
+                : 'No Outstanding Payables',
+            message: isReceivable
+                ? 'Record a loan out or split expense first before collecting or offsetting a receivable.'
+                : 'Record a loan in or third-party paid expense first before paying back a debt.',
+            tone: DaywellStatusTone.warning,
+          )
+        else ...[
+          DaywellGroupedSection(
+            title: isReceivable ? 'Person & Receivables' : 'Person & Payables',
+            children: [
+              DaywellDropdownField<String>.finance(
+                style: DaywellFinanceDropdownStyle.borderless,
+                label: isReceivable ? 'Who owes you?' : 'Who do you owe?',
+                leadingIcon: DaywellIcons.people,
+                value: _partyId,
+                items: partyDropdownItems,
+                onChanged: (val) {
+                  if (val == null || val == _partyId) return;
+                  setState(() {
+                    _partyId = val;
+                    _validationError = null;
+                    _clearManualAllocations();
+                    _syncAllocationBaseline(state, forceReset: true);
+                  });
+                },
+              ),
+              if (rows.isNotEmpty)
+                Padding(
+                  padding: EdgeInsets.all(metrics.spacingCompact),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      DaywellSegmentedControl<DebtAllocationStrategy>.finance(
+                        semanticLabel: 'Loan allocation strategy',
+                        options: const [
+                          DaywellSegmentOption(
+                            value: DebtAllocationStrategy.oldestFirst,
+                            label: 'Oldest First',
+                          ),
+                          DaywellSegmentOption(
+                            value: DebtAllocationStrategy.manual,
+                            label: 'Manual',
+                          ),
+                        ],
+                        selectedValue: _allocationStrategy,
+                        onChanged: (next) {
+                          if (next == _allocationStrategy) return;
+                          setState(() {
+                            _allocationStrategy = next;
+                            _validationError = null;
+                          });
+                        },
+                      ),
+                      SizedBox(height: metrics.spacingSm),
+                      if (_allocationStrategy ==
+                          DebtAllocationStrategy.oldestFirst) ...[
+                        if (oldestFirstError != null)
+                          Text(
+                            oldestFirstError,
+                            style: DaywellTypography.footnote(
+                              color: semantic.error,
+                            ),
+                          )
+                        else if (oldestFirstPlan != null) ...[
+                          for (final alloc in oldestFirstPlan.allocations)
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                vertical: metrics.spacingXxs,
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${alloc.originOccurrenceDate} · '
+                                      '${alloc.debt.description ?? 'Loan'}',
+                                      style: DaywellTypography.footnote(
+                                        color: semantic.labelPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(width: metrics.spacingXs),
+                                  Text(
+                                    '${FinanceUiFormatters.formatEtbCents(alloc.allocatedCents)} '
+                                    '(rem ${FinanceUiFormatters.formatEtbCents(alloc.remainingOutstandingAfterCents)})',
+                                    style: DaywellTypography.withTabularFigures(
+                                      DaywellTypography.footnote(
+                                        color: semantic.labelSecondary,
+                                      ),
+                                    ).copyWith(fontWeight: FontWeight.w600),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ] else ...[
+                          for (final row in rows)
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                vertical: metrics.spacingXxs,
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${row.originDate} · '
+                                      '${row.debt.description ?? 'Loan'}',
+                                      style: DaywellTypography.footnote(
+                                        color: semantic.labelPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(width: metrics.spacingXs),
+                                  Text(
+                                    FinanceUiFormatters.formatEtbCents(
+                                      row.outstandingCents,
+                                    ),
+                                    style: DaywellTypography.withTabularFigures(
+                                      DaywellTypography.footnote(
+                                        color: semantic.labelSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          SizedBox(height: metrics.spacingXxs),
+                          Text(
+                            'Enter the $amountNoun amount to preview oldest-first allocation '
+                            '(total eligible ${FinanceUiFormatters.formatEtbCents(totalEligibleCents)}).',
+                            style: DaywellTypography.footnote(
+                              color: semantic.labelSecondary,
+                            ),
+                          ),
+                        ],
+                      ] else ...[
+                        for (final row in rows)
+                          Padding(
+                            padding: EdgeInsets.only(bottom: metrics.spacingXs),
+                            child: DaywellTextField.finance(
+                              style: DaywellFinanceTextFieldStyle.borderless,
+                              controller: _controllerForDebt(row.debt.id),
+                              label:
+                                  '${row.originDate} · ${row.debt.description ?? 'Loan'}',
+                              helperText:
+                                  'Remaining: ${FinanceUiFormatters.formatEtbCents(row.outstandingCents)}',
+                              errorText: manualErrors[row.debt.id],
+                              hintText: '0.00',
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                decimal: true,
+                              ),
+                            ),
+                          ),
+                        Text(
+                          hasManualInvalid
+                              ? 'Fix invalid per-loan allocations above.'
+                              : manualRemainderCents == 0 && amountCents > 0
+                                  ? 'Allocated: ${FinanceUiFormatters.formatEtbCents(manualAllocatedTotal)} (exact match)'
+                                  : manualRemainderCents > 0
+                                      ? 'Allocated: ${FinanceUiFormatters.formatEtbCents(manualAllocatedTotal)} · Remaining to assign: ${FinanceUiFormatters.formatEtbCents(manualRemainderCents)}'
+                                      : 'Over-allocated by ${FinanceUiFormatters.formatEtbCents(-manualRemainderCents)}',
+                          style: DaywellTypography.withTabularFigures(
+                            DaywellTypography.footnote(
+                              color: (hasManualInvalid ||
+                                      manualRemainderCents < 0)
+                                  ? semantic.error
+                                  : (manualRemainderCents == 0 &&
+                                          amountCents > 0)
+                                      ? semantic.income
+                                      : semantic.labelSecondary,
+                            ),
+                          ).copyWith(fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+            ],
+          ),
+          if (rows.isEmpty) ...[
+            SizedBox(height: metrics.spacingSm),
+            DaywellStatusBanner.finance(
+              message: isReceivable
+                  ? 'No eligible outstanding receivables remain for this person.'
+                  : 'No eligible outstanding payables remain for this person.',
+              tone: DaywellStatusTone.warning,
+            ),
+          ],
+        ],
+      ],
+    );
+  }
+
+  Widget _buildRepaymentAccountSection(
+    BuildContext context, {
+    required FinanceModuleState state,
+    required List<AccountModel> accounts,
+  }) {
+    final metrics = context.daywellMetrics;
+    final hasSelected =
+        _accountId != null && accounts.any((a) => a.id == _accountId);
+    final effectiveId = hasSelected ? _accountId : null;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_accountWasInvalidated && effectiveId == null) ...[
+          const DaywellStatusBanner.finance(
+            message:
+                'The previously selected account is no longer available. Choose an active ETB account to continue.',
+            tone: DaywellStatusTone.warning,
+          ),
+          SizedBox(height: metrics.spacingSm),
+        ],
+        DaywellGroupedSection(
+          title: 'Account',
+          children: [
+            DaywellDropdownField<String>.finance(
+              style: DaywellFinanceDropdownStyle.borderless,
+              label: _primaryAccountLabel(),
+              hintText: 'Select account',
+              leadingIcon: DaywellIcons.wallet,
+              value: effectiveId,
+              items: [
+                for (final a in accounts)
+                  DropdownMenuItem(
+                    value: a.id,
+                    child: Text(
+                      _accountItemLabel(state, a),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: (val) => setState(() {
+                _accountId = val;
+                _accountWasInvalidated = false;
+                _validationError = null;
+              }),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRepaymentInterestAndFeeSection(
+    BuildContext context, {
+    required List<DropdownMenuItem<String>> feeCategoryItems,
+  }) {
+    final semantic = context.daywellColors;
+    final isReceivable = _mode == FinanceComposerMode.collectRepayment;
+    final helperNote = isReceivable
+        ? 'Fee remains your personal expense and reduces net cash received.'
+        : 'Fee remains your personal expense and does not reduce debt principal.';
+
+    return DaywellGroupedSection(
+      title: 'Interest & Bank Fee',
+      footer: Text(
+        helperNote,
+        style: DaywellTypography.footnote(color: semantic.labelSecondary),
+      ),
+      children: [
+        DaywellTextField.finance(
+          style: DaywellFinanceTextFieldStyle.borderless,
+          controller: _interestCtrl,
+          label: isReceivable
+              ? 'Interest Received (ETB, optional)'
+              : 'Interest Paid (ETB, optional)',
+          hintText: '0.00',
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          textInputAction: TextInputAction.next,
+        ),
+        DaywellTextField.finance(
+          style: DaywellFinanceTextFieldStyle.borderless,
+          controller: _feeCtrl,
+          label: 'Bank / Service Fee (ETB, optional)',
+          hintText: '0.00',
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        ),
+        if (_showFeeCategory)
+          DaywellDropdownField<String>.finance(
+            style: DaywellFinanceDropdownStyle.borderless,
+            label: 'Fee Category',
+            leadingIcon: DaywellIcons.receipt,
+            value: feeCategoryItems.any((i) => i.value == _feeCategoryId)
+                ? _feeCategoryId
+                : (feeCategoryItems.isNotEmpty
+                    ? feeCategoryItems.first.value
+                    : null),
+            items: feeCategoryItems,
+            onChanged: (val) => setState(() => _feeCategoryId = val),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildRepaymentSummarySection(
+    BuildContext context, {
+    required _ComposerEligibleDebtSnapshot? liveSnapshot,
+  }) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final isReceivable = _mode == FinanceComposerMode.collectRepayment;
+    final breakdown = _evaluateComposerCashSettlementBreakdown(
+      principalRaw: _amountCtrl.text,
+      interestRaw: _interestCtrl.text,
+      feeRaw: _feeCtrl.text,
+      isReceivable: isReceivable,
+    );
+    final p = breakdown.principalCents ?? 0;
+    final i = breakdown.interestCents ?? 0;
+    final f = breakdown.feeCents ?? 0;
+    final net = breakdown.netCashMovedCents;
+    final afterEligible = liveSnapshot != null
+        ? (liveSnapshot.totalEligibleCents - p)
+        : null;
+
+    return DaywellGroupedSection(
+      title: 'Summary',
+      children: [
+        Padding(
+          padding: EdgeInsets.all(metrics.spacingCompact),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _buildSummaryRow(
+                context,
+                label: isReceivable
+                    ? 'Receivable principal reduced'
+                    : 'Payable principal reduced',
+                value: FinanceUiFormatters.formatEtbCents(p),
+              ),
+              if (i > 0) ...[
+                SizedBox(height: metrics.spacingXxs),
+                _buildSummaryRow(
+                  context,
+                  label: isReceivable ? 'Interest income' : 'Interest expense',
+                  value: FinanceUiFormatters.formatEtbCents(i),
+                ),
+              ],
+              if (f > 0) ...[
+                SizedBox(height: metrics.spacingXxs),
+                _buildSummaryRow(
+                  context,
+                  label: 'Fee (your personal expense)',
+                  value: FinanceUiFormatters.formatEtbCents(f),
+                ),
+              ],
+              if (afterEligible != null && afterEligible >= 0 && p > 0) ...[
+                SizedBox(height: metrics.spacingXxs),
+                _buildSummaryRow(
+                  context,
+                  label: 'Remaining balance after',
+                  value: FinanceUiFormatters.formatEtbCents(afterEligible),
+                ),
+              ],
+              if (breakdown.feeExceedsIncomingError != null) ...[
+                SizedBox(height: metrics.spacingXs),
+                Text(
+                  breakdown.feeExceedsIncomingError!,
+                  style: DaywellTypography.footnote(color: semantic.error),
+                ),
+              ] else if (net != null) ...[
+                SizedBox(height: metrics.spacingXs),
+                _buildSummaryRow(
+                  context,
+                  label: isReceivable
+                      ? 'Net cash received'
+                      : 'Total cash paid',
+                  value: FinanceUiFormatters.formatEtbCents(net),
+                  emphasize: true,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildNonCashExpenseSummarySection(
+    BuildContext context, {
+    required FinanceModuleState state,
+    required int amountCents,
+    required _ComposerEligibleDebtSnapshot? liveSnapshot,
+  }) {
+    final semantic = context.daywellColors;
+    final metrics = context.daywellMetrics;
+    final isReceivableFunded = _isReceivableExpenseMode;
+    final afterRemaining = (isReceivableFunded && liveSnapshot != null)
+        ? liveSnapshot.totalEligibleCents - amountCents
+        : null;
+    final catName = DoubleEntryEngine.resolveCategoryDisplayName(
+      state.categories,
+      _categoryId,
+    );
+
+    return DaywellGroupedSection(
+      title: 'Accounting Summary',
+      children: [
+        Padding(
+          padding: EdgeInsets.all(metrics.spacingCompact),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    DaywellIcons.info,
+                    size: DaywellIconSize.sm,
+                    color: semantic.tint,
+                  ),
+                  SizedBox(width: metrics.spacingXs),
+                  Expanded(
+                    child: Text(
+                      isReceivableFunded
+                          ? 'No cash moves from any account. Records an expense in $catName and reduces the selected receivable.'
+                          : 'No cash moves from any account. Records an expense in $catName and creates a payable owed to the person who paid.',
+                      style: DaywellTypography.footnote(
+                        color: semantic.labelPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (amountCents > 0) ...[
+                SizedBox(height: metrics.spacingXs),
+                _buildSummaryRow(
+                  context,
+                  label: 'Expense recognized ($catName)',
+                  value: FinanceUiFormatters.formatEtbCents(amountCents),
+                  emphasize: true,
+                ),
+                SizedBox(height: metrics.spacingXxs),
+                _buildSummaryRow(
+                  context,
+                  label: isReceivableFunded
+                      ? 'Receivable reduced'
+                      : 'New payable created',
+                  value: FinanceUiFormatters.formatEtbCents(amountCents),
+                ),
+                if (afterRemaining != null && afterRemaining >= 0) ...[
+                  SizedBox(height: metrics.spacingXxs),
+                  _buildSummaryRow(
+                    context,
+                    label: 'Remaining receivable after',
+                    value: FinanceUiFormatters.formatEtbCents(afterRemaining),
+                  ),
+                ],
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSummaryRow(
+    BuildContext context, {
+    required String label,
+    required String value,
+    bool emphasize = false,
+  }) {
+    final semantic = context.daywellColors;
+    final style = DaywellTypography.withTabularFigures(
+      emphasize
+          ? DaywellTypography.subhead(color: semantic.labelPrimary)
+              .copyWith(fontWeight: FontWeight.w700)
+          : DaywellTypography.footnote(color: semantic.labelSecondary),
+    );
+    return Row(
+      children: [
+        Expanded(child: Text(label, style: style)),
+        SizedBox(width: context.daywellMetrics.spacingXs),
+        Text(value, style: style),
       ],
     );
   }
@@ -1653,14 +3409,20 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     final useExisting = activeParties.isNotEmpty && !_showNewPartyField;
 
     return DaywellGroupedSection(
-      title: _mode == FinanceComposerMode.split ? 'Split With' : 'Counterparty',
+      title: _mode == FinanceComposerMode.split
+          ? 'Split With'
+          : _isThirdPartyExpenseMode
+              ? 'Who Paid?'
+              : 'Counterparty',
       children: [
         if (useExisting) ...[
           DaywellDropdownField<String>.finance(
             style: DaywellFinanceDropdownStyle.borderless,
             label: _mode == FinanceComposerMode.split
                 ? 'Split With (Person / Party)'
-                : 'Person / Counterparty',
+                : _isThirdPartyExpenseMode
+                    ? 'Paid By (Person / Party)'
+                    : 'Person / Counterparty',
             leadingIcon: DaywellIcons.people,
             value: activeParties.any((p) => p.id == _partyId)
                 ? _partyId
@@ -1797,86 +3559,87 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
             }
           },
         ),
-        Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: metrics.spacingMd,
-            vertical: metrics.spacingCompact,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Icon(
-                    DaywellIcons.time,
-                    size: DaywellIconSize.md,
-                    color: semantic.tint,
-                  ),
-                  SizedBox(width: metrics.spacingCompact),
-                  Expanded(
-                    child: Text(
-                      movementText,
-                      style: DaywellTypography.subhead(
-                        color: semantic.labelSecondary,
+        if (_modeUsesMovementDate)
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: metrics.spacingMd,
+              vertical: metrics.spacingCompact,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Icon(
+                      DaywellIcons.time,
+                      size: DaywellIconSize.md,
+                      color: semantic.tint,
+                    ),
+                    SizedBox(width: metrics.spacingCompact),
+                    Expanded(
+                      child: Text(
+                        movementText,
+                        style: DaywellTypography.subhead(
+                          color: semantic.labelSecondary,
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-              SizedBox(height: metrics.spacingXs),
-              Wrap(
-                spacing: metrics.spacingSm,
-                runSpacing: metrics.spacingXs,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if (_isMovementDateSynced)
-                    DaywellButton.finance(
-                      label: 'Separate Movement Date',
-                      variant: DaywellFinanceButtonVariant.plain,
-                      size: DaywellFinanceButtonSize.small,
-                      onPressed: () {
-                        setState(() {
-                          _isMovementDateSynced = false;
-                          _movementDate = _selectedDate;
-                        });
-                      },
-                    )
-                  else ...[
-                    DaywellButton.finance(
-                      label: 'Pick Movement Date',
-                      variant: DaywellFinanceButtonVariant.plain,
-                      size: DaywellFinanceButtonSize.small,
-                      onPressed: () async {
-                        final picked =
-                            await FinanceUiFormatters.pickCalendarDate(
-                          context,
-                          initialDate: _movementDate,
-                          scopeToFinance: true,
-                        );
-                        if (picked != null && mounted) {
-                          setState(() => _movementDate = picked);
-                        }
-                      },
-                    ),
-                    DaywellButton.finance(
-                      label: 'Sync to Occurrence',
-                      variant: DaywellFinanceButtonVariant.plain,
-                      size: DaywellFinanceButtonSize.small,
-                      onPressed: () {
-                        setState(() {
-                          _isMovementDateSynced = true;
-                          _movementDate = _selectedDate;
-                        });
-                      },
-                    ),
                   ],
-                ],
-              ),
-            ],
+                ),
+                SizedBox(height: metrics.spacingXs),
+                Wrap(
+                  spacing: metrics.spacingSm,
+                  runSpacing: metrics.spacingXs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (_isMovementDateSynced)
+                      DaywellButton.finance(
+                        label: 'Separate Movement Date',
+                        variant: DaywellFinanceButtonVariant.plain,
+                        size: DaywellFinanceButtonSize.small,
+                        onPressed: () {
+                          setState(() {
+                            _isMovementDateSynced = false;
+                            _movementDate = _selectedDate;
+                          });
+                        },
+                      )
+                    else ...[
+                      DaywellButton.finance(
+                        label: 'Pick Movement Date',
+                        variant: DaywellFinanceButtonVariant.plain,
+                        size: DaywellFinanceButtonSize.small,
+                        onPressed: () async {
+                          final picked =
+                              await FinanceUiFormatters.pickCalendarDate(
+                            context,
+                            initialDate: _movementDate,
+                            scopeToFinance: true,
+                          );
+                          if (picked != null && mounted) {
+                            setState(() => _movementDate = picked);
+                          }
+                        },
+                      ),
+                      DaywellButton.finance(
+                        label: 'Sync to Occurrence',
+                        variant: DaywellFinanceButtonVariant.plain,
+                        size: DaywellFinanceButtonSize.small,
+                        onPressed: () {
+                          setState(() {
+                            _isMovementDateSynced = true;
+                            _movementDate = _selectedDate;
+                          });
+                        },
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
       ],
     );
   }

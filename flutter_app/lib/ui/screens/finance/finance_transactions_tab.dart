@@ -1687,6 +1687,16 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
             label: 'Borrow',
             icon: DaywellIcons.arrowDown,
           ),
+          DaywellMenuAction<FinanceComposerMode>(
+            value: FinanceComposerMode.collectRepayment,
+            label: 'Collect Repayment',
+            icon: DaywellIcons.handshake,
+          ),
+          DaywellMenuAction<FinanceComposerMode>(
+            value: FinanceComposerMode.payBackDebt,
+            label: 'Pay Back Debt',
+            icon: DaywellIcons.arrowUp,
+          ),
         ],
       );
     } finally {

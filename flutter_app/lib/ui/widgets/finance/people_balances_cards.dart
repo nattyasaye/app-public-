@@ -1446,7 +1446,8 @@ class _PersonDetailContentState extends State<PersonDetailContent> {
               summary.grossReceivablesCents,
             ),
             count: theyOweMe.length,
-            actionLabel: onCollectRepayment != null ? 'Collect Repayment' : null,
+            actionLabel:
+                onCollectRepayment != null ? 'Collect Repayment' : null,
             actionKey: const ValueKey<String>('pb_collect_repayment_btn'),
             onActionPressed: onCollectRepayment,
           ),

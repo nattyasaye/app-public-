@@ -107,8 +107,7 @@ String _firstExpenseCategoryId(FinanceController controller) {
 void main() {
   setUpAll(configureSqliteForHostTests);
 
-  group('Stage 2B — People & Balances Multi-Loan & Expense UI Integration',
-      () {
+  group('Stage 2B — People & Balances Multi-Loan & Expense UI Integration', () {
     testWidgets(
       '1. Consolidated person balances keep receivables & payables separate, preserve loan reasons, and show Partially Settled badge',
       (WidgetTester tester) async {

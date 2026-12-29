@@ -936,7 +936,8 @@ void main() {
         expect(
           tester
               .widget<DaywellTextField>(
-                find.byKey(const ValueKey<String>('pb_multi_settle_amount_field')),
+                find.byKey(
+                    const ValueKey<String>('pb_multi_settle_amount_field')),
               )
               .enabled,
           isTrue,
@@ -990,7 +991,8 @@ void main() {
         expect(
           tester
               .widget<DaywellButton>(
-                find.byKey(const ValueKey<String>('pb_multi_settle_submit_btn')),
+                find.byKey(
+                    const ValueKey<String>('pb_multi_settle_submit_btn')),
               )
               .onPressed,
           isNull,
@@ -1052,7 +1054,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(
           find.descendant(
-            of: find.byKey(const ValueKey<String>('pb_cash_settle_breakdown_card')),
+            of: find
+                .byKey(const ValueKey<String>('pb_cash_settle_breakdown_card')),
             matching: find.text('Invalid amount'),
           ),
           findsOneWidget,
@@ -1065,7 +1068,8 @@ void main() {
         await tester.enterText(feeField, '100');
         await tester.pumpAndSettle();
         expect(
-          find.byKey(const ValueKey<String>('pb_cash_settle_fee_exceeds_banner')),
+          find.byKey(
+              const ValueKey<String>('pb_cash_settle_fee_exceeds_banner')),
           findsOneWidget,
         );
         expect(tester.widget<DaywellButton>(submitBtn).onPressed, isNull);
@@ -1102,7 +1106,8 @@ void main() {
         });
         await tester.pumpAndSettle();
         expect(
-          find.byKey(const ValueKey<String>('pb_cash_settle_ineligible_banner')),
+          find.byKey(
+              const ValueKey<String>('pb_cash_settle_ineligible_banner')),
           findsOneWidget,
         );
         expect(tester.widget<DaywellButton>(submitBtn).onPressed, isNull);
@@ -1215,7 +1220,8 @@ void main() {
             ctrl.emitOverride(badState);
             await tester.pumpAndSettle();
             expect(
-              find.byKey(const ValueKey<String>('pb_void_integrity_error_banner')),
+              find.byKey(
+                  const ValueKey<String>('pb_void_integrity_error_banner')),
               findsOneWidget,
             );
             expect(find.textContaining(issueSubstring), findsOneWidget);
@@ -1488,11 +1494,13 @@ void main() {
             expectedPartyId: '$pId ',
           );
           expect(
-            find.textContaining('Expected loan ID contains leading or trailing whitespace'),
+            find.textContaining(
+                'Expected loan ID contains leading or trailing whitespace'),
             findsOneWidget,
           );
           expect(
-            find.textContaining('Expected person ID contains leading or trailing whitespace'),
+            find.textContaining(
+                'Expected person ID contains leading or trailing whitespace'),
             findsOneWidget,
           );
           expect(tester.widget<DaywellButton>(confirmBtn).onPressed, isNull);
@@ -1619,10 +1627,12 @@ void main() {
             await tester.tap(find.text('Open ${caseData.$1.id}'));
             await tester.pumpAndSettle();
             expect(
-              find.byKey(const ValueKey<String>('pb_void_integrity_error_banner')),
+              find.byKey(
+                  const ValueKey<String>('pb_void_integrity_error_banner')),
               findsNothing,
             );
-            expect(tester.widget<DaywellButton>(confirmBtn).onPressed, isNotNull);
+            expect(
+                tester.widget<DaywellButton>(confirmBtn).onPressed, isNotNull);
             await tester.tap(find.text('Cancel'));
             await tester.pumpAndSettle();
           }
@@ -1653,7 +1663,8 @@ void main() {
           await tester.tap(find.text('Open ${expOffsetAlloc.id}'));
           await tester.pumpAndSettle();
           expect(
-            find.byKey(const ValueKey<String>('pb_void_integrity_error_banner')),
+            find.byKey(
+                const ValueKey<String>('pb_void_integrity_error_banner')),
             findsNothing,
           );
           expect(tester.widget<DaywellButton>(confirmBtn).onPressed, isNotNull);
@@ -1714,7 +1725,8 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(
-            find.byKey(const ValueKey<String>('pb_multi_live_state_warning_banner')),
+            find.byKey(
+                const ValueKey<String>('pb_multi_live_state_warning_banner')),
             findsOneWidget,
           );
           expect(

@@ -2398,9 +2398,9 @@ class DoubleEntryEngine {
                     accountById,
                   ) &&
                   _hasConsistentReceivableExpenseAllocations(
-                    settlementAllocs: allocationsBySettlementEntryId?[
-                            settleEntry.id] ??
-                        <SettlementAllocationModel>[alloc],
+                    settlementAllocs:
+                        allocationsBySettlementEntryId?[settleEntry.id] ??
+                            <SettlementAllocationModel>[alloc],
                     entryPostings: settlePostings,
                     accountById: accountById,
                     debtById: debtById,
@@ -5997,8 +5997,7 @@ class DoubleEntryEngine {
         'interestAccountId is required when interestCents > 0.',
       );
     }
-    if (feeCents > 0 &&
-        (feeAccountId == null || feeAccountId.trim().isEmpty)) {
+    if (feeCents > 0 && (feeAccountId == null || feeAccountId.trim().isEmpty)) {
       throw DoubleEntryValidationError(
         'feeAccountId is required when feeCents > 0.',
       );
@@ -8878,4 +8877,3 @@ class _EligibleDebtCandidate {
     required this.reconciledOutstandingCents,
   });
 }
-

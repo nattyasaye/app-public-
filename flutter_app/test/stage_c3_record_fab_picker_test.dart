@@ -218,7 +218,7 @@ void main() {
     );
 
     testWidgets(
-      '2. Picker shows exactly the 6 composer modes, excludes debt settlements, and dismisses via Cancel, barrier tap, and Android Back',
+      '2. Picker shows the 8 composer modes (6 original + Collect Repayment & Pay Back Debt) and dismisses via Cancel, barrier tap, and Android Back',
       (WidgetTester tester) async {
         await tester.binding.setSurfaceSize(const Size(393, 852));
         addTearDown(() => unawaited(tester.binding.setSurfaceSize(null)));
@@ -231,7 +231,7 @@ void main() {
 
         final fab = find.byKey(FinanceTransactionsTab.recordFabKey);
 
-        // Open and verify exact 6 options in order + excluded settlements.
+        // Open and verify exact 8 options in order (6 original + 2 repayment modes).
         await tester.tap(fab);
         await _settle(tester);
         final sheet = find.byType(BottomSheet);
@@ -245,6 +245,8 @@ void main() {
           'Split Expense',
           'Lend',
           'Borrow',
+          'Collect Repayment',
+          'Pay Back Debt',
         ];
         double prevTop = -1;
         for (final label in expectedLabels) {
@@ -254,14 +256,6 @@ void main() {
           expect(top, greaterThan(prevTop));
           prevTop = top;
         }
-        expect(
-          find.descendant(of: sheet, matching: find.text('Pay back debt')),
-          findsNothing,
-        );
-        expect(
-          find.descendant(of: sheet, matching: find.text('Collect repayment')),
-          findsNothing,
-        );
 
         // Dismiss via Cancel button.
         await tester.tap(
@@ -293,7 +287,7 @@ void main() {
     );
 
     testWidgets(
-      '3. Selecting each of the 6 picker modes opens FinanceComposerSheet with the exact matching FinanceComposerMode',
+      '3. Selecting each of the 8 picker modes opens FinanceComposerSheet with the exact matching FinanceComposerMode',
       (WidgetTester tester) async {
         await tester.binding.setSurfaceSize(const Size(393, 852));
         addTearDown(() => unawaited(tester.binding.setSurfaceSize(null)));
@@ -312,6 +306,11 @@ void main() {
           (label: 'Split Expense', mode: FinanceComposerMode.split),
           (label: 'Lend', mode: FinanceComposerMode.lend),
           (label: 'Borrow', mode: FinanceComposerMode.borrow),
+          (
+            label: 'Collect Repayment',
+            mode: FinanceComposerMode.collectRepayment,
+          ),
+          (label: 'Pay Back Debt', mode: FinanceComposerMode.payBackDebt),
         ];
 
         for (final entry in modeCases) {

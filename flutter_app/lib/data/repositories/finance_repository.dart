@@ -2584,8 +2584,7 @@ class DriftFinanceRepository implements IFinanceRepository {
       final entryRows = await _db.select(_db.journalEntriesTable).get();
       final postingRows = await _db.select(_db.postingsTable).get();
       final debtRows = await _db.select(_db.debtsTable).get();
-      final allocRows =
-          await _db.select(_db.settlementAllocationsTable).get();
+      final allocRows = await _db.select(_db.settlementAllocationsTable).get();
 
       final liveAccounts = accountRows.map(_mapAccountRow).toList();
       final liveEntries = entryRows.map(_mapJournalEntryRow).toList();
@@ -2860,8 +2859,7 @@ class DriftFinanceRepository implements IFinanceRepository {
       final entryRows = await _db.select(_db.journalEntriesTable).get();
       final postingRows = await _db.select(_db.postingsTable).get();
       final debtRows = await _db.select(_db.debtsTable).get();
-      final allocRows =
-          await _db.select(_db.settlementAllocationsTable).get();
+      final allocRows = await _db.select(_db.settlementAllocationsTable).get();
 
       final liveAccounts = accountRows.map(_mapAccountRow).toList();
       final liveCategories = categoryRows.map(_mapCategoryRow).toList();
