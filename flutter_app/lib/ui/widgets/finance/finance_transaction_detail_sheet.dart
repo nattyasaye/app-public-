@@ -1182,7 +1182,10 @@ class FinanceTransactionDetailSheet {
         ),
       );
     }
-    if (vm.interestCents > 0 && !vm.isMixedCurrency) {
+    if (vm.interestCents > 0 &&
+        !vm.isMixedCurrency &&
+        !(vm.transactionType == UnifiedTransactionType.cashSettlement &&
+            _showsFeeBreakdownCard(vm))) {
       rows.add(
         FinanceMetricRow(
           label: 'Interest',
@@ -1395,6 +1398,12 @@ class FinanceTransactionDetailSheet {
             value: formatVmCents(vm, vm.principalCents),
             padding: rowPadding,
           ),
+          if (vm.interestCents > 0)
+            FinanceMetricRow(
+              label: isOutflow ? 'Interest paid' : 'Interest received',
+              value: formatVmCents(vm, vm.interestCents),
+              padding: rowPadding,
+            ),
           FinanceMetricRow(
             label: _feeRowLabel('Your personal bank fee', vm),
             value: formatVmCents(vm, vm.feeCents),

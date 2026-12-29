@@ -328,9 +328,13 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
       final origin = resolution.origin;
       final originVm = origin.vm;
       final originTitle = originVm?.title ?? fallbackTitle;
+      final isThirdPartyPaidExpense =
+          debt.sourceType == DoubleEntryEngine.thirdPartyExpenseSourceType;
       final originKindLabel = debt.sourceType == 'opening_balance'
           ? 'Opening Balance'
-          : (debt.debtType == DebtType.receivable ? 'Lent' : 'Borrowed');
+          : isThirdPartyPaidExpense
+              ? 'Paid by other'
+              : (debt.debtType == DebtType.receivable ? 'Lent' : 'Borrowed');
       final int? originPortionIdx = (originVm != null && originVm.isManualSplit)
           ? origin.splitPortionIndex
           : null;
@@ -347,7 +351,7 @@ class _PeopleBalancesWorkspaceState extends State<PeopleBalancesWorkspace> {
           isSmsOriginated: isSms || (originVm?.isSmsDerived ?? false),
           isVoided: origin.isVoided,
           isCorrected: origin.wasCorrected,
-          isNonCash: false,
+          isNonCash: isThirdPartyPaidExpense,
           isDebtOnly: !origin.available || origin.resolvedEntryId == null,
           debtItem: item,
           resolvedEntryId: origin.available ? origin.resolvedEntryId : null,

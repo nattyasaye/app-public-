@@ -374,6 +374,7 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
   String? _feeCategoryId;
   String? _partyId;
   bool _accountWasInvalidated = false;
+  bool _partyWasInvalidated = false;
 
   String? _allocationBaselineKey;
   Set<String> _initialEligibleDebtIds = <String>{};
@@ -637,6 +638,20 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     }
   }
 
+  void _onFinanceStateChanged() {
+    if (!mounted || _isApplyingWidgetConfig) return;
+    if (!_isThirdPartyExpenseMode || _showNewPartyField) return;
+    if (_partyId == null) return;
+    final activeParties =
+        widget.controller.state.parties.where((p) => !p.isArchived);
+    if (!activeParties.any((p) => p.id == _partyId)) {
+      setState(() {
+        _partyId = null;
+        _partyWasInvalidated = true;
+      });
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -657,6 +672,7 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     _payeeCtrl.addListener(_onSecondaryTextChanged);
     _correctionReasonCtrl.addListener(_onSecondaryTextChanged);
     _newPartyCtrl.addListener(_onSecondaryTextChanged);
+    widget.controller.addListener(_onFinanceStateChanged);
 
     _applyWidgetConfiguration();
   }
@@ -664,6 +680,10 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
   @override
   void didUpdateWidget(covariant FinanceComposerSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.controller != oldWidget.controller) {
+      oldWidget.controller.removeListener(_onFinanceStateChanged);
+      widget.controller.addListener(_onFinanceStateChanged);
+    }
     if (widget.editingEntry?.id != oldWidget.editingEntry?.id ||
         widget.initialMode != oldWidget.initialMode ||
         widget.initialDescription != oldWidget.initialDescription ||
@@ -696,6 +716,7 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
       _feeCategoryId = SystemControlAccounts.feeCategoryId;
       _partyId = null;
       _accountWasInvalidated = false;
+      _partyWasInvalidated = false;
       _showNewPartyField = false;
       _didSubmit = false;
       _validationError = null;
@@ -1002,6 +1023,7 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     _payeeCtrl.removeListener(_onSecondaryTextChanged);
     _correctionReasonCtrl.removeListener(_onSecondaryTextChanged);
     _newPartyCtrl.removeListener(_onSecondaryTextChanged);
+    widget.controller.removeListener(_onFinanceStateChanged);
     for (final ctrl in _manualAllocCtrls.values) {
       ctrl.removeListener(_onAllocationTextChanged);
       ctrl.dispose();
@@ -1154,6 +1176,20 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
       final hasExistingParty = !_showNewPartyField &&
           _partyId != null &&
           activeParties.any((p) => p.id == _partyId);
+      final usingNewPartyField = _showNewPartyField || activeParties.isEmpty;
+      if (_isThirdPartyExpenseMode && !usingNewPartyField && !hasExistingParty) {
+        setState(() {
+          final hadInvalidated = _partyWasInvalidated || _partyId != null;
+          if (_partyId != null) {
+            _partyId = null;
+            _partyWasInvalidated = true;
+          }
+          _validationError = hadInvalidated
+              ? 'The previously selected person is no longer available. Select an active person or add a new one.'
+              : 'Select an active person or add a new one.';
+        });
+        return;
+      }
       if (!hasExistingParty && _newPartyCtrl.text.trim().isEmpty) {
         setState(
           () => _validationError = 'Select or enter a person / counterparty.',
@@ -1880,6 +1916,7 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
       _mode = nextMode;
       _validationError = null;
       _accountWasInvalidated = false;
+      _partyWasInvalidated = false;
       _allocationStrategy = DebtAllocationStrategy.oldestFirst;
       _clearManualAllocations();
       if (_mode != FinanceComposerMode.expense) {
@@ -1909,6 +1946,7 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     setState(() {
       _expenseFundingMethod = nextMethod;
       _validationError = null;
+      _partyWasInvalidated = false;
       _allocationStrategy = DebtAllocationStrategy.oldestFirst;
       _clearManualAllocations();
       final state = widget.controller.state;
@@ -3401,8 +3439,16 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
   }) {
     final metrics = context.daywellMetrics;
     final useExisting = activeParties.isNotEmpty && !_showNewPartyField;
+    final hasValidSelectedParty =
+        _partyId != null && activeParties.any((p) => p.id == _partyId);
+    final String? dropdownPartyValue = hasValidSelectedParty
+        ? _partyId
+        : (_isThirdPartyExpenseMode ? null : activeParties.firstOrNull?.id);
+    final showPartyInvalidatedBanner = _isThirdPartyExpenseMode &&
+        _partyWasInvalidated &&
+        !hasValidSelectedParty;
 
-    return DaywellGroupedSection(
+    final section = DaywellGroupedSection(
       title: _mode == FinanceComposerMode.split
           ? 'Split With'
           : _isThirdPartyExpenseMode
@@ -3417,10 +3463,9 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
                 : _isThirdPartyExpenseMode
                     ? 'Paid By (Person / Party)'
                     : 'Person / Counterparty',
+            hintText: _isThirdPartyExpenseMode ? 'Select person' : null,
             leadingIcon: DaywellIcons.people,
-            value: activeParties.any((p) => p.id == _partyId)
-                ? _partyId
-                : activeParties.first.id,
+            value: dropdownPartyValue,
             items: [
               for (final p in activeParties)
                 DropdownMenuItem(
@@ -3431,7 +3476,11 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
                   ),
                 ),
             ],
-            onChanged: (val) => setState(() => _partyId = val),
+            onChanged: (val) => setState(() {
+              _partyId = val;
+              _partyWasInvalidated = false;
+              _validationError = null;
+            }),
           ),
           Padding(
             padding: EdgeInsets.symmetric(
@@ -3445,7 +3494,11 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
                 leadingIcon: DaywellIcons.personAdd,
                 variant: DaywellFinanceButtonVariant.plain,
                 size: DaywellFinanceButtonSize.small,
-                onPressed: () => setState(() => _showNewPartyField = true),
+                onPressed: () => setState(() {
+                  _showNewPartyField = true;
+                  _partyWasInvalidated = false;
+                  _validationError = null;
+                }),
               ),
             ),
           ),
@@ -3492,6 +3545,24 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
             },
             onCleared: () => setState(() => _dueDate = null),
           ),
+      ],
+    );
+
+    if (!showPartyInvalidatedBanner) {
+      return section;
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const DaywellStatusBanner.finance(
+          message:
+              'The previously selected person is no longer available. Select an active person or add a new one to continue.',
+          tone: DaywellStatusTone.warning,
+        ),
+        SizedBox(height: metrics.spacingSm),
+        section,
       ],
     );
   }
