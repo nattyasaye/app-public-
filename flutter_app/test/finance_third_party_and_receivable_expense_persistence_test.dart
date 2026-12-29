@@ -347,7 +347,7 @@ void main() {
 
         // Non-positive amount via controller sets errorMessage, returns null.
         final badCtrl = await f.controller.recordThirdPartyPaidExpense(
-          partyId: activeParty!.id,
+          partyId: activeParty.id,
           amountCents: 0,
           occurrenceDate: '2026-11-08',
           description: 'Zero amount',

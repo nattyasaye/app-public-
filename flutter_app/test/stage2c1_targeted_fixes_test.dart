@@ -182,7 +182,7 @@ void main() {
             partyId: f.abebeId,
             sourceAccountId: 'acc-cbe',
             amountCents: 100000,
-            date: const CalendarDate(year: 2026, month: 10, day: 1),
+            date: CalendarDate(year: 2026, month: 10, day: 1),
             description: 'Loan to Abebe',
           );
           final inflow = (await f.controller.recordMultiDebtSettlement(
@@ -212,7 +212,7 @@ void main() {
             partyId: f.dawitId,
             destinationAccountId: 'acc-cbe',
             amountCents: 80000,
-            date: const CalendarDate(year: 2026, month: 10, day: 2),
+            date: CalendarDate(year: 2026, month: 10, day: 2),
             description: 'Loan from Dawit',
           );
           final outflow = (await f.controller.recordMultiDebtSettlement(
@@ -332,7 +332,7 @@ void main() {
             debtType: DebtType.payable,
             partyId: f.abebeId,
             principalCents: 20000,
-            date: const CalendarDate(year: 2026, month: 10, day: 1),
+            date: CalendarDate(year: 2026, month: 10, day: 1),
             description: 'Prior balance owed',
           ))!;
           openingDebtId = opening.id;
@@ -341,7 +341,7 @@ void main() {
             partyId: f.abebeId,
             destinationAccountId: 'acc-cbe',
             amountCents: 60000,
-            date: const CalendarDate(year: 2026, month: 10, day: 5),
+            date: CalendarDate(year: 2026, month: 10, day: 5),
             description: 'Cash borrowed for rent',
           ))!;
           borrowedDebtId = borrowed.id;

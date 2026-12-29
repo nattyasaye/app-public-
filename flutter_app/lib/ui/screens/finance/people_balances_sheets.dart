@@ -4193,8 +4193,8 @@ class PeopleBalancesSheets {
                         ),
                       ],
                       if (hasIntegrityError) ...[
-                        DaywellStatusBanner(
-                          key: const ValueKey<String>(
+                        const DaywellStatusBanner(
+                          key: ValueKey<String>(
                             'pb_void_integrity_error_banner',
                           ),
                           message:

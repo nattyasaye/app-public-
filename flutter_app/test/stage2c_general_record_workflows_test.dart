@@ -4,6 +4,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:personal_management_app/application/finance/finance_controller.dart';
+import 'package:personal_management_app/application/finance/finance_state.dart';
 import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/shared_foundation.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
@@ -215,14 +216,14 @@ void main() {
             partyId: fixture.abebeId,
             sourceAccountId: 'acc-cbe',
             amountCents: 60000,
-            date: const CalendarDate(year: 2026, month: 10, day: 5),
+            date: CalendarDate(year: 2026, month: 10, day: 5),
             description: 'Older loan',
           ))!;
           loan2 = (await fixture.controller.lendMoney(
             partyId: fixture.abebeId,
             sourceAccountId: 'acc-cbe',
             amountCents: 80000,
-            date: const CalendarDate(year: 2026, month: 10, day: 20),
+            date: CalendarDate(year: 2026, month: 10, day: 20),
             description: 'Newer loan',
           ))!;
         });
@@ -297,14 +298,14 @@ void main() {
             partyId: fixture.dawitId,
             destinationAccountId: 'acc-cbe',
             amountCents: 50000,
-            date: const CalendarDate(year: 2026, month: 10, day: 2),
+            date: CalendarDate(year: 2026, month: 10, day: 2),
             description: 'Loan A',
           ))!;
           payable2 = (await fixture.controller.borrowMoney(
             partyId: fixture.dawitId,
             destinationAccountId: 'acc-cbe',
             amountCents: 70000,
-            date: const CalendarDate(year: 2026, month: 10, day: 18),
+            date: CalendarDate(year: 2026, month: 10, day: 18),
             description: 'Loan B',
           ))!;
         });
@@ -391,7 +392,7 @@ void main() {
             partyId: fixture.abebeId,
             sourceAccountId: 'acc-cbe',
             amountCents: 100000,
-            date: const CalendarDate(year: 2026, month: 10, day: 1),
+            date: CalendarDate(year: 2026, month: 10, day: 1),
             description: 'Receivable for groceries',
           ))!;
         });
@@ -582,7 +583,7 @@ void main() {
             partyId: fixture.abebeId,
             sourceAccountId: 'acc-cbe',
             amountCents: 50000,
-            date: const CalendarDate(year: 2026, month: 10, day: 10),
+            date: CalendarDate(year: 2026, month: 10, day: 10),
             description: 'Active receivable',
           );
         });
@@ -644,7 +645,7 @@ void main() {
             partyId: fixture.abebeId,
             sourceAccountId: 'acc-cbe',
             amountCents: 100000,
-            date: const CalendarDate(year: 2026, month: 10, day: 1),
+            date: CalendarDate(year: 2026, month: 10, day: 1),
             description: 'Receivable',
           ))!;
           final offset =
