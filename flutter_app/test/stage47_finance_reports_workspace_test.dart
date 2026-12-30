@@ -268,8 +268,7 @@ void main() {
         expect(prevBtn, findsOneWidget);
         expect(nextBtn, findsOneWidget);
 
-        final currentLabel =
-            tester.widget<DaywellCalendarMonthSelector>(
+        final currentLabel = tester.widget<DaywellCalendarMonthSelector>(
           find.byType(DaywellCalendarMonthSelector),
         );
         final initialMonth = currentLabel.month;

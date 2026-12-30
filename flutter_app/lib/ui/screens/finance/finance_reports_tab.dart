@@ -614,7 +614,8 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
                 'Pagume · ${period.daysInCurrent}-day 13th month '
                 '(compared by daily average)',
                 textAlign: TextAlign.center,
-                style: DaywellTypography.caption2(color: semantic.labelTertiary),
+                style:
+                    DaywellTypography.caption2(color: semantic.labelTertiary),
               ),
             ),
           ],
@@ -999,7 +1000,8 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
         controller: widget.controller,
         onOpenSmsDrafts: widget.onOpenSmsDrafts,
         onOpenPeopleBalances: widget.onOpenPeopleBalances,
-        viewAllLabel: weekVms.length > 5 ? 'View all (${weekVms.length})' : null,
+        viewAllLabel:
+            weekVms.length > 5 ? 'View all (${weekVms.length})' : null,
         onViewAll: weekVms.length > 5
             ? () => _openPeriodTransactionsSheet(
                   context,
@@ -1198,7 +1200,6 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
       ),
     );
   }
-
 
   Widget _buildAuditSection(BuildContext context, FinanceModuleState state) {
     final semantic = context.daywellColors;

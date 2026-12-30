@@ -30,7 +30,8 @@ AccountModel _vaultAccount({String id = 'acc-vault', String name = 'Vault'}) =>
       openingBalanceDate: '2026-01-01',
     );
 
-AccountModel _usdAccount({String id = 'acc-usd', String name = 'USD Account'}) =>
+AccountModel _usdAccount(
+        {String id = 'acc-usd', String name = 'USD Account'}) =>
     AccountModel(
       id: id,
       name: name,
@@ -142,9 +143,12 @@ AvailableToSpendBreakdown _zeroBreakdown(String periodEndIso) =>
 
 void main() {
   group('Stage 2 Reports Engine — A. Ethiopian Calendar, Pagume & Weeks', () {
-    test('handles Pagume 6 (leap year 2015 E.C.) vs Pagume 5 (non-leap 2016 E.C.)', () {
+    test(
+        'handles Pagume 6 (leap year 2015 E.C.) vs Pagume 5 (non-leap 2016 E.C.)',
+        () {
       // Ethiopian year 2015 is a leap year (2015 % 4 == 3) -> Pagume has 6 days.
-      final leapEnd = EthiopianDate(year: 2015, month: 13, day: 6).toGregorian();
+      final leapEnd =
+          EthiopianDate(year: 2015, month: 13, day: 6).toGregorian();
       final leapPeriod = FinanceReportsEngine.resolveReportPeriod(
         tabMode: FinanceReportsTabMode.month,
         ethYear: 2015,
@@ -242,7 +246,9 @@ void main() {
   });
 
   group('Stage 2 Reports Engine — B. Accounting, Transfers, Refunds & ETB', () {
-    test('separates income, expense, fees, interest, refunds, transfers, loans, voids, and non-ETB', () {
+    test(
+        'separates income, expense, fees, interest, refunds, transfers, loans, voids, and non-ETB',
+        () {
       final accounts = <AccountModel>[
         _bankAccount(),
         _bankAccount(id: 'acc-bank2', name: 'Awash'),
@@ -428,7 +434,8 @@ void main() {
   });
 
   group('Stage 2 Reports Engine — C. Fair Comparisons & Budgets', () {
-    test('zero baseline produces null percentageChange (no Infinity or NaN)', () {
+    test('zero baseline produces null percentageChange (no Infinity or NaN)',
+        () {
       final metric = FinanceReportsEngine.buildFairMetric(
         currentCents: 150000,
         previousCents: 0,
@@ -442,7 +449,9 @@ void main() {
       expect(metric.percentageDisplay, isNull);
     });
 
-    test('over-budget rows report uncapped rawPercentUsed while clamping barFraction to 1.0', () {
+    test(
+        'over-budget rows report uncapped rawPercentUsed while clamping barFraction to 1.0',
+        () {
       final accounts = <AccountModel>[_bankAccount()];
       final categories = _baseCategories();
       final e = _balancedEntry(
@@ -628,8 +637,11 @@ void main() {
     });
   });
 
-  group('Stage 2 Reports Engine — E. Planning Outlook & Gregorian Disclosure', () {
-    test('separates overdue, due today, scheduled, and discloses Gregorian recurring rules', () {
+  group('Stage 2 Reports Engine — E. Planning Outlook & Gregorian Disclosure',
+      () {
+    test(
+        'separates overdue, due today, scheduled, and discloses Gregorian recurring rules',
+        () {
       final today = CalendarDate(year: 2026, month: 12, day: 30);
       final accounts = <AccountModel>[_bankAccount()];
       final cls = DoubleEntryEngine.classifyAllEntries(
@@ -689,7 +701,9 @@ void main() {
   });
 
   group('Stage 2 Reports Engine — F. Cache Memoization & Invalidation', () {
-    test('reuses classifications on repeated reads and invalidates when entries change', () {
+    test(
+        'reuses classifications on repeated reads and invalidates when entries change',
+        () {
       final cache = FinanceReportsCache();
       final today = CalendarDate(year: 2026, month: 12, day: 30);
       final accounts = <AccountModel>[_bankAccount()];
@@ -748,7 +762,9 @@ void main() {
       expect(cache.periodComputeCount, 3);
     });
 
-    test('P3-2: standalone pendingSmsDraftCount invalidates on smsDrafts-only change without reclassifying', () {
+    test(
+        'P3-2: standalone pendingSmsDraftCount invalidates on smsDrafts-only change without reclassifying',
+        () {
       final cache = FinanceReportsCache();
       final accounts = <AccountModel>[_bankAccount()];
       final baseState = FinanceModuleState(
@@ -789,7 +805,9 @@ void main() {
   });
 
   group('Stage 4 Targeted Corrections — P2-1, P2-2, P3-1', () {
-    test('P2-1: partial-period category bundle aligns with effectiveComparisonEndIso and excludes future entries', () {
+    test(
+        'P2-1: partial-period category bundle aligns with effectiveComparisonEndIso and excludes future entries',
+        () {
       final accounts = <AccountModel>[_bankAccount()];
       final categories = _baseCategories();
       // Tahsas 2019: starts 2026-12-10, ends 2027-01-08 (30 days).
@@ -871,7 +889,8 @@ void main() {
       );
       expect(partialCategories.report.totalExpenseCents, 120000);
       expect(partialCategories.comparisonRows.length, 1);
-      expect(partialCategories.comparisonRows.single.row.categoryId, 'cat-food');
+      expect(
+          partialCategories.comparisonRows.single.row.categoryId, 'cat-food');
       expect(
         partialCategories.comparisonRows.single.previousRollupCents,
         100000,
@@ -899,7 +918,8 @@ void main() {
       expect(fullCategories.comparisonRows.length, 2);
     });
 
-    test('P2-2: cash movement reconciles exactly across all refund scenarios', () {
+    test('P2-2: cash movement reconciles exactly across all refund scenarios',
+        () {
       final accounts = <AccountModel>[
         _bankAccount(),
         _bankAccount(id: 'acc-cash', name: 'Cash'),
@@ -1092,7 +1112,9 @@ void main() {
       expect(mixed.netLiquidChangeCents, 710000);
     });
 
-    test('P3-1: spendingPace insight copy describes same elapsed days and uses effectiveComparisonEndIso', () {
+    test(
+        'P3-1: spendingPace insight copy describes same elapsed days and uses effectiveComparisonEndIso',
+        () {
       final accounts = <AccountModel>[_bankAccount()];
       final today = CalendarDate.fromEthiopian(2019, 4, 10);
       final period = FinanceReportsEngine.resolveReportPeriod(

@@ -448,17 +448,16 @@ class FinanceReportsCache {
       allocations: state.settlementAllocations,
     );
 
-    final chartBuckets =
-        (extendedMode == FinanceExtendedRangeMode.none &&
-                tabMode == FinanceReportsTabMode.today)
-            ? const <FinanceReportsChartBucket>[]
-            : FinanceReportsEngine.buildChartBuckets(
-                period: period,
-                accounts: state.accounts,
-                entries: state.journalEntries,
-                postings: state.postings,
-                classifications: cls,
-              );
+    final chartBuckets = (extendedMode == FinanceExtendedRangeMode.none &&
+            tabMode == FinanceReportsTabMode.today)
+        ? const <FinanceReportsChartBucket>[]
+        : FinanceReportsEngine.buildChartBuckets(
+            period: period,
+            accounts: state.accounts,
+            entries: state.journalEntries,
+            postings: state.postings,
+            classifications: cls,
+          );
 
     final budgetGroups = FinanceReportsEngine.buildOverlappingBudgetGroups(
       period: period,
@@ -471,17 +470,16 @@ class FinanceReportsCache {
       allocations: state.settlementAllocations,
     );
 
-    final typicalWeekday =
-        (extendedMode == FinanceExtendedRangeMode.none &&
-                tabMode == FinanceReportsTabMode.today)
-            ? FinanceReportsEngine.computeTypicalWeekday(
-                targetDate: period.start,
-                accounts: state.accounts,
-                entries: state.journalEntries,
-                postings: state.postings,
-                classifications: cls,
-              )
-            : null;
+    final typicalWeekday = (extendedMode == FinanceExtendedRangeMode.none &&
+            tabMode == FinanceReportsTabMode.today)
+        ? FinanceReportsEngine.computeTypicalWeekday(
+            targetDate: period.start,
+            accounts: state.accounts,
+            entries: state.journalEntries,
+            postings: state.postings,
+            classifications: cls,
+          )
+        : null;
 
     final outlook = planningOutlook(
       state,

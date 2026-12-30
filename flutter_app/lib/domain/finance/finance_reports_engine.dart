@@ -83,8 +83,7 @@ class FinanceReportPeriod {
   String get effectiveComparisonEndIso => effectiveComparisonEnd.toIsoString();
   String get previousComparisonEndIso => previousComparisonEnd.toIsoString();
   bool get isExtendedRange => extendedMode != FinanceExtendedRangeMode.none;
-  int get comparisonDays =>
-      effectiveComparisonEnd.differenceInDays(start) + 1;
+  int get comparisonDays => effectiveComparisonEnd.differenceInDays(start) + 1;
 }
 
 /// Fair, NaN-free comparison metric for one period value versus its baseline.
@@ -546,8 +545,7 @@ class FinancePlanningOutlook {
       uncertainItems.isNotEmpty;
 
   bool get hasScheduledShortfall =>
-      projectedAfterScheduledCents != null &&
-      projectedAfterScheduledCents! < 0;
+      projectedAfterScheduledCents != null && projectedAfterScheduledCents! < 0;
 }
 
 /// Pure Dart reporting engine for Daywell Finance Reports (Stage 2).
@@ -755,9 +753,8 @@ class FinanceReportsEngine {
         previousComparisonEnd: prevEffEnd,
         primaryLabel: '$y E.C. (Ethiopian Year)',
         secondaryLabel: formatGregorianRangeLabel(start, end),
-        baselineLabel: isPartial
-            ? 'Same days in ${y - 1} E.C.'
-            : '${y - 1} E.C.',
+        baselineLabel:
+            isPartial ? 'Same days in ${y - 1} E.C.' : '${y - 1} E.C.',
         daysInCurrent: daysCur,
         daysInPrevious: daysPrev,
         elapsedDays: elapsed,
@@ -788,7 +785,8 @@ class FinanceReportsEngine {
       final prevEnd = CalendarDate(year: y - 1, month: 12, day: 31);
       final daysCur = end.differenceInDays(start) + 1;
       final daysPrev = prevEnd.differenceInDays(prevStart) + 1;
-      final isPartial = y == effectiveToday.year && effectiveToday.isBefore(end);
+      final isPartial =
+          y == effectiveToday.year && effectiveToday.isBefore(end);
       final effEnd = isPartial ? effectiveToday : end;
       final elapsed = effEnd.differenceInDays(start) + 1;
       final prevEffEndRaw = prevStart.addDays(elapsed - 1);
@@ -882,8 +880,7 @@ class FinanceReportsEngine {
         effectiveComparisonEnd: anchor,
         previousComparisonEnd: prev,
         primaryLabel: '$prefix${eth.englishMonthName} ${eth.day}, ${eth.year}',
-        secondaryLabel:
-            '${weekdayEnglishName(anchor)}, '
+        secondaryLabel: '${weekdayEnglishName(anchor)}, '
             '${SharedDateFormatter.formatGregorianShort(anchor)}',
         baselineLabel: 'Previous day',
         daysInCurrent: 1,
@@ -927,9 +924,8 @@ class FinanceReportsEngine {
         previousComparisonEnd: prevEffEnd,
         primaryLabel: formatEthiopianRangeLabel(start, end),
         secondaryLabel: 'Mon–Sun · ${formatGregorianRangeLabel(start, end)}',
-        baselineLabel: isPartial
-            ? 'First $elapsed days of last week'
-            : 'Last week',
+        baselineLabel:
+            isPartial ? 'First $elapsed days of last week' : 'Last week',
         daysInCurrent: 7,
         daysInPrevious: 7,
         elapsedDays: elapsed,
@@ -973,9 +969,8 @@ class FinanceReportsEngine {
     final effEnd = isPartial ? effectiveToday : end;
     final elapsed = effEnd.differenceInDays(start) + 1;
 
-    final lengthMismatch = isPagume ||
-        baselineIsPagume ||
-        (isPartial && elapsed > daysPrev);
+    final lengthMismatch =
+        isPagume || baselineIsPagume || (isPartial && elapsed > daysPrev);
     final prevEffEnd = (!lengthMismatch && isPartial)
         ? prevStart.addDays(elapsed - 1)
         : prevEnd;
@@ -1008,8 +1003,7 @@ class FinanceReportsEngine {
       previousEnd: prevEnd,
       effectiveComparisonEnd: effEnd,
       previousComparisonEnd: prevEffEnd,
-      primaryLabel:
-          '${ethStart.englishMonthName} ${ethStart.year} '
+      primaryLabel: '${ethStart.englishMonthName} ${ethStart.year} '
           '(${ethStart.amharicMonthName})',
       secondaryLabel: isPagume
           ? '$daysCur days · ${formatGregorianRangeLabel(start, end)}'
@@ -1170,9 +1164,8 @@ class FinanceReportsEngine {
     }
 
     final netCents = incomeCents - expenseCents;
-    final int? savingsRate = incomeCents > 0
-        ? ((netCents / incomeCents) * 100).round()
-        : null;
+    final int? savingsRate =
+        incomeCents > 0 ? ((netCents / incomeCents) * 100).round() : null;
 
     return FinanceOccurrenceSummary(
       incomeCents: incomeCents,
@@ -1366,8 +1359,7 @@ class FinanceReportsEngine {
       }
 
       // Fees & interest backed by liquid cash.
-      final entryFeesPaid =
-          feeDebits > 0 && liquidCredits > 0 ? feeDebits : 0;
+      final entryFeesPaid = feeDebits > 0 && liquidCredits > 0 ? feeDebits : 0;
       final entryIntPaid =
           intExpDebits > 0 && liquidCredits > 0 ? intExpDebits : 0;
       final entryIntRec =
@@ -1377,8 +1369,7 @@ class FinanceReportsEngine {
       intReceived += entryIntRec;
 
       // Ordinary income (excluding interest) touching liquid cash.
-      final nonIntIncomeNet =
-          (incomeCredits - intIncCredits) - incomeDebits;
+      final nonIntIncomeNet = (incomeCredits - intIncCredits) - incomeDebits;
       if (nonIntIncomeNet > 0 && liquidDebits > 0) {
         ordinaryInflow += math.min(nonIntIncomeNet, liquidDebits);
       }
@@ -1660,16 +1651,15 @@ class FinanceReportsEngine {
 
     final groups = <FinanceBudgetPeriodGroup>[];
     for (final monthIso in monthIsos) {
-      final matching = budgets
-          .where((b) => b.monthIso == monthIso)
-          .toList(growable: false);
+      final matching =
+          budgets.where((b) => b.monthIso == monthIso).toList(growable: false);
       if (matching.isEmpty) continue;
       final parts = monthIso.split('-');
       final y = int.parse(parts[0]);
       final m = int.parse(parts[1]);
       final bounds = CalendarDate.monthBounds(CalendarSystem.gregorian, y, m);
-      final isPartial = bounds.start.isBefore(period.start) ||
-          bounds.end.isAfter(period.end);
+      final isPartial =
+          bounds.start.isBefore(period.start) || bounds.end.isAfter(period.end);
 
       final spendReport = DoubleEntryEngine.calculateCanonicalCategorySpend(
         entries: entries,
@@ -1688,9 +1678,8 @@ class FinanceReportsEngine {
           b.categoryId,
           categories,
         );
-        final rawPct = b.limitCents > 0
-            ? ((spentCents / b.limitCents) * 100).round()
-            : 0;
+        final rawPct =
+            b.limitCents > 0 ? ((spentCents / b.limitCents) * 100).round() : 0;
         final barFrac = b.limitCents > 0
             ? (spentCents / b.limitCents).clamp(0.0, 1.0)
             : 0.0;
@@ -2000,7 +1989,8 @@ class FinanceReportsEngine {
     }
     final postedRecurringKeys = <String>{
       for (final e in entries)
-        if (e.legacySourceTxId != null && e.legacySourceTxId!.startsWith('rec:'))
+        if (e.legacySourceTxId != null &&
+            e.legacySourceTxId!.startsWith('rec:'))
           e.legacySourceTxId!,
     };
 
@@ -2183,8 +2173,7 @@ class FinanceReportsEngine {
       final rem = math.max(0, d.outstandingCents);
       if (rem <= 0) continue;
       final parsedDue = CalendarDate.tryParse(d.dueDate);
-      final personName =
-          d.partyId != null ? partyById[d.partyId!]?.name : null;
+      final personName = d.partyId != null ? partyById[d.partyId!]?.name : null;
       final title = (d.description != null && d.description!.trim().isNotEmpty)
           ? d.description!.trim()
           : (personName ??
@@ -2461,9 +2450,9 @@ class FinanceReportsEngine {
         if (sum.expenseEntryCount > 0) paceTotals.add(sum.expenseCents);
       }
       if (paceTotals.length >= minPacePriorMonths) {
-        final avg = (paceTotals.fold<int>(0, (s, v) => s + v) /
-                paceTotals.length)
-            .round();
+        final avg =
+            (paceTotals.fold<int>(0, (s, v) => s + v) / paceTotals.length)
+                .round();
         final delta = cur.expenseCents - avg;
         if (avg > 0 &&
             delta.abs() >= minPaceDeltaCents &&
@@ -2527,7 +2516,8 @@ class FinanceReportsEngine {
           kind: FinanceInsightKind.largeOneOff,
           tone: FinanceInsightTone.neutral,
           title: 'One entry drove a big share of spending',
-          body: 'Without "$title" (${formatCompactEtb(cur.largestExpenseCents)}), '
+          body:
+              'Without "$title" (${formatCompactEtb(cur.largestExpenseCents)}), '
               'your remaining spending was ${formatCompactEtb(rest)}.',
           evidenceLabel: 'Largest recorded entry',
           action: FinanceInsightAction.entryDetail,

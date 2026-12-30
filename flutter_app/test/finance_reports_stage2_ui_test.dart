@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:personal_management_app/application/finance/finance_controller.dart';
+import 'package:personal_management_app/application/finance/finance_reports_cache.dart';
 import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
@@ -591,6 +592,274 @@ void main() {
         expect(picked, isNotNull);
         expect(picked!.start.jdn, yesterday.jdn);
         expect(picked!.end.jdn, today.jdn);
+      },
+    );
+  });
+
+  group('Stage 4.1 — Partial-Period Category Drilldown Parity', () {
+    Future<({AppDatabase db, FinanceController controller})>
+        createSubcategoryFixture(WidgetTester tester) async {
+      final fixture = await _createFixture(tester, seeded: false);
+      await tester.runAsync(() async {
+        await fixture.controller.completeSetup([
+          AccountModel(
+            id: 'acc-s41-bank',
+            name: 'CBE Main',
+            type: AccountType.asset,
+            subType: AccountSubType.bank,
+            currencyCode: 'ETB',
+            openingBalanceCents: 1000000,
+            openingBalanceDate:
+                CalendarDate.fromEthiopian(2019, 4, 1).toIsoString(),
+          ),
+        ]);
+        await fixture.controller.addCategory(
+          TransactionCategoryModel(
+            id: 'cat-food-groceries',
+            name: 'Groceries',
+            type: 'expense',
+            parentId: 'cat-food',
+          ),
+        );
+        await fixture.controller.recordDirectExpense(
+          accountId: 'acc-s41-bank',
+          categoryId: 'cat-food-groceries',
+          amountCents: 120000,
+          date: CalendarDate.fromEthiopian(2019, 4, 5),
+          description: 'In-window Groceries',
+        );
+        await fixture.controller.recordDirectExpense(
+          accountId: 'acc-s41-bank',
+          categoryId: 'cat-food-groceries',
+          amountCents: 500000,
+          date: CalendarDate.fromEthiopian(2019, 4, 25),
+          description: 'Future Groceries',
+        );
+      });
+      return fixture;
+    }
+
+    testWidgets(
+      'partial Ethiopian month category and subcategory drilldowns match effectiveComparisonEndIso and exclude future entries',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(800, 1200);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final fixture = await createSubcategoryFixture(tester);
+        final partialToday = CalendarDate.fromEthiopian(2019, 4, 10);
+        final cache = FinanceReportsCache();
+        final snapshot = cache.periodSnapshot(
+          fixture.controller.state,
+          tabMode: FinanceReportsTabMode.month,
+          ethYear: 2019,
+          ethMonth: 4,
+          today: partialToday,
+        );
+        final presented = cache.presentedTransactions(fixture.controller.state);
+        final allVms = presented.activeEtbSorted;
+        final foodRow = snapshot.categories.report.rows.firstWhere(
+          (r) => r.categoryId == 'cat-food',
+        );
+
+        expect(snapshot.period.isPartialPeriod, isTrue);
+        expect(
+          snapshot.period.effectiveComparisonEndIso,
+          partialToday.toIsoString(),
+        );
+        expect(foodRow.rollupCents, 120000);
+        expect(foodRow.sharePercent, 100);
+        expect(foodRow.children.single.rollupCents, 120000);
+
+        await tester.pumpWidget(
+          _wrapReports(
+            Builder(
+              builder: (ctx) => DaywellButton.finance(
+                label: 'Open Food',
+                onPressed: () => showReportsCategoryDetailSheet(
+                  ctx,
+                  row: foodRow,
+                  period: snapshot.period,
+                  allTransactions: allVms,
+                  controller: fixture.controller,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Open Food'));
+        await tester.pumpAndSettle();
+
+        final parentSheet = find.byKey(DaywellSheetKeys.surfaceKey).last;
+        expect(
+          find.descendant(
+            of: parentSheet,
+            matching: find.textContaining('1,200.00 ETB (100% of spending)'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: parentSheet,
+            matching: find.text('Entries (1)'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: parentSheet,
+            matching: find.text('In-window Groceries'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Future Groceries'), findsNothing);
+
+        // Open subcategory detail sheet and verify effective boundary persists.
+        await tester.tap(find.text('Groceries'));
+        await tester.pumpAndSettle();
+
+        final subSheet = find.byKey(DaywellSheetKeys.surfaceKey).last;
+        expect(
+          find.descendant(
+            of: subSheet,
+            matching: find.textContaining('1,200.00 ETB (100% of spending)'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: subSheet,
+            matching: find.text('Entries (1)'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: subSheet,
+            matching: find.text('In-window Groceries'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Future Groceries'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'completed Ethiopian month category and subcategory drilldowns retain all period entries',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(800, 1200);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final fixture = await createSubcategoryFixture(tester);
+        final completedToday = CalendarDate.fromEthiopian(2019, 5, 10);
+        final cache = FinanceReportsCache();
+        final snapshot = cache.periodSnapshot(
+          fixture.controller.state,
+          tabMode: FinanceReportsTabMode.month,
+          ethYear: 2019,
+          ethMonth: 4,
+          today: completedToday,
+        );
+        final presented = cache.presentedTransactions(fixture.controller.state);
+        final allVms = presented.activeEtbSorted;
+        final foodRow = snapshot.categories.report.rows.firstWhere(
+          (r) => r.categoryId == 'cat-food',
+        );
+
+        expect(snapshot.period.isPartialPeriod, isFalse);
+        expect(
+          snapshot.period.effectiveComparisonEndIso,
+          snapshot.period.endIso,
+        );
+        expect(foodRow.rollupCents, 620000);
+        expect(foodRow.sharePercent, 100);
+
+        await tester.pumpWidget(
+          _wrapReports(
+            Builder(
+              builder: (ctx) => DaywellButton.finance(
+                label: 'Open Food',
+                onPressed: () => showReportsCategoryDetailSheet(
+                  ctx,
+                  row: foodRow,
+                  period: snapshot.period,
+                  allTransactions: allVms,
+                  controller: fixture.controller,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Open Food'));
+        await tester.pumpAndSettle();
+
+        final parentSheet = find.byKey(DaywellSheetKeys.surfaceKey).last;
+        expect(
+          find.descendant(
+            of: parentSheet,
+            matching: find.textContaining('6,200.00 ETB (100% of spending)'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: parentSheet,
+            matching: find.text('Entries (2)'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: parentSheet,
+            matching: find.text('In-window Groceries'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: parentSheet,
+            matching: find.text('Future Groceries'),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.text('Groceries'));
+        await tester.pumpAndSettle();
+
+        final subSheet = find.byKey(DaywellSheetKeys.surfaceKey).last;
+        expect(
+          find.descendant(
+            of: subSheet,
+            matching: find.textContaining('6,200.00 ETB (100% of spending)'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: subSheet,
+            matching: find.text('Entries (2)'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: subSheet,
+            matching: find.text('In-window Groceries'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: subSheet,
+            matching: find.text('Future Groceries'),
+          ),
+          findsOneWidget,
+        );
       },
     );
   });

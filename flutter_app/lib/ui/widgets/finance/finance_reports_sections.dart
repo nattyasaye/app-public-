@@ -55,8 +55,7 @@ class ReportsHeadlineSummaryCard extends StatelessWidget {
     Color deltaColor = semantic.labelSecondary;
     if (isToday) {
       if (typicalWeekday != null && typicalWeekday!.hasEnoughData) {
-        deltaLine =
-            'Typical ${typicalWeekday!.weekdayName}: '
+        deltaLine = 'Typical ${typicalWeekday!.weekdayName}: '
             '${FinanceUiFormatters.formatEtbCents(typicalWeekday!.medianExpenseCents)} '
             '(median of last ${typicalWeekday!.sampleCount})';
       }
@@ -72,7 +71,8 @@ class ReportsHeadlineSummaryCard extends StatelessWidget {
         deltaLine = 'Daily avg spent: $curAvg vs $prevAvg '
             '(${period.baselineLabel})';
       } else if (expMetric.isZeroBaseline) {
-        deltaLine = 'No spending recorded in ${period.baselineLabel.toLowerCase()}';
+        deltaLine =
+            'No spending recorded in ${period.baselineLabel.toLowerCase()}';
       } else if (expMetric.percentageDisplay != null) {
         final diff = expMetric.deltaCents;
         final absDiff = FinanceUiFormatters.formatEtbCents(diff.abs());
@@ -88,7 +88,8 @@ class ReportsHeadlineSummaryCard extends StatelessWidget {
         }
       }
     } else if (!isToday && cur.totalEntryCount > 0) {
-      deltaLine = 'Keep recording to unlock ${period.baselineLabel.toLowerCase()} comparisons.';
+      deltaLine =
+          'Keep recording to unlock ${period.baselineLabel.toLowerCase()} comparisons.';
     }
 
     final contextParts = <String>[
@@ -107,9 +108,8 @@ class ReportsHeadlineSummaryCard extends StatelessWidget {
         'Non-cash covered: ${FinanceUiFormatters.formatEtbCents(cur.nonCashFundedExpenseCents)}',
     ];
 
-    final showDailyAvgLine = !isToday &&
-        period.elapsedDays > 1 &&
-        cur.expenseCents > 0;
+    final showDailyAvgLine =
+        !isToday && period.elapsedDays > 1 && cur.expenseCents > 0;
 
     return DaywellGroupedSection.finance(
       cardPadding: EdgeInsets.all(metrics.spacingMd),
@@ -169,9 +169,8 @@ class ReportsHeadlineSummaryCard extends StatelessWidget {
                       cur.netCents,
                       includePlusSign: true,
                     ),
-                    color: cur.netCents >= 0
-                        ? semantic.income
-                        : semantic.expense,
+                    color:
+                        cur.netCents >= 0 ? semantic.income : semantic.expense,
                   )
                 : _SummaryStat(
                     label: 'Money Spent',
@@ -325,12 +324,10 @@ class ReportsChartSection extends StatelessWidget {
         ? buckets[selectedIndex!]
         : null;
 
-    final title = period.tabMode == FinanceReportsTabMode.week &&
-            !period.isExtendedRange
-        ? '7-Day Rhythm'
-        : (period.isPagume
-            ? 'Pagume Daily Activity'
-            : 'Period Activity');
+    final title =
+        period.tabMode == FinanceReportsTabMode.week && !period.isExtendedRange
+            ? '7-Day Rhythm'
+            : (period.isPagume ? 'Pagume Daily Activity' : 'Period Activity');
 
     return DaywellGroupedSection.finance(
       title: title,
@@ -341,8 +338,7 @@ class ReportsChartSection extends StatelessWidget {
           buckets: overviewBuckets,
           selectedIndex: selectedIndex,
           onSelectBucket: onSelectBucket,
-          barKeyBuilder: (idx) =>
-              ValueKey<String>('reports_chart_bar_$idx'),
+          barKeyBuilder: (idx) => ValueKey<String>('reports_chart_bar_$idx'),
         ),
         if (selected != null) ...[
           SizedBox(height: metrics.spacingCompact),
@@ -1297,8 +1293,8 @@ class _PlanningGroupRows extends StatelessWidget {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
     final tapAction = resolveTapAction(item);
-    final isUncertain =
-        showUncertaintyExplicitly || item.bucket == FinancePlanningBucket.uncertain;
+    final isUncertain = showUncertaintyExplicitly ||
+        item.bucket == FinancePlanningBucket.uncertain;
     final reasonText = (item.uncertaintyReason?.trim().isNotEmpty ?? false)
         ? item.uncertaintyReason!.trim()
         : (isUncertain ? 'Needs verification' : null);
@@ -1549,7 +1545,8 @@ class ReportsNetWorthStatement extends StatelessWidget {
     final metrics = context.daywellMetrics;
     return DaywellGroupedSection.finance(
       title: 'What You Own & Owe',
-      subtitle: 'As of today · bills horizon through ${sheet.planningPeriodEndIso}',
+      subtitle:
+          'As of today · bills horizon through ${sheet.planningPeriodEndIso}',
       cardPadding: EdgeInsets.symmetric(
         horizontal: metrics.spacingCompact,
         vertical: metrics.spacingSm,
@@ -1692,9 +1689,8 @@ class ReportsAccountBalancesStatement extends StatelessWidget {
                 value: acc.prepaidCents > 0
                     ? 'Prepaid +${FinanceUiFormatters.formatEtbCents(acc.prepaidCents)}'
                     : 'Owed ${FinanceUiFormatters.formatEtbCents(acc.owedCents)}',
-                valueColor: acc.owedCents > 0
-                    ? semantic.expense
-                    : semantic.income,
+                valueColor:
+                    acc.owedCents > 0 ? semantic.expense : semantic.income,
               ),
           ],
           if (report.nonEtbReviewAccounts.isNotEmpty) ...[

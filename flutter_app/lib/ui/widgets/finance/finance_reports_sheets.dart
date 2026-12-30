@@ -122,8 +122,7 @@ Future<FinanceExtendedRangeMode?> showReportsMoreRangesSheet(
 
 /// Opens an Ethiopian-first custom date-range picker bottom sheet reusing
 /// [DaywellCalendarMonthSelector.finance] and [CalendarDate.monthDaysGrid].
-Future<({CalendarDate start, CalendarDate end})?>
-    showReportsCustomRangeSheet(
+Future<({CalendarDate start, CalendarDate end})?> showReportsCustomRangeSheet(
   BuildContext context, {
   required CalendarDate initialStart,
   required CalendarDate initialEnd,
@@ -322,9 +321,8 @@ class _EthiopianCustomRangePickerBodyState
                     final double textScale =
                         MediaQuery.textScalerOf(gridCtx).scale(14.0) / 14.0;
                     final double minCellSize = metrics.minTouchTarget;
-                    final double minCellHeight = textScale > 1.3
-                        ? minCellSize + 8.0
-                        : minCellSize;
+                    final double minCellHeight =
+                        textScale > 1.3 ? minCellSize + 8.0 : minCellSize;
                     final double rawCellWidth =
                         (constraints.maxWidth - (6 * colGap)) / 7.0;
                     final double cellWidth =
@@ -342,7 +340,9 @@ class _EthiopianCustomRangePickerBodyState
                         children: [
                           Row(
                             children: [
-                              for (var i = 0; i < weekdayHeaders.length; i++) ...[
+                              for (var i = 0;
+                                  i < weekdayHeaders.length;
+                                  i++) ...[
                                 if (i > 0) const SizedBox(width: colGap),
                                 SizedBox(
                                   width: cellWidth,
@@ -444,9 +444,10 @@ class _EthiopianCustomRangePickerBodyState
                                                 color: textColor,
                                               ),
                                             ).copyWith(
-                                              fontWeight: (isSelected || isToday)
-                                                  ? FontWeight.w600
-                                                  : FontWeight.w400,
+                                              fontWeight:
+                                                  (isSelected || isToday)
+                                                      ? FontWeight.w600
+                                                      : FontWeight.w400,
                                             ),
                                           ),
                                         ),
@@ -687,7 +688,7 @@ Future<void> showReportsCategoryDetailSheet(
   final matching = filterOverviewTransactions(
     viewModels: allTransactions,
     startIso: period.startIso,
-    endIso: period.endIso,
+    endIso: period.effectiveComparisonEndIso,
     categoryIds: subtreeIds,
     expensesOnly: true,
   );
