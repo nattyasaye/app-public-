@@ -161,6 +161,7 @@ class FinanceController extends ChangeNotifier {
 
   Future<void> _refreshAccountsAndLedger() async {
     await _hydrateState();
+    if (_isDisposed) return;
     notifyListeners();
   }
 
@@ -1471,6 +1472,7 @@ class FinanceController extends ChangeNotifier {
       await _refreshAccountsAndLedger();
       return saved;
     } catch (e) {
+      if (_isDisposed) return null;
       _state = _state.copyWith(errorMessage: e.toString());
       notifyListeners();
       return null;
@@ -1643,6 +1645,7 @@ class FinanceController extends ChangeNotifier {
       );
       await _refreshAccountsAndLedger();
     } catch (e) {
+      if (_isDisposed) return;
       _state = _state.copyWith(errorMessage: e.toString());
       notifyListeners();
     }
@@ -2164,6 +2167,7 @@ class FinanceController extends ChangeNotifier {
       await _refreshAccountsAndLedger();
       return result;
     } catch (e) {
+      if (_isDisposed) return null;
       _state = _state.copyWith(errorMessage: e.toString());
       notifyListeners();
       return null;
@@ -2250,6 +2254,7 @@ class FinanceController extends ChangeNotifier {
       await _refreshAccountsAndLedger();
       return updated;
     } catch (e) {
+      if (_isDisposed) return null;
       _state = _state.copyWith(errorMessage: e.toString());
       notifyListeners();
       return null;
@@ -2401,6 +2406,7 @@ class FinanceController extends ChangeNotifier {
       await _refreshAccountsAndLedger();
       return res.entry;
     } catch (e) {
+      if (_isDisposed) return null;
       _state = _state.copyWith(errorMessage: e.toString());
       notifyListeners();
       return null;

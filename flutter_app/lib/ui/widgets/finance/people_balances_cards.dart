@@ -827,41 +827,43 @@ class DebtTimelineCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final stackHeader = constraints.maxWidth < 260 ||
+                  MediaQuery.textScalerOf(context).scale(1.0) >= 1.3;
+              final titleBlock = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    titleText,
+                    style: textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  if (showPartyName) ...[
+                    const SizedBox(height: 2),
                     Text(
-                      titleText,
-                      style: textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
+                      partyLabel,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: semantic.textSecondary,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
-                    if (showPartyName) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        partyLabel,
-                        style: textTheme.bodySmall?.copyWith(
-                          color: semantic.textSecondary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
                   ],
-                ),
-              ),
-              const SizedBox(width: SharedDesignTokens.spacingSm),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
+                ],
+              );
+              final amountBlock = Column(
+                crossAxisAlignment: stackHeader
+                    ? CrossAxisAlignment.start
+                    : CrossAxisAlignment.end,
                 children: [
                   FinanceAmountText(
                     text: PeopleBalancesUiHelpers.formatDebtAmount(
                       item,
                       debt.outstandingCents,
                     ),
+                    textAlign: stackHeader ? TextAlign.start : TextAlign.end,
+                    maxLines: stackHeader ? 2 : 1,
                     color: item.isExcludedHistoricalOrNonEtb
                         ? semantic.warning
                         : (debt.status == DebtStatus.active
@@ -879,8 +881,26 @@ class DebtTimelineCard extends StatelessWidget {
                     ),
                   ),
                 ],
-              ),
-            ],
+              );
+              if (stackHeader) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    titleBlock,
+                    const SizedBox(height: SharedDesignTokens.spacingXs),
+                    amountBlock,
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: titleBlock),
+                  const SizedBox(width: SharedDesignTokens.spacingSm),
+                  amountBlock,
+                ],
+              );
+            },
           ),
           const SizedBox(height: SharedDesignTokens.spacingSm),
           Wrap(

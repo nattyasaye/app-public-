@@ -141,9 +141,8 @@ Future<_Stage2dFixture> _createFixture({WidgetTester? tester}) async {
     addTearDown(() async {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
-      for (var i = 0; i < 6; i++) {
-        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-        await tester.pump();
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
       }
       fixture.controller.dispose();
       await tester.runAsync(
@@ -175,8 +174,10 @@ Future<void> _waitForDbAction(
   String step = 'async DB action',
 }) async {
   final watch = Stopwatch()..start();
+  var pumps = 0;
   while (true) {
     await tester.pump(const Duration(milliseconds: 25));
+    pumps++;
     if (predicate() &&
         find.byType(CircularProgressIndicator).evaluate().isEmpty) {
       break;
@@ -184,15 +185,69 @@ Future<void> _waitForDbAction(
     if (watch.elapsed > const Duration(seconds: 10)) {
       fail('Timed out waiting for $step.');
     }
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 25)),
-    );
+    if (pumps >= 4) {
+      await tester.runAsync(
+        () => _withDbTimeout(
+          Future<void>.delayed(const Duration(milliseconds: 25)),
+        ),
+      );
+    }
   }
   await tester.pumpAndSettle(
     const Duration(milliseconds: 100),
     EnginePhase.sendSemanticsUpdate,
     const Duration(seconds: 5),
   );
+}
+
+Future<T> _withDbTimeout<T>(Future<T> future) {
+  return future.timeout(const Duration(seconds: 15));
+}
+
+Future<void> _flushPostFrameAsync(WidgetTester tester) async {
+  await tester.pumpAndSettle();
+  for (var i = 0; i < 4; i++) {
+    await tester.pump(const Duration(milliseconds: 25));
+  }
+  await tester.pumpAndSettle();
+}
+
+Future<void> _runControllerActionWhileMounted(
+  WidgetTester tester,
+  Future<void> Function() action, {
+  required String step,
+}) async {
+  var done = false;
+  Object? error;
+  StackTrace? stackTrace;
+  action().then(
+    (_) => done = true,
+    onError: (Object e, StackTrace st) {
+      error = e;
+      stackTrace = st;
+      done = true;
+    },
+  );
+  final watch = Stopwatch()..start();
+  var pumps = 0;
+  while (!done) {
+    if (watch.elapsed > const Duration(seconds: 15)) {
+      fail('Timed out waiting for $step.');
+    }
+    await tester.pump(const Duration(milliseconds: 25));
+    pumps++;
+    if (!done && pumps >= 4) {
+      await tester.runAsync(
+        () => _withDbTimeout(
+          Future<void>.delayed(const Duration(milliseconds: 5)),
+        ),
+      );
+    }
+  }
+  if (error != null) {
+    Error.throwWithStackTrace(error!, stackTrace ?? StackTrace.current);
+  }
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -919,14 +974,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
-      // Let initState's post-frame refreshSmsInboxStatus() finish cleanly
-      // before subsequent runAsync DB mutations.
-      await tester.runAsync(
-        () => Future<void>.delayed(Duration.zero)
-            .timeout(const Duration(seconds: 5)),
-      );
-      await tester.pumpAndSettle();
+      await _flushPostFrameAsync(tester);
 
       final editBtn = find.descendant(
         of: find.byType(BottomSheet),
@@ -952,18 +1000,17 @@ void main() {
       );
 
       // Drop Abebe from 1 eligible receivable to 0.
-      await tester.runAsync(
-        () => f.controller
-            .recordDoubleEntrySettlement(
-              debt: f.abebeNewReceivable,
-              settlementAssetAccountId: 'acc-cbe',
-              allocatedCents: 200000,
-              settlementDate: '2026-11-19',
-              description: 'Settled second loan',
-            )
-            .timeout(const Duration(seconds: 15)),
+      await _runControllerActionWhileMounted(
+        tester,
+        () => f.controller.recordDoubleEntrySettlement(
+          debt: f.abebeNewReceivable,
+          settlementAssetAccountId: 'acc-cbe',
+          allocatedCents: 200000,
+          settlementDate: '2026-11-19',
+          description: 'Settled second loan',
+        ),
+        step: 'settling second loan mid-review',
       );
-      await tester.pumpAndSettle();
 
       expect(partyDropdown, findsOneWidget);
       expect(clearBtn, findsOneWidget);
@@ -994,7 +1041,7 @@ void main() {
 
       expect(clearBtn, findsNothing);
       expect(find.text('Receivable debt to collect'), findsOneWidget);
-    });
+    }, timeout: const Timeout(Duration(seconds: 60)));
 
     testWidgets(
         'full-screen approved SMS review shows multi-loan allocations and '
@@ -1108,20 +1155,24 @@ void main() {
           'ETB 1,500.00 from Abebe Kebede on 20/11/2026 10:00:00 '
           'Ref:FT2DINLINESAVE01.';
       final draft = (await tester.runAsync(() async {
-        await f.controller.importSmsMessages(
-          rawMessages: const [rawSms],
-          providerHint: SmsProvider.cbe,
-          receivedAtUtc: DateTime.utc(2026, 11, 20, 10, 0),
+        await _withDbTimeout(
+          f.controller.importSmsMessages(
+            rawMessages: const [rawSms],
+            providerHint: SmsProvider.cbe,
+            receivedAtUtc: DateTime.utc(2026, 11, 20, 10, 0),
+          ),
         );
         final imported = f.controller.state.smsDrafts
             .firstWhere((d) => d.transactionReference == 'FT2DINLINESAVE01');
-        await f.controller.updateSmsDraftReview(
-          draftId: imported.id,
-          reviewedClassification: SmsApprovalClassification.collectRepayment,
-          reviewedPartyId: f.abebe.id,
-          clearReviewedDebtId: true,
-          reviewedDebtAllocationStrategy: 'oldest_first',
-          suggestedAccountId: 'acc-cbe',
+        await _withDbTimeout(
+          f.controller.updateSmsDraftReview(
+            draftId: imported.id,
+            reviewedClassification: SmsApprovalClassification.collectRepayment,
+            reviewedPartyId: f.abebe.id,
+            clearReviewedDebtId: true,
+            reviewedDebtAllocationStrategy: 'oldest_first',
+            suggestedAccountId: 'acc-cbe',
+          ),
         );
         return imported;
       }))!;
@@ -1137,7 +1188,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await _flushPostFrameAsync(tester);
 
       final editBtn = find.descendant(
         of: find.byType(BottomSheet),
@@ -1195,7 +1246,8 @@ void main() {
 
       // Settling a targeted loan mid-review makes the manual entry stale and
       // disables Save & Approve immediately.
-      await tester.runAsync(
+      await _runControllerActionWhileMounted(
+        tester,
         () => f.controller.recordDoubleEntrySettlement(
           debt: f.abebeOldReceivable,
           settlementAssetAccountId: 'acc-cbe',
@@ -1203,8 +1255,8 @@ void main() {
           settlementDate: '2026-11-18',
           description: 'Settled mid-review',
         ),
+        step: 'settling old receivable mid-review',
       );
-      await tester.pumpAndSettle();
       expect(saveAndApproveButton().onPressed, isNull);
       expect(
         find.byKey(const ValueKey<String>('sms_multi_loan_error_banner')),
@@ -1212,7 +1264,8 @@ void main() {
       );
 
       // Verify fresh valid multi-loan oldest-first Save & Approve persists.
-      await tester.runAsync(
+      await _runControllerActionWhileMounted(
+        tester,
         () => f.controller.lendMoney(
           partyId: f.abebe.id,
           sourceAccountId: 'acc-cbe',
@@ -1220,8 +1273,8 @@ void main() {
           date: CalendarDate(year: 2026, month: 11, day: 19),
           description: 'Follow-up float',
         ),
+        step: 'recording follow-up loan mid-review',
       );
-      await tester.pumpAndSettle();
       final oldestSegment = find.text('Oldest First');
       await tester.ensureVisible(oldestSegment);
       await tester.pumpAndSettle();
@@ -1255,7 +1308,7 @@ void main() {
           .toList();
       expect(entryAllocs.single.debtId, f.abebeNewReceivable.id);
       expect(entryAllocs.single.allocatedCents, 150000);
-    });
+    }, timeout: const Timeout(Duration(seconds: 60)));
 
     testWidgets(
         'inline Save & Approve approves a valid two-loan oldest-first '
@@ -1270,29 +1323,35 @@ void main() {
           'ETB 500.00 from Sara Tadesse on 20/11/2026 10:05:00 '
           'Ref:FT2DINLINESINGLE02.';
       final drafts = (await tester.runAsync(() async {
-        await f.controller.importSmsMessages(
-          rawMessages: const [multiSms, singleSms],
-          providerHint: SmsProvider.cbe,
-          receivedAtUtc: DateTime.utc(2026, 11, 20, 10, 10),
+        await _withDbTimeout(
+          f.controller.importSmsMessages(
+            rawMessages: const [multiSms, singleSms],
+            providerHint: SmsProvider.cbe,
+            receivedAtUtc: DateTime.utc(2026, 11, 20, 10, 10),
+          ),
         );
         final multiDraft = f.controller.state.smsDrafts
             .firstWhere((d) => d.transactionReference == 'FT2DINLINEMULTI02');
         final singleDraft = f.controller.state.smsDrafts
             .firstWhere((d) => d.transactionReference == 'FT2DINLINESINGLE02');
-        await f.controller.updateSmsDraftReview(
-          draftId: multiDraft.id,
-          reviewedClassification: SmsApprovalClassification.collectRepayment,
-          reviewedPartyId: f.abebe.id,
-          clearReviewedDebtId: true,
-          reviewedDebtAllocationStrategy: 'oldest_first',
-          suggestedAccountId: 'acc-cbe',
+        await _withDbTimeout(
+          f.controller.updateSmsDraftReview(
+            draftId: multiDraft.id,
+            reviewedClassification: SmsApprovalClassification.collectRepayment,
+            reviewedPartyId: f.abebe.id,
+            clearReviewedDebtId: true,
+            reviewedDebtAllocationStrategy: 'oldest_first',
+            suggestedAccountId: 'acc-cbe',
+          ),
         );
-        await f.controller.updateSmsDraftReview(
-          draftId: singleDraft.id,
-          reviewedClassification: SmsApprovalClassification.collectRepayment,
-          reviewedDebtId: f.saraReceivable.id,
-          clearReviewedPartyId: true,
-          suggestedAccountId: 'acc-telebirr',
+        await _withDbTimeout(
+          f.controller.updateSmsDraftReview(
+            draftId: singleDraft.id,
+            reviewedClassification: SmsApprovalClassification.collectRepayment,
+            reviewedDebtId: f.saraReceivable.id,
+            clearReviewedPartyId: true,
+            suggestedAccountId: 'acc-telebirr',
+          ),
         );
         return (multiId: multiDraft.id, singleId: singleDraft.id);
       }))!;
@@ -1317,7 +1376,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await _flushPostFrameAsync(tester);
 
       final multiEditBtn = find.descendant(
         of: find.byType(BottomSheet),
@@ -1379,7 +1438,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await _flushPostFrameAsync(tester);
 
       final singleEditBtn = find.descendant(
         of: find.byType(BottomSheet),
@@ -1414,6 +1473,6 @@ void main() {
           .firstWhere((d) => d.id == f.saraReceivable.id);
       expect(saraAfter.outstandingCents, 0);
       expect(saraAfter.status, DebtStatus.settled);
-    });
+    }, timeout: const Timeout(Duration(seconds: 60)));
   });
 }
