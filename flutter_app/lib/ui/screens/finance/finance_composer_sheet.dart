@@ -2264,13 +2264,13 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     final showNoAccountsBanner = needsCashAccounts && accounts.isEmpty;
     final bool hasNoEligibleLoansForSubmit = _usesDebtAllocation &&
         (liveDebtSnapshot == null || liveDebtSnapshot.rows.isEmpty);
-    final AccountModel? selectedCashAccount = !needsCashAccounts ||
-            accounts.isEmpty
-        ? null
-        : (_isRepaymentMode
-            ? accounts.where((a) => a.id == _accountId).firstOrNull
-            : (accounts.where((a) => a.id == _accountId).firstOrNull ??
-                accounts.first));
+    final AccountModel? selectedCashAccount =
+        !needsCashAccounts || accounts.isEmpty
+            ? null
+            : (_isRepaymentMode
+                ? accounts.where((a) => a.id == _accountId).firstOrNull
+                : (accounts.where((a) => a.id == _accountId).firstOrNull ??
+                    accounts.first));
     final String? amountBalanceSubtitle = _resolveAmountBalanceSubtitle(
       state: state,
       selectedAccount: selectedCashAccount,

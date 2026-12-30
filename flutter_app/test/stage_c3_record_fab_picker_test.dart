@@ -351,7 +351,8 @@ void main() {
           await tester.tap(moreBtn);
           await _settle(tester);
 
-          final menuSheet = find.byType(DaywellActionSheet<FinanceComposerMode>);
+          final menuSheet =
+              find.byType(DaywellActionSheet<FinanceComposerMode>);
           expect(menuSheet, findsOneWidget);
           expect(find.text('More Transaction Types'), findsOneWidget);
           final option = find.descendant(
