@@ -286,6 +286,11 @@ class FinanceWorkspaceContentHost extends StatelessWidget {
           key: key,
           controller: controller,
           viewMode: FinanceReportsViewMode.reportsOnly,
+          onOpenSmsDrafts: onOpenSmsImport ??
+              () => onSelectDestination(FinanceDestination.smsDrafts),
+          onOpenPlan: onOpenLegacyPlan ??
+              () => onSelectDestination(FinanceDestination.budgets),
+          onOpenPeopleBalances: _handleOpenPeopleBalances,
         ),
       FinanceDestination.auditExports => FinanceReportsTab(
           key: key,

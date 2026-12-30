@@ -56,6 +56,25 @@ class FinanceUiFormatters {
     return includeModePrefix ? 'Last 30 Days · $range' : range;
   }
 
+  /// Concise Ethiopian civil day label (e.g., `Tahsas 21` or `Pagume 5`).
+  static String formatEthiopianDayShort(CalendarDate date) {
+    final eth = date.toEthiopian();
+    return '${eth.englishMonthName} ${eth.day}';
+  }
+
+  /// Ethiopian civil day label with year (e.g., `Tahsas 21, 2019 E.C.`).
+  static String formatEthiopianDayLong(
+    CalendarDate date, {
+    bool useAmharic = false,
+  }) {
+    final eth = date.toEthiopian();
+    return SharedDateFormatter.formatEthiopian(
+      eth,
+      useAmharic: useAmharic,
+      includeEra: true,
+    );
+  }
+
   static String currencyDisplayLabel(String? currencyCode) {
     final tier = DoubleEntryEngine.classifyCurrencyCode(currencyCode);
     switch (tier) {

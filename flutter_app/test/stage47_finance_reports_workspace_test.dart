@@ -7,6 +7,7 @@ import 'package:personal_management_app/core/date/shared_date.dart';
 import 'package:personal_management_app/core/theme/daywell_theme.dart';
 import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
+import 'package:personal_management_app/domain/finance/finance_reports_engine.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_reports_tab.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_shared_widgets.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
@@ -139,8 +140,8 @@ void main() {
 
         expect(find.byType(FinanceThemeScope), findsOneWidget);
         expect(
-          find.byType(DaywellSegmentedControl<ReportPeriodMode>),
-          findsNWidgets(2),
+          find.byType(DaywellSegmentedControl<FinanceReportsTabMode>),
+          findsOneWidget,
         );
         expect(find.byType(FinanceSectionBar), findsWidgets);
         expect(find.byType(DaywellGroupedSection), findsWidgets);
@@ -188,11 +189,11 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.text('No categorized expenses in this reporting window.'),
+          find.text('No expenses recorded in this period.'),
           findsOneWidget,
         );
         expect(
-          find.textContaining('No monthly budgets set for '),
+          find.text('No Gregorian budgets overlap this period.'),
           findsOneWidget,
         );
         expect(
@@ -243,56 +244,55 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Transfers do not inflate Income Received or Total Expenses.
-        expect(find.text('+5,000.00 ETB'), findsOneWidget);
-        expect(find.text('-1,200.00 ETB'), findsOneWidget);
-        expect(find.text('+3,800.00 ETB'), findsOneWidget);
+        // Transfers do not inflate Money Earned or Money Spent.
+        expect(find.text('+5,000.00 ETB'), findsWidgets);
+        expect(find.text('1,200.00 ETB'), findsWidgets);
+        expect(find.text('+3,800.00 ETB'), findsWidgets);
         expect(find.text('Rainy Day Fund'), findsOneWidget);
         expect(find.byType(DaywellProgressBar), findsWidgets);
 
+        // Open More Ranges -> Last 30 Days and verify banner appears.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('reports_more_ranges_button')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Last 30 Days'));
         await tester.pumpAndSettle();
-        final last30Ctrl =
-            tester.widget<DaywellSegmentedControl<ReportPeriodMode>>(
-          find.ancestor(
-            of: find.text('Last 30 Days'),
-            matching: find.byType(DaywellSegmentedControl<ReportPeriodMode>),
-          ),
-        );
-        expect(last30Ctrl.selectedValue, ReportPeriodMode.last30Days);
+        expect(find.textContaining('Showing Last 30 Days'), findsOneWidget);
 
-        await tester.tap(find.text('This Year'));
+        // Return to Month and step Ethiopian months backward then forward.
+        await tester.tap(find.text('Return to Month'));
         await tester.pumpAndSettle();
-        final thisYearCtrl =
-            tester.widget<DaywellSegmentedControl<ReportPeriodMode>>(
-          find.ancestor(
-            of: find.text('This Year'),
-            matching: find.byType(DaywellSegmentedControl<ReportPeriodMode>),
-          ),
-        );
-        expect(thisYearCtrl.selectedValue, ReportPeriodMode.thisYear);
-
-        await tester.tap(find.text('Ethiopian Month'));
-        await tester.pumpAndSettle();
-        final prevBtn = find.byTooltip('Previous Ethiopian month');
-        final nextBtn = find.byTooltip('Next Ethiopian month');
+        final prevBtn = find.byTooltip('Previous month');
+        final nextBtn = find.byTooltip('Next month');
         expect(prevBtn, findsOneWidget);
         expect(nextBtn, findsOneWidget);
-        expect(find.text('Custom'), findsOneWidget);
 
-        final currentRangeText =
-            tester.widgetList<Text>(find.textContaining(' – ')).first.data;
+        final currentLabel =
+            tester.widget<DaywellCalendarMonthSelector>(
+          find.byType(DaywellCalendarMonthSelector),
+        );
+        final initialMonth = currentLabel.month;
+        final initialYear = currentLabel.year;
+
         await tester.tap(prevBtn);
         await tester.pumpAndSettle();
-        final previousRangeText =
-            tester.widgetList<Text>(find.textContaining(' – ')).first.data;
-        expect(previousRangeText, isNot(currentRangeText));
+        final prevSelector = tester.widget<DaywellCalendarMonthSelector>(
+          find.byType(DaywellCalendarMonthSelector),
+        );
+        expect(
+          prevSelector.year != initialYear ||
+              prevSelector.month != initialMonth,
+          isTrue,
+        );
 
         await tester.tap(nextBtn);
         await tester.pumpAndSettle();
-        final restoredRangeText =
-            tester.widgetList<Text>(find.textContaining(' – ')).first.data;
-        expect(restoredRangeText, currentRangeText);
+        final restoredSelector = tester.widget<DaywellCalendarMonthSelector>(
+          find.byType(DaywellCalendarMonthSelector),
+        );
+        expect(restoredSelector.year, initialYear);
+        expect(restoredSelector.month, initialMonth);
       },
     );
 
@@ -392,7 +392,7 @@ void main() {
         expect(tester.takeException(), isNull);
 
         final budgetTopLeft = tester.getTopLeft(
-          find.textContaining('Monthly Budget Progress ('),
+          find.text('Budget Check'),
         );
         final savingsTopLeft = tester.getTopLeft(
           find.text('Savings Vaults & Goals'),
@@ -411,13 +411,13 @@ void main() {
         );
         await tester.pumpAndSettle();
         final cashTopLeft = tester.getTopLeft(
-          find.text('Cash Flow (Liquid ETB Movement)'),
+          find.text('Cash Movement (Bank & Cash)'),
         );
-        final pnlTopLeft = tester.getTopLeft(
-          find.text('Occurrence P&L (Economic Date)'),
+        final netWorthTopLeft = tester.getTopLeft(
+          find.text('What You Own & Owe'),
         );
-        expect((cashTopLeft.dy - pnlTopLeft.dy).abs(), lessThan(8.0));
-        expect(pnlTopLeft.dx, greaterThan(cashTopLeft.dx));
+        expect((cashTopLeft.dy - netWorthTopLeft.dy).abs(), lessThan(8.0));
+        expect(netWorthTopLeft.dx, greaterThan(cashTopLeft.dx));
 
         // Narrow 320dp + 2.0x text scale across Light & Dark themes.
         tester.view.physicalSize = const Size(320, 800);
@@ -478,7 +478,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        final reportContentCtx = tester.element(find.text('Report Period'));
+        final reportContentCtx = tester.element(find.text('Reports'));
         reportsFinanceActive = DaywellFinanceTheme.isActive(reportContentCtx);
         expect(siblingFinanceActive, isFalse);
         expect(reportsFinanceActive, isTrue);

@@ -84,17 +84,16 @@ void main() {
         await tester.pumpWidget(_wrapTab(tab));
         await tester.pumpAndSettle();
 
-        expect(find.text('Report Period'), findsOneWidget);
-        expect(find.text('Income vs. Expenses'), findsOneWidget);
-        expect(find.text('Category Expense Breakdown'), findsOneWidget);
-        expect(
-          find.textContaining('Monthly Budget Progress ('),
-          findsOneWidget,
-        );
+        expect(find.text('Reports'), findsOneWidget);
+        expect(find.text('Money Earned'), findsOneWidget);
+        expect(find.text('Money Spent'), findsOneWidget);
+        expect(find.text('Left Over'), findsOneWidget);
+        expect(find.text('Where Your Money Went'), findsOneWidget);
+        expect(find.text('Budget Check'), findsOneWidget);
         expect(find.text('Savings Vaults & Goals'), findsOneWidget);
         expect(find.text('Detailed Financial Statements'), findsOneWidget);
         // Collapsed by default.
-        expect(find.text('Balance Sheet Snapshot (ETB)'), findsNothing);
+        expect(find.text('What You Own & Owe'), findsNothing);
         expect(find.text('Account Balances (ETB)'), findsNothing);
 
         // Expanded by default.
@@ -125,16 +124,15 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Report Period'), findsOneWidget);
-        expect(find.text('Income vs. Expenses'), findsOneWidget);
-        expect(find.text('Category Expense Breakdown'), findsOneWidget);
-        expect(
-          find.textContaining('Monthly Budget Progress ('),
-          findsOneWidget,
-        );
+        expect(find.text('Reports'), findsOneWidget);
+        expect(find.text('Money Earned'), findsOneWidget);
+        expect(find.text('Money Spent'), findsOneWidget);
+        expect(find.text('Left Over'), findsOneWidget);
+        expect(find.text('Where Your Money Went'), findsOneWidget);
+        expect(find.text('Budget Check'), findsOneWidget);
         expect(find.text('Savings Vaults & Goals'), findsOneWidget);
         expect(find.text('Detailed Financial Statements'), findsOneWidget);
-        expect(find.text('Balance Sheet Snapshot (ETB)'), findsNothing);
+        expect(find.text('What You Own & Owe'), findsNothing);
 
         // Expand statements via existing toggle.
         await tester.tap(
@@ -147,7 +145,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Balance Sheet Snapshot (ETB)'), findsOneWidget);
+        expect(find.text('What You Own & Owe'), findsOneWidget);
         expect(find.text('Account Balances (ETB)'), findsOneWidget);
 
         // Audit and export controls excluded.
@@ -192,10 +190,10 @@ void main() {
         );
 
         // Period-based report sections excluded.
-        expect(find.text('Report Period'), findsNothing);
-        expect(find.text('Income vs. Expenses'), findsNothing);
-        expect(find.text('Category Expense Breakdown'), findsNothing);
-        expect(find.textContaining('Monthly Budget Progress ('), findsNothing);
+        expect(find.text('Reports'), findsNothing);
+        expect(find.text('Money Earned'), findsNothing);
+        expect(find.text('Where Your Money Went'), findsNothing);
+        expect(find.text('Budget Check'), findsNothing);
         expect(find.text('Savings Vaults & Goals'), findsNothing);
         expect(find.text('Detailed Financial Statements'), findsNothing);
 
@@ -228,12 +226,12 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.tap(
-          find.descendant(
-            of: find.byType(DaywellSegmentedControl<ReportPeriodMode>).first,
-            matching: find.text('Last 30 Days'),
-          ),
+          find.byKey(const ValueKey<String>('reports_more_ranges_button')),
         );
         await tester.pumpAndSettle();
+        await tester.tap(find.text('Last 30 Days'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Showing Last 30 Days'), findsOneWidget);
         await tester.tap(
           find.descendant(
             of: find.widgetWithText(
@@ -244,7 +242,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Balance Sheet Snapshot (ETB)'), findsOneWidget);
+        expect(find.text('What You Own & Owe'), findsOneWidget);
 
         // Switch to auditOnly on the same keyed instance.
         await tester.pumpWidget(
@@ -270,15 +268,8 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        final last30Control =
-            tester.widget<DaywellSegmentedControl<ReportPeriodMode>>(
-          find.ancestor(
-            of: find.text('Last 30 Days'),
-            matching: find.byType(DaywellSegmentedControl<ReportPeriodMode>),
-          ),
-        );
-        expect(last30Control.selectedValue, ReportPeriodMode.last30Days);
-        expect(find.text('Balance Sheet Snapshot (ETB)'), findsOneWidget);
+        expect(find.textContaining('Showing Last 30 Days'), findsOneWidget);
+        expect(find.text('What You Own & Owe'), findsOneWidget);
       },
     );
 

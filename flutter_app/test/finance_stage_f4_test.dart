@@ -836,8 +836,8 @@ void main() {
         );
         await settle();
 
-        expect(find.text('Report Period'), findsOneWidget);
-        expect(find.text('Balance Sheet Snapshot (ETB)'), findsNothing);
+        expect(find.text('Reports'), findsOneWidget);
+        expect(find.text('What You Own & Owe'), findsNothing);
         final showStatementsFinder = find.descendant(
           of: find.widgetWithText(
             DaywellSectionHeader,
@@ -854,10 +854,10 @@ void main() {
         await tester.tap(showStatementsFinder);
         await settle();
         await tester.scrollUntilVisible(
-          find.text('Balance Sheet Snapshot (ETB)'),
+          find.text('What You Own & Owe'),
           300,
         );
-        expect(find.text('Balance Sheet Snapshot (ETB)'), findsOneWidget);
+        expect(find.text('What You Own & Owe'), findsOneWidget);
         await tester.scrollUntilVisible(
           find.text('Finance-Only Portability (JSON)'),
           300,
