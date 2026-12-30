@@ -264,6 +264,11 @@ _ComposerCashSettlementBreakdown _evaluateComposerCashSettlementBreakdown({
 /// Collect Repayment, Pay Back Debt, optional separate Cash Movement Date,
 /// and Correct/Replace Journal Entry mode.
 class FinanceComposerSheet extends StatefulWidget {
+  static const Key cancelButtonKey = Key('finance_composer_cancel');
+  static const Key moreTypesButtonKey = Key('finance_composer_more_types');
+  static const Key amountBalanceSubtitleKey =
+      Key('finance_composer_amount_balance');
+
   final FinanceController controller;
   final FinanceComposerMode initialMode;
   final JournalEntryModel? editingEntry;
@@ -392,6 +397,7 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
       <String, TextEditingController>{};
 
   bool _showNewPartyField = false;
+  bool _isMoreTypesSheetOpen = false;
   bool _isSaving = false;
   bool _didSubmit = false;
   bool _isPromptingDiscard = false;
@@ -509,11 +515,6 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
       _mode == FinanceComposerMode.expense ||
       _mode == FinanceComposerMode.income ||
       _mode == FinanceComposerMode.transfer;
-
-  bool get _isSharedOrLoanMode =>
-      _mode == FinanceComposerMode.split ||
-      _mode == FinanceComposerMode.lend ||
-      _mode == FinanceComposerMode.borrow;
 
   int get _parsedFeeCents {
     final text = _feeCtrl.text.trim();
@@ -2044,6 +2045,54 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     };
   }
 
+  IconData _modeIcon(FinanceComposerMode mode) {
+    return switch (mode) {
+      FinanceComposerMode.expense => DaywellIcons.removeCircle,
+      FinanceComposerMode.income => DaywellIcons.addCircle,
+      FinanceComposerMode.transfer => DaywellIcons.transfer,
+      FinanceComposerMode.split => DaywellIcons.split,
+      FinanceComposerMode.lend => DaywellIcons.arrowUp,
+      FinanceComposerMode.borrow => DaywellIcons.arrowDown,
+      FinanceComposerMode.collectRepayment => DaywellIcons.handshake,
+      FinanceComposerMode.payBackDebt => DaywellIcons.arrowUp,
+    };
+  }
+
+  Future<void> _openMoreTypesSheet(BuildContext context) async {
+    if (_isMoreTypesSheetOpen || _isSaving || !mounted) return;
+    _isMoreTypesSheetOpen = true;
+    final FinanceComposerMode? selectedMode;
+    try {
+      selectedMode = await showDaywellActionSheet<FinanceComposerMode>(
+        context: context,
+        title: 'More Transaction Types',
+        cancelLabel: 'Cancel',
+        isDismissible: true,
+        useFinanceTheme: true,
+        actions: <DaywellMenuAction<FinanceComposerMode>>[
+          for (final mode in const <FinanceComposerMode>[
+            FinanceComposerMode.split,
+            FinanceComposerMode.lend,
+            FinanceComposerMode.borrow,
+            FinanceComposerMode.collectRepayment,
+            FinanceComposerMode.payBackDebt,
+          ])
+            DaywellMenuAction<FinanceComposerMode>(
+              value: mode,
+              label: _modeLabel(mode),
+              icon: _modeIcon(mode),
+              selected: _mode == mode,
+            ),
+        ],
+      );
+    } finally {
+      _isMoreTypesSheetOpen = false;
+    }
+
+    if (!mounted || selectedMode == null) return;
+    _switchMode(selectedMode);
+  }
+
   String _accountItemLabel(FinanceModuleState state, AccountModel account) {
     final vaultTag = account.subType.isSavingsVault ? ' [Vault]' : '';
     final bal = FinanceUiFormatters.formatEtbCents(
@@ -2138,46 +2187,76 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
 
     final Widget header = Padding(
       padding: EdgeInsets.fromLTRB(
-        metrics.screenMarginHorizontal,
+        metrics.spacingXs,
+        metrics.spacingXxs,
         metrics.spacingXs,
         metrics.spacingXs,
-        metrics.spacingSm,
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _isEditing ? 'Edit Transaction' : 'Record Transaction',
-                  style: DaywellTypography.title3(
-                    color: semantic.labelPrimary,
-                  ).copyWith(fontWeight: FontWeight.w700),
-                ),
-                if (_isEditing) ...[
-                  SizedBox(height: metrics.spacingXxs),
-                  DaywellStatusBadge.finance(
-                    label: '${_modeLabel(_mode)} Correction',
-                    tone: DaywellStatusTone.warning,
-                    icon: DaywellIcons.editNote,
-                    compact: true,
-                  ),
-                ],
-              ],
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints headerConstraints) {
+          final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+          final canBalanceRight =
+              headerConstraints.maxWidth >= 340 && textScale < 1.3;
+          final cancelAction = ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: metrics.minTouchTarget,
+              minWidth: metrics.minTouchTarget,
             ),
-          ),
-          DaywellIconButton(
-            icon: DaywellIcons.close,
-            tooltip: 'Close',
-            semanticLabel: 'Close transaction composer',
-            foregroundColor: semantic.labelSecondary,
-            onPressed:
-                _isSaving ? null : () => Navigator.of(context).maybePop(false),
-          ),
-        ],
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              widthFactor: 1.0,
+              child: DaywellButton.finance(
+                key: FinanceComposerSheet.cancelButtonKey,
+                label: 'Cancel',
+                semanticLabel: 'Cancel transaction composer',
+                variant: DaywellFinanceButtonVariant.plain,
+                size: DaywellFinanceButtonSize.small,
+                onPressed: _isSaving
+                    ? null
+                    : () => Navigator.of(context).maybePop(false),
+              ),
+            ),
+          );
+          final titleBlock = Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Text(
+                _isEditing ? 'Edit Transaction' : 'Record Transaction',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: DaywellTypography.headline(
+                  color: semantic.labelPrimary,
+                ).copyWith(fontWeight: FontWeight.w600),
+              ),
+              if (_isEditing) ...[
+                SizedBox(height: metrics.spacingXxs),
+                DaywellStatusBadge.finance(
+                  label: '${_modeLabel(_mode)} Correction',
+                  tone: DaywellStatusTone.warning,
+                  icon: DaywellIcons.editNote,
+                  compact: true,
+                ),
+              ],
+            ],
+          );
+
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (canBalanceRight)
+                SizedBox(width: 76, child: cancelAction)
+              else
+                cancelAction,
+              Expanded(child: titleBlock),
+              if (canBalanceRight)
+                const SizedBox(width: 76)
+              else
+                SizedBox(width: metrics.spacingXs),
+            ],
+          );
+        },
       ),
     );
 
@@ -2185,73 +2264,26 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     final showNoAccountsBanner = needsCashAccounts && accounts.isEmpty;
     final bool hasNoEligibleLoansForSubmit = _usesDebtAllocation &&
         (liveDebtSnapshot == null || liveDebtSnapshot.rows.isEmpty);
+    final AccountModel? selectedCashAccount = !needsCashAccounts ||
+            accounts.isEmpty
+        ? null
+        : (_isRepaymentMode
+            ? accounts.where((a) => a.id == _accountId).firstOrNull
+            : (accounts.where((a) => a.id == _accountId).firstOrNull ??
+                accounts.first));
+    final String? amountBalanceSubtitle = _resolveAmountBalanceSubtitle(
+      state: state,
+      selectedAccount: selectedCashAccount,
+      liveDebtSnapshot: liveDebtSnapshot,
+    );
 
     final Widget formSections = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!_isEditing) ...[
-          _buildModeGroup(
-            context,
-            title: 'Everyday',
-            semanticLabel: 'Everyday transaction types',
-            selectedValue: _isEverydayMode ? _mode : null,
-            options: const [
-              DaywellSegmentOption(
-                value: FinanceComposerMode.expense,
-                label: 'Expense',
-              ),
-              DaywellSegmentOption(
-                value: FinanceComposerMode.income,
-                label: 'Income',
-              ),
-              DaywellSegmentOption(
-                value: FinanceComposerMode.transfer,
-                label: 'Transfer',
-              ),
-            ],
-          ),
-          SizedBox(height: metrics.spacingSm),
-          _buildModeGroup(
-            context,
-            title: 'Shared & Loans',
-            semanticLabel: 'Shared and loan transaction types',
-            selectedValue: _isSharedOrLoanMode ? _mode : null,
-            options: const [
-              DaywellSegmentOption(
-                value: FinanceComposerMode.split,
-                label: 'Split Expense',
-              ),
-              DaywellSegmentOption(
-                value: FinanceComposerMode.lend,
-                label: 'Lend',
-              ),
-              DaywellSegmentOption(
-                value: FinanceComposerMode.borrow,
-                label: 'Borrow',
-              ),
-            ],
-          ),
-          SizedBox(height: metrics.spacingSm),
-          _buildModeGroup(
-            context,
-            title: 'Repayments',
-            semanticLabel: 'Debt repayment transaction types',
-            selectedValue: _isRepaymentMode ? _mode : null,
-            options: const [
-              DaywellSegmentOption(
-                value: FinanceComposerMode.collectRepayment,
-                label: 'Collect Repayment',
-              ),
-              DaywellSegmentOption(
-                value: FinanceComposerMode.payBackDebt,
-                label: 'Pay Back Debt',
-              ),
-            ],
-          ),
-        ],
+        if (!_isEditing) _buildTypeSwitcher(context),
         if (_validationError != null) ...[
-          SizedBox(height: metrics.spacingCompact),
+          SizedBox(height: metrics.spacingSm),
           DaywellStatusBanner.finance(
             message: _validationError!,
             tone: DaywellStatusTone.error,
@@ -2269,11 +2301,24 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
             tone: DaywellStatusTone.warning,
           )
         else ...[
-          if (!_isEditing && _mode == FinanceComposerMode.expense) ...[
-            _buildExpenseFundingMethodSection(context),
-            SizedBox(height: metrics.spacingCompact),
-          ],
+          _buildAmountSection(
+            context,
+            mySharePreviewCents: mySharePreviewCents,
+            theirSharePreviewCents: theirSharePreviewCents,
+            eligibleTotalCents: _usesDebtAllocation
+                ? liveDebtSnapshot?.totalEligibleCents
+                : null,
+            balanceSubtitle: amountBalanceSubtitle,
+          ),
+          SizedBox(height: metrics.spacingCompact),
+          _buildCommonFieldsSection(
+            context,
+            state: state,
+            accounts: accounts,
+            categoryItems: categoryItems,
+          ),
           if (_isRepaymentMode) ...[
+            SizedBox(height: metrics.spacingCompact),
             _buildDebtPartyAndAllocationSection(
               context,
               state: state,
@@ -2282,19 +2327,6 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
               liveWarning: liveDebtWarning,
               amountCents: mySharePreviewCents,
               amountNoun: 'repayment',
-            ),
-            SizedBox(height: metrics.spacingCompact),
-            _buildAmountSection(
-              context,
-              mySharePreviewCents: mySharePreviewCents,
-              theirSharePreviewCents: theirSharePreviewCents,
-              eligibleTotalCents: liveDebtSnapshot?.totalEligibleCents,
-            ),
-            SizedBox(height: metrics.spacingCompact),
-            _buildRepaymentAccountSection(
-              context,
-              state: state,
-              accounts: accounts,
             ),
             SizedBox(height: metrics.spacingCompact),
             _buildRepaymentInterestAndFeeSection(
@@ -2306,9 +2338,8 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
               context,
               liveSnapshot: liveDebtSnapshot,
             ),
-            SizedBox(height: metrics.spacingCompact),
-            _buildDetailsAndDatesSection(context),
           ] else if (_isReceivableExpenseMode) ...[
+            SizedBox(height: metrics.spacingCompact),
             _buildDebtPartyAndAllocationSection(
               context,
               state: state,
@@ -2319,31 +2350,13 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
               amountNoun: 'expense',
             ),
             SizedBox(height: metrics.spacingCompact),
-            _buildAmountSection(
-              context,
-              mySharePreviewCents: mySharePreviewCents,
-              theirSharePreviewCents: theirSharePreviewCents,
-              eligibleTotalCents: liveDebtSnapshot?.totalEligibleCents,
-            ),
-            SizedBox(height: metrics.spacingCompact),
-            _buildCategoryOnlySection(context, categoryItems: categoryItems),
-            SizedBox(height: metrics.spacingCompact),
             _buildNonCashExpenseSummarySection(
               context,
               state: state,
               amountCents: mySharePreviewCents,
               liveSnapshot: liveDebtSnapshot,
             ),
-            SizedBox(height: metrics.spacingCompact),
-            _buildDetailsAndDatesSection(context),
           ] else if (_isThirdPartyExpenseMode) ...[
-            _buildAmountSection(
-              context,
-              mySharePreviewCents: mySharePreviewCents,
-              theirSharePreviewCents: theirSharePreviewCents,
-            ),
-            SizedBox(height: metrics.spacingCompact),
-            _buildCategoryOnlySection(context, categoryItems: categoryItems),
             SizedBox(height: metrics.spacingCompact),
             _buildPartySection(context, activeParties: activeParties),
             SizedBox(height: metrics.spacingCompact),
@@ -2353,21 +2366,11 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
               amountCents: mySharePreviewCents,
               liveSnapshot: null,
             ),
-            SizedBox(height: metrics.spacingCompact),
-            _buildDetailsAndDatesSection(context),
           ] else ...[
-            _buildAmountSection(
-              context,
-              mySharePreviewCents: mySharePreviewCents,
-              theirSharePreviewCents: theirSharePreviewCents,
-            ),
-            SizedBox(height: metrics.spacingCompact),
-            _buildAccountsAndCategorySection(
-              context,
-              state: state,
-              accounts: accounts,
-              categoryItems: categoryItems,
-            ),
+            if (_modeUsesParty) ...[
+              SizedBox(height: metrics.spacingCompact),
+              _buildPartySection(context, activeParties: activeParties),
+            ],
             if (_modeUsesFee) ...[
               SizedBox(height: metrics.spacingCompact),
               _buildFeeSection(
@@ -2376,12 +2379,10 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
                 feeCategoryItems: feeCategoryItems,
               ),
             ],
-            if (_modeUsesParty) ...[
-              SizedBox(height: metrics.spacingCompact),
-              _buildPartySection(context, activeParties: activeParties),
-            ],
+          ],
+          if (_modeUsesPayee || _modeUsesMovementDate) ...[
             SizedBox(height: metrics.spacingCompact),
-            _buildDetailsAndDatesSection(context),
+            _buildAdditionalDetailsSection(context),
           ],
         ],
       ],
@@ -2400,9 +2401,9 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
             ),
             padding: EdgeInsets.fromLTRB(
               metrics.screenMarginHorizontal,
-              metrics.spacingCompact,
+              metrics.spacingSm,
               metrics.screenMarginHorizontal,
-              metrics.spacingCompact,
+              metrics.spacingSm,
             ),
             child: DaywellButton.finance(
               label: _submitButtonLabel(),
@@ -2434,7 +2435,12 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
                   color: semantic.separator,
                 ),
                 Padding(
-                  padding: EdgeInsets.all(metrics.screenMarginHorizontal),
+                  padding: EdgeInsets.fromLTRB(
+                    metrics.screenMarginHorizontal,
+                    metrics.spacingCompact,
+                    metrics.screenMarginHorizontal,
+                    metrics.spacingMd,
+                  ),
                   child: formSections,
                 ),
                 if (stickyFooter != null) stickyFooter,
@@ -2455,7 +2461,12 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
             Expanded(
               child: SingleChildScrollView(
                 controller: widget.scrollController,
-                padding: EdgeInsets.all(metrics.screenMarginHorizontal),
+                padding: EdgeInsets.fromLTRB(
+                  metrics.screenMarginHorizontal,
+                  metrics.spacingCompact,
+                  metrics.screenMarginHorizontal,
+                  metrics.spacingMd,
+                ),
                 child: formSections,
               ),
             ),
@@ -2466,39 +2477,161 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     );
   }
 
-  Widget _buildModeGroup(
-    BuildContext context, {
-    required String title,
-    required String semanticLabel,
-    required FinanceComposerMode? selectedValue,
-    required List<DaywellSegmentOption<FinanceComposerMode>> options,
-  }) {
+  Widget _buildTypeSwitcher(BuildContext context) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
+    final hairline = context.daywellHairline;
+    final bool isSecondaryActive = !_isEverydayMode;
+    final String disclosureLabel =
+        isSecondaryActive ? _modeLabel(_mode) : 'More';
+    final Color chipFill = isSecondaryActive
+        ? semantic.tint.withValues(alpha: 0.12)
+        : semantic.fillSecondary.withValues(alpha: 0.65);
+    final Color chipBorder = isSecondaryActive
+        ? semantic.tint.withValues(alpha: 0.35)
+        : semantic.separator.withValues(alpha: 0.72);
+    final Color chipForeground =
+        isSecondaryActive ? semantic.tint : semantic.labelSecondary;
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: EdgeInsets.only(
-            left: metrics.spacingXs,
-            bottom: metrics.spacingXs,
-          ),
-          child: Text(
-            title,
-            style: DaywellTypography.footnote(
-              color: semantic.labelSecondary,
-            ).copyWith(fontWeight: FontWeight.w600),
-          ),
-        ),
         DaywellSegmentedControl<FinanceComposerMode>.finance(
-          semanticLabel: semanticLabel,
-          options: options,
-          selectedValue: selectedValue,
+          semanticLabel: 'Primary transaction types',
+          options: const [
+            DaywellSegmentOption(
+              value: FinanceComposerMode.expense,
+              label: 'Expense',
+            ),
+            DaywellSegmentOption(
+              value: FinanceComposerMode.income,
+              label: 'Income',
+            ),
+            DaywellSegmentOption(
+              value: FinanceComposerMode.transfer,
+              label: 'Transfer',
+            ),
+          ],
+          selectedValue: _isEverydayMode ? _mode : null,
           onChanged: _switchMode,
+        ),
+        SizedBox(height: metrics.spacingXxs),
+        Align(
+          alignment: AlignmentDirectional.center,
+          child: Semantics(
+            button: true,
+            selected: isSecondaryActive,
+            label: isSecondaryActive
+                ? 'Transaction type: $disclosureLabel. Tap to change.'
+                : 'More transaction types',
+            child: ExcludeSemantics(
+              child: Material(
+                color: semantic.groupedElevatedBackground.withValues(alpha: 0),
+                child: InkWell(
+                  key: FinanceComposerSheet.moreTypesButtonKey,
+                  borderRadius: BorderRadius.circular(metrics.cardRadius),
+                  onTap: _isSaving
+                      ? null
+                      : () => unawaited(_openMoreTypesSheet(context)),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: metrics.minTouchTarget,
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        vertical: metrics.spacingXs,
+                      ),
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 32.0),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: metrics.spacingCompact,
+                          vertical: metrics.spacingXxs,
+                        ),
+                        decoration: BoxDecoration(
+                          color: chipFill,
+                          borderRadius:
+                              BorderRadius.circular(metrics.smallRadius + 6),
+                          border: Border.all(
+                            color: chipBorder,
+                            width: hairline,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (isSecondaryActive) ...[
+                              Icon(
+                                _modeIcon(_mode),
+                                size: DaywellIconSize.sm,
+                                color: chipForeground,
+                              ),
+                              SizedBox(width: metrics.spacingXs),
+                            ],
+                            Flexible(
+                              child: Text(
+                                disclosureLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: DaywellTypography.footnote(
+                                  color: chipForeground,
+                                ).copyWith(fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                            SizedBox(width: metrics.spacingXxs),
+                            Icon(
+                              DaywellIcons.expandMore,
+                              size: DaywellIconSize.sm,
+                              color: chipForeground,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ],
     );
+  }
+
+  String? _resolveAmountBalanceSubtitle({
+    required FinanceModuleState state,
+    required AccountModel? selectedAccount,
+    required _ComposerEligibleDebtSnapshot? liveDebtSnapshot,
+  }) {
+    if (_isReceivableExpenseMode) {
+      if (liveDebtSnapshot != null && liveDebtSnapshot.totalEligibleCents > 0) {
+        final total = FinanceUiFormatters.formatEtbCents(
+          liveDebtSnapshot.totalEligibleCents,
+        );
+        return 'Receivable available: $total · No cash debited';
+      }
+      return 'No cash account debited · Select an eligible receivable';
+    }
+    if (_isThirdPartyExpenseMode) {
+      return 'No cash account deducted · Creates a payable to payer';
+    }
+    if (_isRepaymentMode) {
+      return null;
+    }
+    if (selectedAccount == null) {
+      return null;
+    }
+    final formatted = FinanceUiFormatters.formatEtbCents(
+      state.getAccountBalanceCents(selectedAccount),
+    );
+    if (_mode == FinanceComposerMode.transfer) {
+      return 'From ${selectedAccount.name}: $formatted';
+    }
+    final prefix = (_mode == FinanceComposerMode.income ||
+            _mode == FinanceComposerMode.borrow)
+        ? 'Balance'
+        : 'Available';
+    return '$prefix: $formatted · ${selectedAccount.name}';
   }
 
   String? _buildLiveDebtStateWarning(_ComposerEligibleDebtSnapshot? liveDebt) {
@@ -2533,51 +2666,12 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     return null;
   }
 
-  Widget _buildExpenseFundingMethodSection(BuildContext context) {
-    return DaywellGroupedSection(
-      title: 'Funding Method',
-      children: [
-        DaywellDropdownField<ExpenseFundingMethod>.finance(
-          style: DaywellFinanceDropdownStyle.borderless,
-          label: 'How was this expense funded?',
-          leadingIcon: DaywellIcons.wallet,
-          value: _expenseFundingMethod,
-          items: const [
-            DropdownMenuItem(
-              value: ExpenseFundingMethod.myAccount,
-              child: Text(
-                'Paid from my account',
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            DropdownMenuItem(
-              value: ExpenseFundingMethod.fromReceivable,
-              child: Text(
-                "Funded from someone's receivable",
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            DropdownMenuItem(
-              value: ExpenseFundingMethod.paidByOther,
-              child: Text(
-                'Paid by another person',
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-          onChanged: (val) {
-            if (val != null) _switchExpenseFundingMethod(val);
-          },
-        ),
-      ],
-    );
-  }
-
   Widget _buildAmountSection(
     BuildContext context, {
     required int mySharePreviewCents,
     required int theirSharePreviewCents,
     int? eligibleTotalCents,
+    String? balanceSubtitle,
   }) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
@@ -2590,11 +2684,24 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
       FinanceComposerMode.payBackDebt => 'Principal Repaid (ETB)',
       _ => 'Amount (ETB)',
     };
+    final Color heroAccentColor = switch (_amountToneForMode()) {
+      FinanceAmountTone.income => semantic.positive,
+      FinanceAmountTone.expense => semantic.labelPrimary,
+      FinanceAmountTone.transfer => semantic.tint,
+      FinanceAmountTone.neutral => semantic.labelPrimary,
+    };
+    final TextStyle heroAmountStyle = DaywellTypography.withTabularFigures(
+      DaywellTypography.title1(color: heroAccentColor),
+    ).copyWith(fontWeight: FontWeight.w700);
+    final TextStyle heroHintStyle = DaywellTypography.withTabularFigures(
+      DaywellTypography.title1(color: semantic.labelTertiary),
+    ).copyWith(fontWeight: FontWeight.w600);
 
     Widget? footer;
     if (hasSplitTotals) {
       footer = Text(
         'Total Paid: ${FinanceUiFormatters.formatEtbCents(totalPaidCents)}',
+        textAlign: TextAlign.center,
         style: DaywellTypography.withTabularFigures(
           DaywellTypography.footnote(color: semantic.labelSecondary),
         ).copyWith(fontWeight: FontWeight.w600),
@@ -2603,6 +2710,7 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
         eligibleTotalCents != null &&
         eligibleTotalCents > 0) {
       footer = Wrap(
+        alignment: WrapAlignment.center,
         spacing: metrics.spacingSm,
         runSpacing: metrics.spacingXxs,
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -2627,32 +2735,68 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
       );
     }
 
-    return DaywellGroupedSection(
-      title: _isRepaymentMode ? 'Principal' : 'Amount',
-      headerTrailing: FinanceAmountText(
-        text: FinanceUiFormatters.formatEtbCents(mySharePreviewCents),
-        tone: _amountToneForMode(),
-        isProminent: true,
-      ),
+    return DaywellGroupedSection.finance(
       footer: footer,
+      footerPadding: EdgeInsets.only(top: metrics.spacingXs),
       children: [
-        DaywellTextField.finance(
-          style: DaywellFinanceTextFieldStyle.borderless,
-          controller: _amountCtrl,
-          label: amountLabel,
-          hintText: '0.00',
-          isRequired: true,
-          prefix: Padding(
-            padding: EdgeInsets.only(right: metrics.spacingXs),
-            child: Text(
-              'ETB',
-              style: DaywellTypography.subhead(
-                color: semantic.labelSecondary,
-              ).copyWith(fontWeight: FontWeight.w600),
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DaywellTextField.finance(
+              style: DaywellFinanceTextFieldStyle.borderless,
+              controller: _amountCtrl,
+              label: amountLabel,
+              hintText: '0.00',
+              isRequired: true,
+              centerLabel: true,
+              textAlign: TextAlign.center,
+              textStyle: heroAmountStyle,
+              hintStyle: heroHintStyle,
+              contentPadding: EdgeInsets.fromLTRB(
+                metrics.spacingMd,
+                metrics.spacingCompact,
+                metrics.spacingMd,
+                balanceSubtitle != null
+                    ? metrics.spacingXxs
+                    : metrics.spacingCompact,
+              ),
+              prefixIcon: Align(
+                alignment: Alignment.center,
+                widthFactor: 1.0,
+                child: Padding(
+                  padding: EdgeInsets.only(left: metrics.spacingXs),
+                  child: Text(
+                    'ETB',
+                    style: DaywellTypography.footnote(
+                      color: semantic.labelSecondary,
+                    ).copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+              suffixIcon: const SizedBox(width: 32, height: 24),
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              textInputAction: TextInputAction.next,
             ),
-          ),
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          textInputAction: TextInputAction.next,
+            if (balanceSubtitle != null)
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  metrics.spacingMd,
+                  0,
+                  metrics.spacingMd,
+                  metrics.spacingCompact,
+                ),
+                child: Text(
+                  balanceSubtitle,
+                  key: FinanceComposerSheet.amountBalanceSubtitleKey,
+                  textAlign: TextAlign.center,
+                  style: DaywellTypography.withTabularFigures(
+                    DaywellTypography.footnote(color: semantic.labelSecondary),
+                  ),
+                ),
+              ),
+          ],
         ),
         if (_mode == FinanceComposerMode.split)
           DaywellTextField.finance(
@@ -2672,27 +2816,6 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
             ),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
           ),
-      ],
-    );
-  }
-
-  Widget _buildCategoryOnlySection(
-    BuildContext context, {
-    required List<DropdownMenuItem<String>> categoryItems,
-  }) {
-    return DaywellGroupedSection(
-      title: 'Category',
-      children: [
-        DaywellDropdownField<String>.finance(
-          style: DaywellFinanceDropdownStyle.borderless,
-          label: 'Category',
-          leadingIcon: DaywellIcons.category,
-          value: categoryItems.any((i) => i.value == _categoryId)
-              ? _categoryId
-              : (categoryItems.isNotEmpty ? categoryItems.first.value : null),
-          items: categoryItems,
-          onChanged: (val) => setState(() => _categoryId = val),
-        ),
       ],
     );
   }
@@ -2998,21 +3121,48 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     );
   }
 
-  Widget _buildRepaymentAccountSection(
+  Widget _buildCommonFieldsSection(
     BuildContext context, {
     required FinanceModuleState state,
     required List<AccountModel> accounts,
+    required List<DropdownMenuItem<String>> categoryItems,
   }) {
     final metrics = context.daywellMetrics;
-    final hasSelected =
+    final showFundingMethod =
+        !_isEditing && _mode == FinanceComposerMode.expense;
+    final showAccount = _modeUsesCashAccount;
+    final hasSelectedRepaymentAccount =
         _accountId != null && accounts.any((a) => a.id == _accountId);
-    final effectiveId = hasSelected ? _accountId : null;
+    final String? effectiveAccountId = _isRepaymentMode
+        ? (hasSelectedRepaymentAccount ? _accountId : null)
+        : (accounts.any((a) => a.id == _accountId)
+            ? _accountId
+            : (accounts.isNotEmpty ? accounts.first.id : null));
+    final String? resolvedDestId = accounts.isEmpty
+        ? null
+        : (accounts.any((a) => a.id == _destinationAccountId)
+            ? _destinationAccountId
+            : accounts
+                .firstWhere(
+                  (a) => a.id != _accountId,
+                  orElse: () => accounts.first,
+                )
+                .id);
+    final descHint = _mode == FinanceComposerMode.lend
+        ? 'e.g. Short-term loan to Abebe'
+        : _mode == FinanceComposerMode.borrow
+            ? 'e.g. Emergency advance from Dawit'
+            : 'e.g. Weekly groceries at Shoa';
+
+    final showAccountInvalidatedBanner = _isRepaymentMode &&
+        _accountWasInvalidated &&
+        effectiveAccountId == null;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_accountWasInvalidated && effectiveId == null) ...[
+        if (showAccountInvalidatedBanner) ...[
           const DaywellStatusBanner.finance(
             message:
                 'The previously selected account is no longer available. Choose an active ETB account to continue.',
@@ -3020,33 +3170,147 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
           ),
           SizedBox(height: metrics.spacingSm),
         ],
-        DaywellGroupedSection(
-          title: 'Account',
+        DaywellGroupedSection.finance(
           children: [
-            DaywellDropdownField<String>.finance(
-              style: DaywellFinanceDropdownStyle.borderless,
-              label: _primaryAccountLabel(),
-              hintText: 'Select account',
-              leadingIcon: DaywellIcons.wallet,
-              value: effectiveId,
-              items: [
-                for (final a in accounts)
+            if (showFundingMethod)
+              DaywellDropdownField<ExpenseFundingMethod>.finance(
+                style: DaywellFinanceDropdownStyle.borderless,
+                label: 'How was this expense funded?',
+                leadingIcon: DaywellIcons.wallet,
+                value: _expenseFundingMethod,
+                items: const [
                   DropdownMenuItem(
-                    value: a.id,
+                    value: ExpenseFundingMethod.myAccount,
                     child: Text(
-                      _accountItemLabel(state, a),
+                      'Paid from my account',
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-              ],
-              onChanged: (val) => setState(() {
-                _accountId = val;
-                _accountWasInvalidated = false;
-                _validationError = null;
-              }),
+                  DropdownMenuItem(
+                    value: ExpenseFundingMethod.fromReceivable,
+                    child: Text(
+                      "Funded from someone's receivable",
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  DropdownMenuItem(
+                    value: ExpenseFundingMethod.paidByOther,
+                    child: Text(
+                      'Paid by another person',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+                onChanged: (val) {
+                  if (val != null) _switchExpenseFundingMethod(val);
+                },
+              ),
+            if (showAccount)
+              DaywellDropdownField<String>.finance(
+                style: DaywellFinanceDropdownStyle.borderless,
+                label: _primaryAccountLabel(),
+                hintText: _isRepaymentMode ? 'Select account' : null,
+                leadingIcon: DaywellIcons.wallet,
+                value: effectiveAccountId,
+                items: [
+                  for (final a in accounts)
+                    DropdownMenuItem(
+                      value: a.id,
+                      child: Text(
+                        _accountItemLabel(state, a),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (val) => setState(() {
+                  _accountId = val;
+                  if (_isRepaymentMode) {
+                    _accountWasInvalidated = false;
+                    _validationError = null;
+                  }
+                  if (_mode == FinanceComposerMode.transfer &&
+                      _destinationAccountId == val &&
+                      accounts.length > 1) {
+                    _destinationAccountId =
+                        accounts.firstWhere((a) => a.id != val).id;
+                  }
+                }),
+              ),
+            if (_mode == FinanceComposerMode.transfer && accounts.length >= 2)
+              DaywellDropdownField<String>.finance(
+                style: DaywellFinanceDropdownStyle.borderless,
+                label: 'Destination Account',
+                leadingIcon: DaywellIcons.transfer,
+                value: resolvedDestId,
+                items: [
+                  for (final a in accounts)
+                    DropdownMenuItem(
+                      value: a.id,
+                      child: Text(
+                        _accountItemLabel(state, a),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (val) => setState(() => _destinationAccountId = val),
+              ),
+            if (_modeUsesCategory)
+              DaywellDropdownField<String>.finance(
+                style: DaywellFinanceDropdownStyle.borderless,
+                label: _mode == FinanceComposerMode.split
+                    ? 'My Share Category'
+                    : 'Category',
+                leadingIcon: DaywellIcons.category,
+                value: categoryItems.any((i) => i.value == _categoryId)
+                    ? _categoryId
+                    : (categoryItems.isNotEmpty
+                        ? categoryItems.first.value
+                        : null),
+                items: categoryItems,
+                onChanged: (val) => setState(() => _categoryId = val),
+              ),
+            DaywellDatePickerField.finance(
+              style: DaywellFinancePickerStyle.borderless,
+              label: 'Occurrence Date',
+              value: _selectedDate,
+              currentDate: CalendarDate.today(),
+              showDualCalendar: true,
+              useAmharic: false,
+              onChanged: (CalendarDate? picked) {
+                if (picked != null && mounted) {
+                  setState(() {
+                    _selectedDate = picked;
+                    if (_isMovementDateSynced) {
+                      _movementDate = picked;
+                    }
+                  });
+                }
+              },
             ),
+            DaywellTextField.finance(
+              style: DaywellFinanceTextFieldStyle.borderless,
+              controller: _descriptionCtrl,
+              label: 'Description',
+              hintText: descHint,
+            ),
+            if (_isEditing)
+              DaywellTextField.finance(
+                style: DaywellFinanceTextFieldStyle.borderless,
+                controller: _correctionReasonCtrl,
+                label: 'Correction Reason',
+                hintText: 'e.g. Receipt showed 540 ETB instead of 450 ETB',
+                isRequired: true,
+              ),
           ],
         ),
+        if (_mode == FinanceComposerMode.transfer && accounts.length < 2) ...[
+          SizedBox(height: metrics.spacingSm),
+          const DaywellStatusBanner.finance(
+            message:
+                'Add at least 2 active ETB accounts (including liquid or savings vault accounts) to transfer between accounts.',
+            tone: DaywellStatusTone.warning,
+          ),
+        ],
       ],
     );
   }
@@ -3285,106 +3549,6 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     );
   }
 
-  Widget _buildAccountsAndCategorySection(
-    BuildContext context, {
-    required FinanceModuleState state,
-    required List<AccountModel> accounts,
-    required List<DropdownMenuItem<String>> categoryItems,
-  }) {
-    final metrics = context.daywellMetrics;
-    final resolvedPrimaryId = accounts.any((a) => a.id == _accountId)
-        ? _accountId
-        : accounts.first.id;
-    final resolvedDestId = accounts.any((a) => a.id == _destinationAccountId)
-        ? _destinationAccountId
-        : accounts
-            .firstWhere(
-              (a) => a.id != _accountId,
-              orElse: () => accounts.first,
-            )
-            .id;
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        DaywellGroupedSection(
-          title: _mode == FinanceComposerMode.transfer
-              ? 'Accounts'
-              : (_modeUsesCategory ? 'Account & Category' : 'Account'),
-          children: [
-            DaywellDropdownField<String>.finance(
-              style: DaywellFinanceDropdownStyle.borderless,
-              label: _primaryAccountLabel(),
-              leadingIcon: DaywellIcons.wallet,
-              value: resolvedPrimaryId,
-              items: [
-                for (final a in accounts)
-                  DropdownMenuItem(
-                    value: a.id,
-                    child: Text(
-                      _accountItemLabel(state, a),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-              ],
-              onChanged: (val) => setState(() {
-                _accountId = val;
-                if (_mode == FinanceComposerMode.transfer &&
-                    _destinationAccountId == val &&
-                    accounts.length > 1) {
-                  _destinationAccountId =
-                      accounts.firstWhere((a) => a.id != val).id;
-                }
-              }),
-            ),
-            if (_mode == FinanceComposerMode.transfer && accounts.length >= 2)
-              DaywellDropdownField<String>.finance(
-                style: DaywellFinanceDropdownStyle.borderless,
-                label: 'Destination Account',
-                leadingIcon: DaywellIcons.transfer,
-                value: resolvedDestId,
-                items: [
-                  for (final a in accounts)
-                    DropdownMenuItem(
-                      value: a.id,
-                      child: Text(
-                        _accountItemLabel(state, a),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: (val) => setState(() => _destinationAccountId = val),
-              ),
-            if (_modeUsesCategory)
-              DaywellDropdownField<String>.finance(
-                style: DaywellFinanceDropdownStyle.borderless,
-                label: _mode == FinanceComposerMode.split
-                    ? 'My Share Category'
-                    : 'Category',
-                leadingIcon: DaywellIcons.category,
-                value: categoryItems.any((i) => i.value == _categoryId)
-                    ? _categoryId
-                    : (categoryItems.isNotEmpty
-                        ? categoryItems.first.value
-                        : null),
-                items: categoryItems,
-                onChanged: (val) => setState(() => _categoryId = val),
-              ),
-          ],
-        ),
-        if (_mode == FinanceComposerMode.transfer && accounts.length < 2) ...[
-          SizedBox(height: metrics.spacingSm),
-          const DaywellStatusBanner.finance(
-            message:
-                'Add at least 2 active ETB accounts (including liquid or savings vault accounts) to transfer between accounts.',
-            tone: DaywellStatusTone.warning,
-          ),
-        ],
-      ],
-    );
-  }
-
   Widget _buildFeeSection(
     BuildContext context, {
     required int mySharePreviewCents,
@@ -3569,28 +3733,17 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
     );
   }
 
-  Widget _buildDetailsAndDatesSection(BuildContext context) {
+  Widget _buildAdditionalDetailsSection(BuildContext context) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
-    final descHint = _mode == FinanceComposerMode.lend
-        ? 'e.g. Short-term loan to Abebe'
-        : _mode == FinanceComposerMode.borrow
-            ? 'e.g. Emergency advance from Dawit'
-            : 'e.g. Weekly groceries at Shoa';
     final movementText = _isMovementDateSynced
         ? 'Cash Movement Date: Same as occurrence date'
         : 'Cash Movement Date: '
             '${SharedDateFormatter.formatDual(_movementDate, useAmharic: false)}';
 
-    return DaywellGroupedSection(
-      title: 'Details & Dates',
+    return DaywellGroupedSection.finance(
+      title: 'Additional Details',
       children: [
-        DaywellTextField.finance(
-          style: DaywellFinanceTextFieldStyle.borderless,
-          controller: _descriptionCtrl,
-          label: 'Description',
-          hintText: descHint,
-        ),
         if (_modeUsesPayee)
           DaywellTextField.finance(
             style: DaywellFinanceTextFieldStyle.borderless,
@@ -3600,32 +3753,6 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
                 : 'Merchant / Payee (optional)',
             hintText: 'Optional',
           ),
-        if (_isEditing)
-          DaywellTextField.finance(
-            style: DaywellFinanceTextFieldStyle.borderless,
-            controller: _correctionReasonCtrl,
-            label: 'Correction Reason',
-            hintText: 'e.g. Receipt showed 540 ETB instead of 450 ETB',
-            isRequired: true,
-          ),
-        DaywellDatePickerField.finance(
-          style: DaywellFinancePickerStyle.borderless,
-          label: 'Occurrence Date',
-          value: _selectedDate,
-          currentDate: CalendarDate.today(),
-          showDualCalendar: true,
-          useAmharic: false,
-          onChanged: (CalendarDate? picked) {
-            if (picked != null && mounted) {
-              setState(() {
-                _selectedDate = picked;
-                if (_isMovementDateSynced) {
-                  _movementDate = picked;
-                }
-              });
-            }
-          },
-        ),
         if (_modeUsesMovementDate)
           Padding(
             padding: EdgeInsets.symmetric(

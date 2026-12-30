@@ -700,13 +700,6 @@ void main() {
       expect(recordFab, findsOneWidget);
       await tester.tap(recordFab);
       await settle(tester);
-      await tester.tap(
-        find.descendant(
-          of: find.byType(BottomSheet),
-          matching: find.text('Expense'),
-        ),
-      );
-      await settle(tester);
       expect(find.byType(FinanceComposerSheet), findsOneWidget);
 
       await tester.binding.handlePopRoute();
@@ -714,13 +707,6 @@ void main() {
       expect(find.byType(FinanceComposerSheet), findsNothing);
 
       await tester.tap(recordFab);
-      await settle(tester);
-      await tester.tap(
-        find.descendant(
-          of: find.byType(BottomSheet),
-          matching: find.text('Expense'),
-        ),
-      );
       await settle(tester);
       await tester.enterText(
         find

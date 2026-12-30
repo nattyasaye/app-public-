@@ -11,6 +11,7 @@ import 'package:personal_management_app/data/database/app_database.dart';
 import 'package:personal_management_app/data/repositories/finance_repository.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_composer_sheet.dart';
 import 'package:personal_management_app/ui/screens/finance/finance_transactions_tab.dart';
+import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -218,7 +219,7 @@ void main() {
     );
 
     testWidgets(
-      '2. Picker shows the 8 composer modes (6 original + Collect Repayment & Pay Back Debt) and dismisses via Cancel, barrier tap, and Android Back',
+      '2. Tapping + opens FinanceComposerSheet directly with Expense selected and dismisses via Cancel, barrier tap, and Android Back',
       (WidgetTester tester) async {
         await tester.binding.setSurfaceSize(const Size(393, 852));
         addTearDown(() => unawaited(tester.binding.setSurfaceSize(null)));
@@ -231,118 +232,176 @@ void main() {
 
         final fab = find.byKey(FinanceTransactionsTab.recordFabKey);
 
-        // Open and verify exact 8 options in order (6 original + 2 repayment modes).
+        // Open directly into composer with Expense selected by default.
         await tester.tap(fab);
         await _settle(tester);
-        final sheet = find.byType(BottomSheet);
-        expect(sheet, findsOneWidget);
+        final composerFinder = find.byType(FinanceComposerSheet);
+        expect(composerFinder, findsOneWidget);
+        expect(
+          tester.widget<FinanceComposerSheet>(composerFinder).initialMode,
+          FinanceComposerMode.expense,
+        );
         expect(find.text('Record Transaction'), findsOneWidget);
+        expect(find.text('Everyday'), findsNothing);
+        expect(find.text('Shared & Loans'), findsNothing);
+        expect(find.text('Repayments'), findsNothing);
+        expect(
+          find.byKey(FinanceComposerSheet.amountBalanceSubtitleKey),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Available:'), findsOneWidget);
 
-        const expectedLabels = <String>[
-          'Expense',
-          'Income',
-          'Transfer',
+        // Verify >=48dp touch targets for Cancel and More disclosure.
+        final cancelBtn = find.byKey(FinanceComposerSheet.cancelButtonKey);
+        final moreBtn = find.byKey(FinanceComposerSheet.moreTypesButtonKey);
+        expect(tester.getSize(cancelBtn).height, greaterThanOrEqualTo(48.0));
+        expect(tester.getSize(moreBtn).height, greaterThanOrEqualTo(48.0));
+
+        // Dismiss via Cancel button.
+        await tester.tap(cancelBtn);
+        await _settle(tester);
+        expect(composerFinder, findsNothing);
+
+        // Dismiss via barrier tap (outside sheet).
+        await tester.tap(fab);
+        await _settle(tester);
+        expect(composerFinder, findsOneWidget);
+        await tester.tapAt(const Offset(24, 24));
+        await _settle(tester);
+        expect(composerFinder, findsNothing);
+
+        // Dismiss via Android Back.
+        await tester.tap(fab);
+        await _settle(tester);
+        expect(composerFinder, findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await _settle(tester);
+        expect(composerFinder, findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '3. Consolidated type switcher exposes all 8 modes, reflects active secondary type in disclosure, and preserves compatible drafts',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(393, 852));
+        addTearDown(() => unawaited(tester.binding.setSurfaceSize(null)));
+
+        final fixture = await _createFixture(tester);
+        await tester.pumpWidget(
+          _wrapHost(FinanceTransactionsTab(controller: fixture.controller)),
+        );
+        await _settle(tester);
+
+        await tester.tap(find.byKey(FinanceTransactionsTab.recordFabKey));
+        await _settle(tester);
+
+        final segmented = find.byType(
+          DaywellSegmentedControl<FinanceComposerMode>,
+        );
+        for (final label in const <String>['Expense', 'Income', 'Transfer']) {
+          expect(
+            find.descendant(of: segmented, matching: find.text(label)),
+            findsOneWidget,
+          );
+        }
+
+        final moreBtn = find.byKey(FinanceComposerSheet.moreTypesButtonKey);
+        expect(
+          find.descendant(of: moreBtn, matching: find.text('More')),
+          findsOneWidget,
+        );
+
+        // Enter draft values before switching modes.
+        final amountField = find.descendant(
+          of: find.widgetWithText(DaywellTextField, 'Amount (ETB) *'),
+          matching: find.byType(TextFormField),
+        );
+        await tester.enterText(amountField, '275.50');
+        final descField = find.descendant(
+          of: find.widgetWithText(DaywellTextField, 'Description'),
+          matching: find.byType(TextFormField),
+        );
+        await tester.enterText(descField, 'Coffee meeting');
+        await _settle(tester);
+
+        // Switch primary modes -> More stays "More" and draft persists.
+        await tester.tap(
+          find.descendant(of: segmented, matching: find.text('Transfer')),
+        );
+        await _settle(tester);
+        expect(
+          find.descendant(of: moreBtn, matching: find.text('More')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('From CBE Checking:'), findsOneWidget);
+        expect(find.text('275.50'), findsOneWidget);
+        expect(find.text('Coffee meeting'), findsOneWidget);
+
+        // Secondary modes via More disclosure.
+        const secondaryLabels = <String>[
           'Split Expense',
           'Lend',
           'Borrow',
           'Collect Repayment',
           'Pay Back Debt',
         ];
-        double prevTop = -1;
-        for (final label in expectedLabels) {
-          final item = find.descendant(of: sheet, matching: find.text(label));
-          expect(item, findsOneWidget);
-          final top = tester.getRect(item).top;
-          expect(top, greaterThan(prevTop));
-          prevTop = top;
-        }
-
-        // Dismiss via Cancel button.
-        await tester.tap(
-          find.descendant(of: sheet, matching: find.text('Cancel')),
-        );
-        await _settle(tester);
-        expect(find.byType(BottomSheet), findsNothing);
-        expect(find.byType(FinanceComposerSheet), findsNothing);
-
-        // Dismiss via barrier tap (outside sheet).
-        await tester.tap(fab);
-        await _settle(tester);
-        expect(find.byType(BottomSheet), findsOneWidget);
-        await tester.tapAt(const Offset(24, 24));
-        await _settle(tester);
-        expect(find.byType(BottomSheet), findsNothing);
-        expect(find.byType(FinanceComposerSheet), findsNothing);
-
-        // Dismiss via Android Back.
-        await tester.tap(fab);
-        await _settle(tester);
-        expect(find.byType(BottomSheet), findsOneWidget);
-        await tester.binding.handlePopRoute();
-        await _settle(tester);
-        expect(find.byType(BottomSheet), findsNothing);
-        expect(find.byType(FinanceComposerSheet), findsNothing);
-        expect(tester.takeException(), isNull);
-      },
-    );
-
-    testWidgets(
-      '3. Selecting each of the 8 picker modes opens FinanceComposerSheet with the exact matching FinanceComposerMode',
-      (WidgetTester tester) async {
-        await tester.binding.setSurfaceSize(const Size(393, 852));
-        addTearDown(() => unawaited(tester.binding.setSurfaceSize(null)));
-
-        final fixture = await _createFixture(tester);
-        await tester.pumpWidget(
-          _wrapHost(FinanceTransactionsTab(controller: fixture.controller)),
-        );
-        await _settle(tester);
-
-        final fab = find.byKey(FinanceTransactionsTab.recordFabKey);
-        final modeCases = <({String label, FinanceComposerMode mode})>[
-          (label: 'Expense', mode: FinanceComposerMode.expense),
-          (label: 'Income', mode: FinanceComposerMode.income),
-          (label: 'Transfer', mode: FinanceComposerMode.transfer),
-          (label: 'Split Expense', mode: FinanceComposerMode.split),
-          (label: 'Lend', mode: FinanceComposerMode.lend),
-          (label: 'Borrow', mode: FinanceComposerMode.borrow),
-          (
-            label: 'Collect Repayment',
-            mode: FinanceComposerMode.collectRepayment,
-          ),
-          (label: 'Pay Back Debt', mode: FinanceComposerMode.payBackDebt),
-        ];
-
-        for (final entry in modeCases) {
-          await tester.tap(fab);
+        for (final label in secondaryLabels) {
+          await tester.ensureVisible(moreBtn);
+          await tester.tap(moreBtn);
           await _settle(tester);
-          await tester.tap(
-            find.descendant(
-              of: find.byType(BottomSheet),
-              matching: find.text(entry.label),
-            ),
+
+          final menuSheet = find.byType(DaywellActionSheet<FinanceComposerMode>);
+          expect(menuSheet, findsOneWidget);
+          expect(find.text('More Transaction Types'), findsOneWidget);
+          final option = find.descendant(
+            of: menuSheet,
+            matching: find.text(label),
           );
+          expect(option, findsOneWidget);
+          await tester.tap(option);
           await _settle(tester);
 
-          final composerFinder = find.byType(FinanceComposerSheet);
           expect(
-            composerFinder,
+            find.descendant(of: moreBtn, matching: find.text(label)),
             findsOneWidget,
-            reason: 'Expected FinanceComposerSheet for ${entry.label}',
+            reason: 'Expected disclosure chip to reflect active mode $label',
           );
-          final composer = tester.widget<FinanceComposerSheet>(composerFinder);
-          expect(composer.initialMode, entry.mode);
-
-          await tester.binding.handlePopRoute();
-          await _settle(tester);
-          expect(composerFinder, findsNothing);
+          expect(find.text('Coffee meeting'), findsOneWidget);
         }
+
+        // Returning to Expense resets disclosure chip to "More".
+        await tester.ensureVisible(segmented);
+        await tester.tap(
+          find.descendant(of: segmented, matching: find.text('Expense')),
+        );
+        await _settle(tester);
+        expect(
+          find.descendant(of: moreBtn, matching: find.text('More')),
+          findsOneWidget,
+        );
+
+        // Verify funding-method balance subtitle accuracy.
+        final fundingField = find.widgetWithText(
+          DaywellDropdownField<ExpenseFundingMethod>,
+          'How was this expense funded?',
+        );
+        await tester.ensureVisible(fundingField);
+        await tester.tap(fundingField);
+        await _settle(tester);
+        await tester.tap(find.text('Paid by another person').last);
+        await _settle(tester);
+        expect(
+          find.textContaining('No cash account deducted'),
+          findsOneWidget,
+        );
+
         expect(tester.takeException(), isNull);
       },
     );
 
     testWidgets(
-      '4. Narrow viewport (320dp) and large text (1.3x / 1.6x) render FAB and picker cleanly without overflow',
+      '4. Narrow viewport (320dp) and large text (1.3x / 1.6x) render FAB, composer sheet, and More action sheet cleanly without overflow',
       (WidgetTester tester) async {
         final fixture = await _createFixture(tester);
 
@@ -363,19 +422,29 @@ void main() {
 
           await tester.tap(fab);
           await _settle(tester);
-          expect(find.byType(BottomSheet), findsOneWidget);
+          expect(find.byType(FinanceComposerSheet), findsOneWidget);
           expect(
             tester.takeException(),
             isNull,
-            reason: 'Picker overflow at 320dp scale $scale',
+            reason: 'Composer overflow at 320dp scale $scale',
           );
 
-          final expenseRow = find.descendant(
-            of: find.byType(BottomSheet),
-            matching: find.text('Split Expense'),
+          final moreBtn = find.byKey(FinanceComposerSheet.moreTypesButtonKey);
+          await tester.ensureVisible(moreBtn);
+          await tester.tap(moreBtn);
+          await _settle(tester);
+          expect(
+            find.byType(DaywellActionSheet<FinanceComposerMode>),
+            findsOneWidget,
           );
-          expect(expenseRow, findsOneWidget);
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: 'More types sheet overflow at 320dp scale $scale',
+          );
 
+          await tester.binding.handlePopRoute();
+          await _settle(tester);
           await tester.binding.handlePopRoute();
           await _settle(tester);
         }

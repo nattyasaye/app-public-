@@ -110,16 +110,33 @@ void main() {
           findsNothing,
         );
 
-        for (final modeLabel in [
-          'Income',
-          'Transfer',
-          'Split Expense',
-          'Lend',
-          'Borrow',
-        ]) {
+        for (final modeLabel in ['Income', 'Transfer']) {
           await tester.tap(
             find.descendant(
               of: find.byType(DaywellSegmentedControl<FinanceComposerMode>),
+              matching: find.text(modeLabel),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            find.widgetWithText(DaywellTextField, 'Description'),
+            findsOneWidget,
+            reason: '$modeLabel should expose Description',
+          );
+          expect(
+            find.widgetWithText(DaywellTextField, 'Note (optional)'),
+            findsNothing,
+            reason: '$modeLabel must not expose Note (optional)',
+          );
+        }
+        for (final modeLabel in ['Split Expense', 'Lend', 'Borrow']) {
+          final moreBtn = find.byKey(FinanceComposerSheet.moreTypesButtonKey);
+          await tester.ensureVisible(moreBtn);
+          await tester.tap(moreBtn);
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.descendant(
+              of: find.byType(DaywellActionSheet<FinanceComposerMode>),
               matching: find.text(modeLabel),
             ),
           );

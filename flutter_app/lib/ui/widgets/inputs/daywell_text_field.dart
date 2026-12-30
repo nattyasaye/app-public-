@@ -46,6 +46,11 @@ class DaywellTextField extends StatefulWidget {
   final String? semanticLabel;
   final String? semanticHint;
   final DaywellFinanceTextFieldStyle? financeStyle;
+  final TextStyle? textStyle;
+  final TextStyle? hintStyle;
+  final TextAlign textAlign;
+  final bool centerLabel;
+  final EdgeInsetsGeometry? contentPadding;
 
   const DaywellTextField({
     super.key,
@@ -79,6 +84,11 @@ class DaywellTextField extends StatefulWidget {
     this.focusNode,
     this.semanticLabel,
     this.semanticHint,
+    this.textStyle,
+    this.hintStyle,
+    this.textAlign = TextAlign.start,
+    this.centerLabel = false,
+    this.contentPadding,
   }) : financeStyle = null;
 
   /// Creates a Finance-scoped [DaywellTextField] supporting [borderless] in-row
@@ -115,6 +125,11 @@ class DaywellTextField extends StatefulWidget {
     this.focusNode,
     this.semanticLabel,
     this.semanticHint,
+    this.textStyle,
+    this.hintStyle,
+    this.textAlign = TextAlign.start,
+    this.centerLabel = false,
+    this.contentPadding,
     DaywellFinanceTextFieldStyle style = DaywellFinanceTextFieldStyle.filled,
   }) : financeStyle = style;
 
@@ -189,12 +204,14 @@ class _DaywellTextFieldState extends State<DaywellTextField> {
       fontWeight: FontWeight.w500,
       inherit: false,
     );
-    final TextStyle inputStyle = DaywellTypography.semanticBody(
-      color: inputColor,
-    ).copyWith(inherit: false);
-    final TextStyle hintStyle = DaywellTypography.semanticBody(
-      color: hintColor,
-    ).copyWith(inherit: false);
+    final TextStyle inputStyle = (widget.textStyle != null
+            ? widget.textStyle!.copyWith(color: inputColor)
+            : DaywellTypography.semanticBody(color: inputColor))
+        .copyWith(inherit: false);
+    final TextStyle hintStyle = (widget.hintStyle != null
+            ? widget.hintStyle!.copyWith(color: hintColor)
+            : DaywellTypography.semanticBody(color: hintColor))
+        .copyWith(inherit: false);
     final TextStyle helperStyle = DaywellTypography.caption1(
       color: helperColor,
     ).copyWith(inherit: false);
@@ -297,14 +314,21 @@ class _DaywellTextFieldState extends State<DaywellTextField> {
       onFieldSubmitted: widget.onFieldSubmitted,
       onSaved: widget.onSaved,
       onTap: widget.onTap,
+      textAlign: widget.textAlign,
       cursorColor: semantic.tint,
       style: inputStyle,
       decoration: decoration,
     );
 
-    final Widget labelWidget = Text(effectiveLabel ?? '', style: labelStyle);
+    final Widget labelWidget = Text(
+      effectiveLabel ?? '',
+      style: labelStyle,
+      textAlign: widget.centerLabel ? TextAlign.center : TextAlign.start,
+    );
     final Widget content = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: widget.centerLabel
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         if (hasLabel) ...[
@@ -324,10 +348,11 @@ class _DaywellTextFieldState extends State<DaywellTextField> {
         ? ConstrainedBox(
             constraints: BoxConstraints(minHeight: metrics.minTouchTarget),
             child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: metrics.spacingMd,
-                vertical: metrics.spacingCompact,
-              ),
+              padding: widget.contentPadding ??
+                  EdgeInsets.symmetric(
+                    horizontal: metrics.spacingMd,
+                    vertical: metrics.spacingCompact,
+                  ),
               child: content,
             ),
           )

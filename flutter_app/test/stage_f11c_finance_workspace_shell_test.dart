@@ -250,7 +250,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(FinanceWorkspaceNavPanel), findsOneWidget);
 
-        // Floating Record (+) FAB inside Finance Transactions opens picker -> FinanceComposerSheet.
+        // Floating Record (+) FAB inside Finance Transactions opens FinanceComposerSheet directly.
         final txNav = find.byKey(
           FinanceWorkspaceNavPanel.itemKey(FinanceDestination.allTransactions),
         );
@@ -258,13 +258,6 @@ void main() {
         await tester.tap(txNav);
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(FinanceTransactionsTab.recordFabKey));
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.descendant(
-            of: find.byType(BottomSheet),
-            matching: find.text('Expense'),
-          ),
-        );
         await tester.pumpAndSettle();
         expect(find.byType(FinanceComposerSheet), findsOneWidget);
         expect(tester.takeException(), isNull);

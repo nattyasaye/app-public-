@@ -191,7 +191,7 @@ void main() {
           lessThan(4.0),
         );
 
-        // Transactions uses the Stage C3 floating Record (+) FAB and picker.
+        // Transactions uses the floating Record (+) FAB opening composer directly.
         await tester.tap(
           find.byKey(
             FinancePhoneSectionControl.segmentKey(
@@ -206,13 +206,6 @@ void main() {
         await tester.tap(txRecord);
         await _settle(tester);
         expect(find.text('Record Transaction'), findsOneWidget);
-        await tester.tap(
-          find.descendant(
-            of: find.byType(BottomSheet),
-            matching: find.text('Expense'),
-          ),
-        );
-        await _settle(tester);
         expect(find.byType(FinanceComposerSheet), findsOneWidget);
 
         // Close composer cleanly.

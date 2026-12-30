@@ -131,7 +131,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
   bool _showVoided = false;
   bool _showLegacyEntries = false;
   bool _isSearchOpen = false;
-  bool _isRecordPickerOpen = false;
+  bool _isRecordComposerOpen = false;
   int? _lastHandledInspectNonce;
   int? _lastHandledSearchOpenNonce;
   int? _lastHandledDailyReviewNonce;
@@ -1636,7 +1636,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
       hoverElevation: metrics.elevationMedium,
       highlightElevation: metrics.elevationLow,
       shape: const CircleBorder(),
-      onPressed: () => unawaited(_openRecordTypePicker(context)),
+      onPressed: () => unawaited(_openRecordComposer(context)),
       child: const Icon(
         DaywellIcons.add,
         size: DaywellIconSize.lg,
@@ -1644,71 +1644,19 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
     );
   }
 
-  Future<void> _openRecordTypePicker(BuildContext context) async {
-    if (_isRecordPickerOpen || !mounted) return;
+  Future<void> _openRecordComposer(BuildContext context) async {
+    if (_isRecordComposerOpen || !mounted) return;
     _closeDailyReviewPopover();
-    _isRecordPickerOpen = true;
-    final FinanceComposerMode? selectedMode;
+    _isRecordComposerOpen = true;
     try {
-      selectedMode = await showDaywellActionSheet<FinanceComposerMode>(
-        context: context,
-        title: 'Record Transaction',
-        cancelLabel: 'Cancel',
-        isDismissible: true,
-        useFinanceTheme: true,
-        actions: const <DaywellMenuAction<FinanceComposerMode>>[
-          DaywellMenuAction<FinanceComposerMode>(
-            value: FinanceComposerMode.expense,
-            label: 'Expense',
-            icon: DaywellIcons.removeCircle,
-          ),
-          DaywellMenuAction<FinanceComposerMode>(
-            value: FinanceComposerMode.income,
-            label: 'Income',
-            icon: DaywellIcons.addCircle,
-          ),
-          DaywellMenuAction<FinanceComposerMode>(
-            value: FinanceComposerMode.transfer,
-            label: 'Transfer',
-            icon: DaywellIcons.transfer,
-          ),
-          DaywellMenuAction<FinanceComposerMode>(
-            value: FinanceComposerMode.split,
-            label: 'Split Expense',
-            icon: DaywellIcons.split,
-          ),
-          DaywellMenuAction<FinanceComposerMode>(
-            value: FinanceComposerMode.lend,
-            label: 'Lend',
-            icon: DaywellIcons.arrowUp,
-          ),
-          DaywellMenuAction<FinanceComposerMode>(
-            value: FinanceComposerMode.borrow,
-            label: 'Borrow',
-            icon: DaywellIcons.arrowDown,
-          ),
-          DaywellMenuAction<FinanceComposerMode>(
-            value: FinanceComposerMode.collectRepayment,
-            label: 'Collect Repayment',
-            icon: DaywellIcons.handshake,
-          ),
-          DaywellMenuAction<FinanceComposerMode>(
-            value: FinanceComposerMode.payBackDebt,
-            label: 'Pay Back Debt',
-            icon: DaywellIcons.arrowUp,
-          ),
-        ],
+      await FinanceComposerSheet.show(
+        context,
+        controller: widget.controller,
+        initialMode: FinanceComposerMode.expense,
       );
     } finally {
-      _isRecordPickerOpen = false;
+      _isRecordComposerOpen = false;
     }
-
-    if (!context.mounted || selectedMode == null) return;
-    await FinanceComposerSheet.show(
-      context,
-      controller: widget.controller,
-      initialMode: selectedMode,
-    );
   }
 
   Widget _buildTransactionsBody(

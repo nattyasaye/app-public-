@@ -688,15 +688,27 @@ void main() {
           controller: fixture.controller,
           initialMode: FinanceComposerMode.expense,
         );
-        for (final label in const [
-          'Expense',
-          'Income',
-          'Transfer',
-          'Collect Repayment',
-          'Pay Back Debt',
-        ]) {
+        for (final label in const ['Expense', 'Income', 'Transfer']) {
           await tester.ensureVisible(_modeSegment(label));
           await tester.tap(_modeSegment(label));
+          await _settle(tester);
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: 'Overflow in mode $label on 360x800',
+          );
+        }
+        for (final label in const ['Collect Repayment', 'Pay Back Debt']) {
+          final moreBtn = find.byKey(FinanceComposerSheet.moreTypesButtonKey);
+          await tester.ensureVisible(moreBtn);
+          await tester.tap(moreBtn);
+          await _settle(tester);
+          await tester.tap(
+            find.descendant(
+              of: find.byType(DaywellActionSheet<FinanceComposerMode>),
+              matching: find.text(label),
+            ),
+          );
           await _settle(tester);
           expect(
             tester.takeException(),

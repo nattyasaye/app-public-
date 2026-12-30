@@ -596,17 +596,26 @@ void main() {
               matching: find.text(label),
             );
 
-        // All 6 mode segments are present.
-        for (final label in const [
-          'Expense',
-          'Income',
-          'Transfer',
-          'Split Expense',
-          'Lend',
-          'Borrow',
-        ]) {
+        // All 3 primary mode segments are present and secondary types live under More.
+        for (final label in const ['Expense', 'Income', 'Transfer']) {
           expect(modeSegment(label), findsOneWidget);
         }
+        final moreBtn = find.byKey(FinanceComposerSheet.moreTypesButtonKey);
+        expect(
+          find.descendant(of: moreBtn, matching: find.text('More')),
+          findsOneWidget,
+        );
+        await tester.tap(moreBtn);
+        await settle();
+        final moreSheet = find.byType(DaywellActionSheet<FinanceComposerMode>);
+        for (final label in const ['Split Expense', 'Lend', 'Borrow']) {
+          expect(
+            find.descendant(of: moreSheet, matching: find.text(label)),
+            findsOneWidget,
+          );
+        }
+        await tester.binding.handlePopRoute();
+        await settle();
 
         // Synced Cash Movement Date by default, expandable on tap.
         expect(
@@ -643,9 +652,16 @@ void main() {
         expect(find.text('Fee Category'), findsOneWidget);
         expect(find.text('Financial Fees'), findsOneWidget);
 
-        // Switch to Lend and verify Vault & Fee Category are hidden.
-        await tester.ensureVisible(modeSegment('Lend'));
-        await tester.tap(modeSegment('Lend'));
+        // Switch to Lend via More and verify Vault & Fee Category are hidden.
+        await tester.ensureVisible(moreBtn);
+        await tester.tap(moreBtn);
+        await settle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(DaywellActionSheet<FinanceComposerMode>),
+            matching: find.text('Lend'),
+          ),
+        );
         await settle();
         expect(find.text('Source Account'), findsOneWidget);
         expect(find.text('Fee Category'), findsNothing);

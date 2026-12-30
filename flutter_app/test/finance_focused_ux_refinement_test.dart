@@ -22,6 +22,7 @@ import 'package:personal_management_app/ui/widgets/finance/daily_finance_review_
 import 'package:personal_management_app/ui/widgets/finance/finance_account_carousel.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_account_transaction_history.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_phone_navigation.dart';
+import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -332,15 +333,9 @@ void main() {
 
         await tester.tap(fab);
         await _settle(tester);
+        expect(find.byType(FinanceComposerSheet), findsOneWidget);
         final sheet = find.byType(BottomSheet);
-        for (final label in const [
-          'Expense',
-          'Income',
-          'Transfer',
-          'Split Expense',
-          'Lend',
-          'Borrow',
-        ]) {
+        for (final label in const ['Expense', 'Income', 'Transfer']) {
           expect(
             find.descendant(of: sheet, matching: find.text(label)),
             findsOneWidget,
@@ -351,11 +346,27 @@ void main() {
           findsNothing,
         );
 
-        await tester.tap(
-          find.descendant(of: sheet, matching: find.text('Expense')),
-        );
+        await tester.tap(find.byKey(FinanceComposerSheet.moreTypesButtonKey));
         await _settle(tester);
-        expect(find.byType(FinanceComposerSheet), findsOneWidget);
+        final moreSheet = find.byType(DaywellActionSheet<FinanceComposerMode>);
+        for (final label in const [
+          'Split Expense',
+          'Lend',
+          'Borrow',
+          'Collect Repayment',
+          'Pay Back Debt',
+        ]) {
+          expect(
+            find.descendant(of: moreSheet, matching: find.text(label)),
+            findsOneWidget,
+          );
+        }
+        expect(
+          find.descendant(of: moreSheet, matching: find.text('SMS Import')),
+          findsNothing,
+        );
+        await tester.binding.handlePopRoute();
+        await _settle(tester);
         await tester.binding.handlePopRoute();
         await _settle(tester);
 

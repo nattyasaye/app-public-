@@ -31,6 +31,7 @@ import 'package:personal_management_app/ui/screens/finance_view.dart';
 import 'package:personal_management_app/ui/shell/daywell_shell_routes.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_phone_navigation.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_workspace_nav_panel.dart';
+import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -539,18 +540,23 @@ void main() {
         await _settle(tester);
         await tester.tap(find.byKey(FinanceTransactionsTab.recordFabKey));
         await _settle(tester);
+        expect(find.byType(FinanceComposerSheet), findsOneWidget);
+
+        // Switch composer mode to Split Expense via More -> person/party selector + New Person button appear.
+        final moreBtn = find.byKey(FinanceComposerSheet.moreTypesButtonKey);
+        await tester.tap(moreBtn);
+        await _settle(tester);
         await tester.tap(
           find.descendant(
-            of: find.byType(BottomSheet),
-            matching: find.text('Expense'),
+            of: find.byType(DaywellActionSheet<FinanceComposerMode>),
+            matching: find.text('Split Expense'),
           ),
         );
         await _settle(tester);
-        expect(find.byType(FinanceComposerSheet), findsOneWidget);
-
-        // Switch composer mode to Split Expense -> person/party selector + New Person button appear.
-        await tester.tap(find.text('Split Expense'));
-        await _settle(tester);
+        expect(
+          find.descendant(of: moreBtn, matching: find.text('Split Expense')),
+          findsOneWidget,
+        );
         expect(find.text('Split With (Person / Party)'), findsOneWidget);
         expect(find.text('Mekdes Tadesse'), findsWidgets);
         expect(find.text('+ New Person'), findsOneWidget);

@@ -199,26 +199,41 @@ void main() {
         expect(find.byKey(DaywellSheetKeys.grabberKey), findsOneWidget);
         expect(find.byType(FinanceComposerSheet), findsOneWidget);
 
+        for (final label in const ['Expense', 'Income', 'Transfer']) {
+          expect(_modeSegment(label), findsOneWidget);
+        }
+        final moreBtn = find.byKey(FinanceComposerSheet.moreTypesButtonKey);
+        expect(
+          find.descendant(of: moreBtn, matching: find.text('More')),
+          findsOneWidget,
+        );
+        await tester.tap(moreBtn);
+        await _settle(tester);
+        final moreSheet = find.byType(DaywellActionSheet<FinanceComposerMode>);
         for (final label in const [
-          'Expense',
-          'Income',
-          'Transfer',
           'Split Expense',
           'Lend',
           'Borrow',
+          'Collect Repayment',
+          'Pay Back Debt',
         ]) {
-          expect(_modeSegment(label), findsOneWidget);
+          expect(
+            find.descendant(of: moreSheet, matching: find.text(label)),
+            findsOneWidget,
+          );
         }
+        await tester.binding.handlePopRoute();
+        await _settle(tester);
 
-        // Amount preview uses tabular figures.
-        final amountTextWidget = tester.widget<Text>(
+        // Hero amount input uses tabular figures.
+        final editableAmount = tester.widget<EditableText>(
           find.descendant(
-            of: find.byType(FinanceAmountText).first,
-            matching: find.byType(Text),
+            of: _composerField('Amount (ETB) *'),
+            matching: find.byType(EditableText),
           ),
         );
         expect(
-          amountTextWidget.style?.fontFeatures
+          editableAmount.style.fontFeatures
               ?.contains(const FontFeature.tabularFigures()),
           isTrue,
         );
@@ -277,8 +292,17 @@ void main() {
         // Open Split Expense and verify split totals + party receivable only.
         await tester.tap(find.text('Open Composer'));
         await _settle(tester);
-        await tester.ensureVisible(_modeSegment('Split Expense'));
-        await tester.tap(_modeSegment('Split Expense'));
+        await tester.ensureVisible(
+          find.byKey(FinanceComposerSheet.moreTypesButtonKey),
+        );
+        await tester.tap(find.byKey(FinanceComposerSheet.moreTypesButtonKey));
+        await _settle(tester);
+        await tester.tap(
+          find.descendant(
+            of: find.byType(DaywellActionSheet<FinanceComposerMode>),
+            matching: find.text('Split Expense'),
+          ),
+        );
         await _settle(tester);
 
         await tester.enterText(
