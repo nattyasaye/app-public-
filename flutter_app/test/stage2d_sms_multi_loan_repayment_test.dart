@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -220,13 +222,15 @@ Future<void> _runControllerActionWhileMounted(
   var done = false;
   Object? error;
   StackTrace? stackTrace;
-  action().then(
-    (_) => done = true,
-    onError: (Object e, StackTrace st) {
-      error = e;
-      stackTrace = st;
-      done = true;
-    },
+  unawaited(
+    action().then(
+      (_) => done = true,
+      onError: (Object e, StackTrace st) {
+        error = e;
+        stackTrace = st;
+        done = true;
+      },
+    ),
   );
   final watch = Stopwatch()..start();
   var pumps = 0;
