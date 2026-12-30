@@ -2685,10 +2685,11 @@ class FinanceComposerSheetState extends State<FinanceComposerSheet> {
       _ => 'Amount (ETB)',
     };
     final Color heroAccentColor = switch (_amountToneForMode()) {
-      FinanceAmountTone.income => semantic.positive,
+      FinanceAmountTone.income => semantic.income,
       FinanceAmountTone.expense => semantic.labelPrimary,
       FinanceAmountTone.transfer => semantic.tint,
       FinanceAmountTone.neutral => semantic.labelPrimary,
+      FinanceAmountTone.muted => semantic.labelSecondary,
     };
     final TextStyle heroAmountStyle = DaywellTypography.withTabularFigures(
       DaywellTypography.title1(color: heroAccentColor),

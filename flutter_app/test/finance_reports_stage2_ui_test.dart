@@ -399,7 +399,7 @@ void main() {
             ),
           ],
           payables: <FinancePlanningItem>[
-            FinancePlanningItem(
+            const FinancePlanningItem(
               id: 'pay-1',
               title: 'Owed to Kebede',
               amountCents: 40000,

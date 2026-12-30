@@ -2403,7 +2403,7 @@ class FinanceReportsEngine {
             FinanceReportInsight(
               kind: FinanceInsightKind.unusualSpending,
               tone: FinanceInsightTone.warning,
-              title: 'Spending is ${ratio}× your recent median',
+              title: 'Spending is $ratio× your recent median',
               body: '${formatCompactEtb(cur.expenseCents)} vs a typical '
                   '${formatCompactEtb(median)} across the last '
                   '${priorTotals.length} comparable periods.',

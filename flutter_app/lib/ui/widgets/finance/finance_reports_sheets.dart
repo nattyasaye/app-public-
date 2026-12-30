@@ -12,7 +12,6 @@ import '../../../domain/finance/unified_transaction_presenter.dart';
 import '../../screens/finance/finance_formatters.dart';
 import '../shared_ui_widgets.dart';
 import 'finance_overview_insight_sheets.dart';
-import 'finance_shared_widgets.dart';
 import 'finance_transaction_detail_sheet.dart';
 
 /// Opens the secondary `More Ranges` action sheet for extended/custom ranges.

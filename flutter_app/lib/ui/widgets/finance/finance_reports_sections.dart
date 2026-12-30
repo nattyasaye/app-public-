@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../../application/finance/finance_controller.dart';
-import '../../../application/finance/finance_overview_snapshot.dart';
 import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/finance/double_entry_engine.dart';
 import '../../../domain/finance/finance_models.dart';
@@ -1265,7 +1264,6 @@ class _PlanningGroupRows extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (items.isEmpty) return const SizedBox.shrink();
-    final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
     return Padding(
       padding: EdgeInsets.symmetric(

@@ -148,7 +148,7 @@ void main() {
         () {
       // Ethiopian year 2015 is a leap year (2015 % 4 == 3) -> Pagume has 6 days.
       final leapEnd =
-          EthiopianDate(year: 2015, month: 13, day: 6).toGregorian();
+          EthiopianDate(year: 2015, month: 13, day: 6).toCalendarDate();
       final leapPeriod = FinanceReportsEngine.resolveReportPeriod(
         tabMode: FinanceReportsTabMode.month,
         ethYear: 2015,
@@ -163,7 +163,7 @@ void main() {
 
       // Ethiopian year 2016 is non-leap -> Pagume has 5 days.
       final nonLeapEnd =
-          EthiopianDate(year: 2016, month: 13, day: 5).toGregorian();
+          EthiopianDate(year: 2016, month: 13, day: 5).toCalendarDate();
       final nonLeapPeriod = FinanceReportsEngine.resolveReportPeriod(
         tabMode: FinanceReportsTabMode.month,
         ethYear: 2016,

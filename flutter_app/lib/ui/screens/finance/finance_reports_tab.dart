@@ -382,21 +382,6 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
     );
   }
 
-  Color _deltaColor(BuildContext context, MetricComparisonDelta delta) {
-    final semantic = context.daywellColors;
-    if (delta.isPositiveOutcome == true) return semantic.income;
-    if (delta.isPositiveOutcome == false) return semantic.expense;
-    return semantic.labelSecondary;
-  }
-
-  String _formatDeltaText(MetricComparisonDelta delta) {
-    final formatted = FinanceUiFormatters.formatEtbCents(
-      delta.deltaCents,
-      includePlusSign: true,
-    );
-    return '$formatted (${delta.percentageDisplay})';
-  }
-
   @override
   Widget build(BuildContext context) {
     Widget content = Builder(
@@ -1710,102 +1695,6 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
             '${widget.controller.state.errorMessage ?? 'Invalid payload.'}';
       }
     });
-  }
-
-  Widget _reportMetricDeltaRow(
-    BuildContext context, {
-    required String label,
-    required String value,
-    FinanceAmountTone valueTone = FinanceAmountTone.neutral,
-    Color? valueColor,
-    required MetricComparisonDelta delta,
-    bool isProminent = false,
-  }) {
-    final semantic = context.daywellColors;
-    final metrics = context.daywellMetrics;
-    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-
-    final amountWidget = FinanceAmountText(
-      text: value,
-      tone: valueTone,
-      color: valueColor,
-      isProminent: isProminent,
-      textAlign: TextAlign.end,
-    );
-    final deltaWidget = Text(
-      _formatDeltaText(delta),
-      textAlign: TextAlign.end,
-      style: DaywellTypography.withTabularFigures(
-        DaywellTypography.caption1(color: _deltaColor(context, delta)),
-      ),
-    );
-
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: metrics.spacingCompact,
-        vertical: metrics.spacingSm,
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final stackVertically =
-              constraints.maxWidth < 280.0 || textScale >= 1.5;
-          final labelWidget = Text(
-            label,
-            style: (isProminent
-                    ? DaywellTypography.subhead(color: semantic.labelPrimary)
-                    : DaywellTypography.footnote(
-                        color: semantic.labelSecondary,
-                      ))
-                .copyWith(
-              fontWeight: isProminent ? FontWeight.w600 : FontWeight.w400,
-            ),
-          );
-
-          if (stackVertically) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                labelWidget,
-                SizedBox(height: metrics.spacingXxs),
-                FinanceAmountText(
-                  text: value,
-                  tone: valueTone,
-                  color: valueColor,
-                  isProminent: isProminent,
-                  textAlign: TextAlign.start,
-                ),
-                Text(
-                  _formatDeltaText(delta),
-                  textAlign: TextAlign.start,
-                  style: DaywellTypography.withTabularFigures(
-                    DaywellTypography.caption1(
-                      color: _deltaColor(context, delta),
-                    ),
-                  ),
-                ),
-              ],
-            );
-          }
-
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: labelWidget),
-              SizedBox(width: metrics.spacingSm),
-              Flexible(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    amountWidget,
-                    deltaWidget,
-                  ],
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
   }
 
   Widget _reportRow(
