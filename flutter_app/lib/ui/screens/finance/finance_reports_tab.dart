@@ -532,29 +532,59 @@ class _FinanceReportsTabState extends State<FinanceReportsTab> {
   Widget _buildTopHeader(BuildContext context, CalendarDate today) {
     final semantic = context.daywellColors;
     final metrics = context.daywellMetrics;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Expanded(
-          child: Semantics(
-            header: true,
-            child: Text(
-              'Reports',
-              style: DaywellTypography.title2(color: semantic.labelPrimary)
-                  .copyWith(fontWeight: FontWeight.w600),
+    final titleWidget = Semantics(
+      header: true,
+      child: Text(
+        'Reports',
+        style: DaywellTypography.title2(color: semantic.labelPrimary)
+            .copyWith(fontWeight: FontWeight.w600),
+      ),
+    );
+    final moreRangesButton = DaywellButton.finance(
+      key: const ValueKey<String>('reports_more_ranges_button'),
+      label: 'More Ranges',
+      leadingIcon: DaywellIcons.calendar,
+      variant: DaywellFinanceButtonVariant.plain,
+      size: DaywellFinanceButtonSize.small,
+      onPressed: () => unawaited(_openMoreRangesSheet(today)),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+        final shouldStack = constraints.hasBoundedWidth &&
+            (constraints.maxWidth < 260.0 ||
+                (constraints.maxWidth < 360.0 && textScale >= 1.6));
+        if (shouldStack) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              titleWidget,
+              SizedBox(height: metrics.spacingXxs),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: moreRangesButton,
+              ),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(child: titleWidget),
+            SizedBox(width: metrics.spacingSm),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: constraints.hasBoundedWidth
+                    ? constraints.maxWidth * 0.65
+                    : 320.0,
+              ),
+              child: moreRangesButton,
             ),
-          ),
-        ),
-        SizedBox(width: metrics.spacingSm),
-        DaywellButton.finance(
-          key: const ValueKey<String>('reports_more_ranges_button'),
-          label: 'More Ranges',
-          leadingIcon: DaywellIcons.calendar,
-          variant: DaywellFinanceButtonVariant.plain,
-          size: DaywellFinanceButtonSize.small,
-          onPressed: () => unawaited(_openMoreRangesSheet(today)),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 

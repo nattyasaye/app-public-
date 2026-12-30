@@ -14,6 +14,8 @@ import 'package:personal_management_app/ui/screens/finance/people_balances_sheet
 import 'package:personal_management_app/ui/screens/finance/people_balances_workspace.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
+import 'support/sqlite_test_helper.dart';
+
 typedef _Stage2B2Fixture = ({
   AppDatabase db,
   DriftFinanceRepository repo,
@@ -269,6 +271,8 @@ Future<void> _openSingleCashSheet(
 }
 
 void main() {
+  setUpAll(configureSqliteForHostTests);
+
   group('Stage 2B.2 — Strict ETB monetary input parser', () {
     test('accepts well-formed ETB inputs and rejects malformed/overflow inputs',
         () {

@@ -326,6 +326,8 @@ void main() {
         await _settle(tester);
 
         // Switch primary modes -> More stays "More" and draft persists.
+        await tester.ensureVisible(segmented);
+        await _settle(tester);
         await tester.tap(
           find.descendant(of: segmented, matching: find.text('Transfer')),
         );

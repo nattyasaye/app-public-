@@ -120,11 +120,11 @@ class ReportsHeadlineSummaryCard extends StatelessWidget {
               .copyWith(fontWeight: FontWeight.w500),
         ),
         SizedBox(height: metrics.spacingXxs),
-        Text(
-          primaryFormatted,
-          style: DaywellTypography.withTabularFigures(
-            DaywellTypography.title1(color: primaryColor),
-          ).copyWith(fontWeight: FontWeight.w600),
+        FinanceAmountText(
+          text: primaryFormatted,
+          color: primaryColor,
+          isHero: true,
+          maxLines: 2,
         ),
         if (deltaLine != null) ...[
           SizedBox(height: metrics.spacingXxs),
@@ -264,11 +264,10 @@ class _SummaryStat extends StatelessWidget {
           style: DaywellTypography.caption1(color: semantic.labelSecondary),
         ),
         SizedBox(height: metrics.spacingXxs),
-        Text(
-          value,
-          style: DaywellTypography.withTabularFigures(
-            DaywellTypography.subhead(color: color),
-          ).copyWith(fontWeight: FontWeight.w600),
+        FinanceAmountText(
+          text: value,
+          color: color,
+          maxLines: 2,
         ),
       ],
     );

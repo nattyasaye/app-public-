@@ -387,7 +387,7 @@ void main() {
         // Clean composer closes immediately returning false.
         await tester.tap(find.text('New Entry'));
         await _settle(tester);
-        await tester.tap(find.byTooltip('Close'));
+        await tester.tap(find.byKey(FinanceComposerSheet.cancelButtonKey));
         await _settle(tester);
         expect(find.byType(FinanceComposerSheet), findsNothing);
         expect(result, isFalse);
@@ -499,7 +499,8 @@ void main() {
           DaywellTheme.dark.colorScheme.surface,
         );
 
-        final closeBox = tester.getSize(find.byTooltip('Close'));
+        final closeBox =
+            tester.getSize(find.byKey(FinanceComposerSheet.cancelButtonKey));
         expect(closeBox.width, greaterThanOrEqualTo(48.0));
         expect(closeBox.height, greaterThanOrEqualTo(48.0));
         expect(tester.takeException(), isNull);
