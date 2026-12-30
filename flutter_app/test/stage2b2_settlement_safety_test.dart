@@ -113,6 +113,7 @@ class _HoldingMultiSettleController extends FinanceController {
 /// posting amount without weakening [PostingModel]'s constructor guard.
 class _CorruptPostingModel extends PostingModel {
   final int _rawAmountCents;
+  bool _corruptActive = false;
 
   _CorruptPostingModel({
     required super.id,
@@ -122,10 +123,12 @@ class _CorruptPostingModel extends PostingModel {
     required super.direction,
     required super.accountMovementDate,
   })  : _rawAmountCents = rawAmountCents,
-        super(amountCents: 1);
+        super(amountCents: 1) {
+    _corruptActive = true;
+  }
 
   @override
-  int get amountCents => _rawAmountCents;
+  int get amountCents => _corruptActive ? _rawAmountCents : super.amountCents;
 }
 
 Future<_Stage2B2Fixture> _createFixture(
