@@ -386,7 +386,8 @@ class FinanceSmsInboxScanner {
         !lower.contains('your transaction number is')) {
       return SmsProvider.cbe;
     }
-    if (lower.contains('apps.cbe.com.et')) {
+    if (lower.contains('apps.cbe.com.et') ||
+        lower.contains('banking with cbe')) {
       return SmsProvider.cbe;
     }
     return null;

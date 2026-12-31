@@ -22,6 +22,54 @@ class FinanceSmsParsers {
     return sha256HexSync(normalizeSmsTextForFingerprint(rawSmsText));
   }
 
+  /// Decodes common HTML numeric/named entities (e.g. `&#x31;`, `&#42;`,
+  /// `&amp;`, `&nbsp;`) and non-breaking spaces in a parsing copy while
+  /// leaving `rawSmsText` untouched as supporting evidence.
+  static String _decodeHtmlEntitiesForParsing(String input) {
+    if (!input.contains('&') && !input.contains('\u00A0')) return input;
+    final decoded = input.replaceAllMapped(
+      RegExp(
+        r'&(?:#x([0-9a-fA-F]+)|#(\d+)|(amp|lt|gt|quot|apos|nbsp));',
+        caseSensitive: false,
+      ),
+      (m) {
+        final hex = m.group(1);
+        if (hex != null) {
+          final code = int.tryParse(hex, radix: 16);
+          if (code != null && code > 0 && code <= 0x10FFFF) {
+            return String.fromCharCode(code);
+          }
+          return m.group(0)!;
+        }
+        final dec = m.group(2);
+        if (dec != null) {
+          final code = int.tryParse(dec);
+          if (code != null && code > 0 && code <= 0x10FFFF) {
+            return String.fromCharCode(code);
+          }
+          return m.group(0)!;
+        }
+        switch (m.group(3)!.toLowerCase()) {
+          case 'amp':
+            return '&';
+          case 'lt':
+            return '<';
+          case 'gt':
+            return '>';
+          case 'quot':
+            return '"';
+          case 'apos':
+            return "'";
+          case 'nbsp':
+            return ' ';
+          default:
+            return m.group(0)!;
+        }
+      },
+    );
+    return decoded.replaceAll('\u00A0', ' ');
+  }
+
   /// Parses `"1,234.56"` -> `123456` using pure integer arithmetic.
   static int? parseSmsAmountToCents(String rawAmount) {
     final cleaned = rawAmount.replaceAll(',', '').trim();
@@ -330,7 +378,14 @@ class FinanceSmsParsers {
       final mobileAccounts = spendable
           .where((a) => a.subType == AccountSubType.mobileMoney)
           .toList(growable: false);
-      if (mobileAccounts.length == 1) return mobileAccounts.first.id;
+      if (mobileAccounts.length == 1 &&
+          (trailingDigits == null ||
+              !_hasConflictingAccountDigits(
+                mobileAccounts.first.name,
+                trailingDigits,
+              ))) {
+        return mobileAccounts.first.id;
+      }
     }
 
     return null;
@@ -426,7 +481,8 @@ class FinanceSmsParsers {
   /// Generic phrases shared across Ethiopian banks (e.g. "was debited with ETB")
   /// return `null` here so an explicit inbox sender or user alias isn't overridden.
   static SmsProvider? detectStrongProviderCue(String rawSmsText) {
-    final lower = rawSmsText.toLowerCase();
+    final parseText = _decodeHtmlEntitiesForParsing(rawSmsText);
+    final lower = parseText.toLowerCase();
     // 1. Exclusive receipt domains and provider-only syntax cues take
     // precedence over counterparty brand mentions (e.g. CBE transferring "to
     // Telebirr" or Telebirr receiving "from Commercial Bank of Ethiopia").
@@ -445,11 +501,11 @@ class FinanceSmsParsers {
         RegExp(
           r'you have (?:successfully )?transferred etb\s+[0-9,.]+\s+from\s+(?:account\s+)?[0-9*xX]+',
           caseSensitive: false,
-        ).hasMatch(rawSmsText) ||
+        ).hasMatch(parseText) ||
         RegExp(
           r'you have received etb\s+[0-9,.]+\s+from account\s+[0-9*xX]+',
           caseSensitive: false,
-        ).hasMatch(rawSmsText)) {
+        ).hasMatch(parseText)) {
       return SmsProvider.cbe;
     }
 
@@ -460,7 +516,8 @@ class FinanceSmsParsers {
     if (lower.contains('bank of abyssinia')) {
       return SmsProvider.boa;
     }
-    if (lower.contains('commercial bank of ethiopia')) {
+    if (lower.contains('commercial bank of ethiopia') ||
+        lower.contains('banking with cbe')) {
       return SmsProvider.cbe;
     }
     return null;
@@ -470,14 +527,21 @@ class FinanceSmsParsers {
     String rawSmsText, {
     SmsProvider? providerHint,
   }) {
-    final strongCue = detectStrongProviderCue(rawSmsText);
+    final parseText = _decodeHtmlEntitiesForParsing(rawSmsText);
+    final strongCue = detectStrongProviderCue(parseText);
     if (strongCue != null) {
       return strongCue;
     }
     if (providerHint != null && providerHint != SmsProvider.unknown) {
       return providerHint;
     }
-    final lower = rawSmsText.toLowerCase();
+    final lower = parseText.toLowerCase();
+    if (RegExp(
+      r'\b(?:a\s+)?debit\s+(?:transaction|alert)\s+of\s+(?:ETB\s*[0-9,]+(?:\.[0-9]{1,2})?|[0-9,]+(?:\.[0-9]{1,2})?\s*ETB)\s+(?:has\s+|was\s+)?occurred\s+on\s+your\s+account\b',
+      caseSensitive: false,
+    ).hasMatch(parseText)) {
+      return SmsProvider.cbe;
+    }
     if (lower.contains('dear customer') &&
         (lower.contains('has been debited with etb') ||
             lower.contains('has been credited with etb') ||
@@ -492,25 +556,25 @@ class FinanceSmsParsers {
         RegExp(
           r'\b(?:ref(?:erence)?(?:\s*no\.?)?|trx)\s*[:#]?\s*FT[A-Za-z0-9_-]{4,}',
           caseSensitive: false,
-        ).hasMatch(rawSmsText)) {
+        ).hasMatch(parseText)) {
       return SmsProvider.cbe;
     }
     if (lower.contains('dear customer') &&
         RegExp(
           r'\byou\s+have\s+(?:successfully\s+)?transferred\s+etb\s+[0-9,]+(?:\.[0-9]{1,2})?\s+to\s+',
           caseSensitive: false,
-        ).hasMatch(rawSmsText) &&
+        ).hasMatch(parseText) &&
         (lower.contains('current balance') ||
             RegExp(
               r'\b(?:ref(?:erence)?(?:\s*no\.?)?|trx)\s*[:#]?\s*FT[A-Za-z0-9_-]{4,}',
               caseSensitive: false,
-            ).hasMatch(rawSmsText))) {
+            ).hasMatch(parseText))) {
       return SmsProvider.cbe;
     }
     if (RegExp(
       r'\bhas\s+been\s+credited\s+with\s+etb\s+[0-9,.]+\s+from\b',
       caseSensitive: false,
-    ).hasMatch(rawSmsText)) {
+    ).hasMatch(parseText)) {
       return SmsProvider.cbe;
     }
     if (lower.contains('was debited with etb') ||
@@ -549,24 +613,29 @@ class FinanceSmsParsers {
   ];
 
   static bool _hasCompletedTransactionMarker(String rawSmsText) {
+    final parseText = _decodeHtmlEntitiesForParsing(rawSmsText);
     return RegExp(
           r'was (?:debited|credited) with etb',
           caseSensitive: false,
-        ).hasMatch(rawSmsText) ||
+        ).hasMatch(parseText) ||
         RegExp(
           r'you have successfully transferred etb',
           caseSensitive: false,
-        ).hasMatch(rawSmsText) ||
+        ).hasMatch(parseText) ||
         RegExp(
           r'you have (?:transferred|paid|received) etb',
           caseSensitive: false,
-        ).hasMatch(rawSmsText) ||
+        ).hasMatch(parseText) ||
+        RegExp(
+          r'\b(?:a\s+)?debit\s+(?:transaction|alert)\s+of\s+(?:ETB\s*[0-9,]+(?:\.[0-9]{1,2})?|[0-9,]+(?:\.[0-9]{1,2})?\s*ETB)\s+(?:has\s+|was\s+)?occurred\s+on\s+your\s+account\b',
+          caseSensitive: false,
+        ).hasMatch(parseText) ||
         (RegExp(
               r'is locked from your account',
               caseSensitive: false,
-            ).hasMatch(rawSmsText) &&
+            ).hasMatch(parseText) &&
             RegExp(r'pos transaction', caseSensitive: false)
-                .hasMatch(rawSmsText));
+                .hasMatch(parseText));
   }
 
   static bool _matchesNonTransactionalNoise(String rawSmsText) {
@@ -927,14 +996,15 @@ class FinanceSmsParsers {
       );
     }
 
+    final parseText = _decodeHtmlEntitiesForParsing(trimmed);
     final fingerprint = computeSmsFingerprint(trimmed);
-    final receipt = extractReceiptUrlAndRef(trimmed);
-    final explicitDt = extractExplicitSmsBodyDateTime(trimmed);
+    final receipt = extractReceiptUrlAndRef(parseText);
+    final explicitDt = extractExplicitSmsBodyDateTime(parseText);
     final isDateEstimated = explicitDt == null && isReceivedAtEstimated;
     final refTokenMatch = RegExp(
       r'(?:ref(?:erence)?(?:\s*no\.?)?|trx)\s*[:#]?\s*([A-Za-z0-9_-]{6,})',
       caseSensitive: false,
-    ).firstMatch(trimmed);
+    ).firstMatch(parseText);
     final txRef = receipt.queryRef ?? refTokenMatch?.group(1);
     final nowUtc = receivedAtUtc.toUtc();
 
@@ -943,7 +1013,7 @@ class FinanceSmsParsers {
       r'you\s+have\s+(?:successfully\s+)?transferred\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)\s+from\s+(?:account\s+)?([0-9*xX]+)\s+to\s+(?:account\s+|(telebirr)\s+)?([0-9*xX]+)(?:\s*\(([^)]+)\))?',
       caseSensitive: false,
       dotAll: true,
-    ).firstMatch(trimmed);
+    ).firstMatch(parseText);
 
     if (outgoingMatch != null) {
       final headlineCents = parseSmsAmountToCents(outgoingMatch.group(1)!);
@@ -990,9 +1060,10 @@ class FinanceSmsParsers {
       final balanceRaw = RegExp(
         r'(?:your\s+current\s+balance|available\s+balance)\s*(?:is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)',
         caseSensitive: false,
-      ).firstMatch(trimmed)?.group(1);
+      ).firstMatch(parseText)?.group(1);
 
-      final debitTotals = _resolveDebitFeesAndPrincipal(trimmed, headlineCents);
+      final debitTotals =
+          _resolveDebitFeesAndPrincipal(parseText, headlineCents);
       final principalCents = debitTotals.principalCents;
       final serviceFeeCents = debitTotals.serviceFeeCents;
       final vatCents = debitTotals.vatCents;
@@ -1086,7 +1157,7 @@ class FinanceSmsParsers {
       r'you\s+have\s+received\s+ETB\s+([0-9,]+(?:\.[0-9]{1,2})?)\s+from\s+account\s+([0-9*xX]+)(?:\s*\(([^)]+)\))?\s+to\s+your\s+account\s+([0-9*xX]+)',
       caseSensitive: false,
       dotAll: true,
-    ).firstMatch(trimmed);
+    ).firstMatch(parseText);
 
     if (incomingMatch != null) {
       final principalCents = parseSmsAmountToCents(incomingMatch.group(1)!);
@@ -1169,27 +1240,46 @@ class FinanceSmsParsers {
       );
     }
 
-    // CBE Account Debit alert ("Your account ... was/has been/is debited with/by ETB ...")
+    // CBE Account Debit alert ("Your account ... was/has been/is debited with/by ETB ..."
+    // or "A debit transaction of ETB ... has occurred on your account ...")
     final debitAccountMatch = RegExp(
-      r'your\s+account\s+([0-9*xX]+)\s+(?:was|has\s+been|is)\s+debited\s+(?:with|by)\s+ETB\s*([0-9,]+(?:\.[0-9]{1,2})?)(?:\s+(?:for|to|at|by)\s+([^.\n]+?))?(?=\s+(?:including|incl\.?|inclusive\s+of|with\s+(?:(?:the|a)\s+)?total|for\s+a\s+total|total\s+(?:debit|debited|paid|deducted|amount(?:\s+(?:paid|deducted|debited))?)|(?:transfer|service)\s+(?:charge|fee)|S\.?\s*charge|VAT|Disaster\s+Recovery|on\s+(?:\d{2}[/-]\d{2}[/-]\d{4}|\d{4}[/-]\d{2}[/-]\d{2}))|\.(?:\s|$)|,\s|https?:|$)',
+      r'your\s+account\s+([0-9*xX]+(?:\s*\*+(?:\s*[0-9*xX]+)*)*)\s+(?:was|has\s+been|is)\s+debited\s+(?:with|by)\s+ETB\s*([0-9,]+(?:\.[0-9]{1,2})?)(?:\s+(?:for|to|at|by)\s+([^.\n]+?))?(?=\s+(?:including|incl\.?|inclusive\s+of|with\s+(?:(?:the|a)\s+)?total|for\s+a\s+total|total\s+(?:debit|debited|paid|deducted|amount(?:\s+(?:paid|deducted|debited))?)|(?:transfer|service)\s+(?:charge|fee)|S\.?\s*charge|VAT|Disaster\s+Recovery|on\s+(?:\d{2}[/-]\d{2}[/-]\d{4}|\d{4}[/-]\d{2}[/-]\d{2}))|\.(?:\s|$)|,\s|https?:|$)',
       caseSensitive: false,
       dotAll: true,
-    ).firstMatch(trimmed);
+    ).firstMatch(parseText);
 
-    if (debitAccountMatch != null) {
-      final accountHint = maskAccountOrPhoneHint(debitAccountMatch.group(1));
+    final debitTransactionOccurredMatch = debitAccountMatch != null
+        ? null
+        : RegExp(
+            r'\b(?:a\s+)?debit\s+(?:transaction|alert)\s+of\s+(?:ETB\s*([0-9,]+(?:\.[0-9]{1,2})?)|([0-9,]+(?:\.[0-9]{1,2})?)\s*ETB)\s+(?:has\s+|was\s+)?occurred\s+on\s+your\s+account\s+([0-9*xX]+(?:\s*\*+(?:\s*[0-9*xX]+)*)*)(?:\s+(?:for|to|at|by)\s+([^.\n]+?))?(?=\s+(?:including|incl\.?|inclusive\s+of|with\s+(?:(?:the|a)\s+)?total|for\s+a\s+total|total\s+(?:debit|debited|paid|deducted|amount(?:\s+(?:paid|deducted|debited))?)|(?:transfer|service)\s+(?:charge|fee)|S\.?\s*charge|VAT|Disaster\s+Recovery|on\s+(?:\d{2}[/-]\d{2}[/-]\d{4}|\d{4}[/-]\d{2}[/-]\d{2}))|\.(?:\s|$)|,\s|https?:|$)',
+            caseSensitive: false,
+            dotAll: true,
+          ).firstMatch(parseText);
+
+    if (debitAccountMatch != null || debitTransactionOccurredMatch != null) {
+      final rawAccountToken = debitAccountMatch != null
+          ? debitAccountMatch.group(1)
+          : debitTransactionOccurredMatch!.group(3);
+      final rawHeadlineAmount = debitAccountMatch != null
+          ? debitAccountMatch.group(2)!
+          : (debitTransactionOccurredMatch!.group(1) ??
+              debitTransactionOccurredMatch.group(2)!);
+      final rawCounterparty = debitAccountMatch != null
+          ? debitAccountMatch.group(3)
+          : debitTransactionOccurredMatch!.group(4);
+
+      final accountHint = maskAccountOrPhoneHint(rawAccountToken);
       final matchedAccountId = suggestEtbAccountForProvider(
         SmsProvider.cbe,
         accounts,
         accountHint: accountHint,
       );
-      final headlineCents = parseSmsAmountToCents(debitAccountMatch.group(2)!);
-      final counterpartyName =
-          _cleanCounterpartyName(debitAccountMatch.group(3));
+      final headlineCents = parseSmsAmountToCents(rawHeadlineAmount);
+      final counterpartyName = _cleanCounterpartyName(rawCounterparty);
       final balanceRaw = RegExp(
         r'(?:(?:your\s+)?(?:current|available|remaining)(?:\s+account)?\s+balance)(?:\s+is|:)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)(?:\s*ETB)?',
         caseSensitive: false,
-      ).firstMatch(trimmed)?.group(1);
+      ).firstMatch(parseText)?.group(1);
       final reportedBalance =
           balanceRaw != null ? parseSmsAmountToCents(balanceRaw) : null;
 
@@ -1222,7 +1312,8 @@ class FinanceSmsParsers {
         );
       }
 
-      final debitTotals = _resolveDebitFeesAndPrincipal(trimmed, headlineCents);
+      final debitTotals =
+          _resolveDebitFeesAndPrincipal(parseText, headlineCents);
 
       return SmsParseOutcome.draft(
         FinanceSmsDraftModel(
@@ -1477,12 +1568,13 @@ class FinanceSmsParsers {
       );
     }
 
+    final parseText = _decodeHtmlEntitiesForParsing(trimmed);
     final fingerprint = computeSmsFingerprint(trimmed);
-    final receipt = extractReceiptUrlAndRef(trimmed);
+    final receipt = extractReceiptUrlAndRef(parseText);
     final txNoMatch = RegExp(
-      r'(?:your\s+transaction\s+number\s+is|(?:transaction\s+(?:number|id)|txn\s+(?:number|no\.?))\s*(?:is|[:#]))\s*([A-Za-z0-9_-]+)',
+      r'(?:your\s+transaction\s+number\s+is|by\s+(?:transaction\s+(?:number|no\.?|id)|txn\s+(?:number|no\.?|id))|(?:transaction\s+(?:number|no\.?|id)|txn\s+(?:number|no\.?|id))\s*(?:is|[:#]))\s*([A-Za-z0-9_-]+)',
       caseSensitive: false,
-    ).firstMatch(trimmed);
+    ).firstMatch(parseText);
     final txRef = txNoMatch?.group(1) ?? receipt.queryRef;
     final nowUtc = receivedAtUtc.toUtc();
     final matchedAccountId =
@@ -1493,7 +1585,7 @@ class FinanceSmsParsers {
       r'you\s+have\s+(?:transferred|paid)\s+ETB\s*([0-9,]+(?:\.[0-9]{1,2})?)(?:\s+(?:including|incl\.?|inclusive\s+of)\s+(?:a\s+)?(?:(?:service|transfer)\s+)?(?:charge|fee)(?:\s+of)?\s+(?:ETB\s*)?[0-9,]+(?:\.[0-9]{1,2})?(?:\s*ETB)?)?\s+to\s+(?:(.+?)\s*\(([^)]+)\)|(.+?))\s+on\s+((?:\d{2}[/-]\d{2}[/-]\d{4}|\d{4}[/-]\d{2}[/-]\d{2})[T\s]+\d{2}:\d{2}(?::\d{2})?)',
       caseSensitive: false,
       dotAll: true,
-    ).firstMatch(trimmed);
+    ).firstMatch(parseText);
 
     if (outgoingMatch != null) {
       final headlineCents = parseSmsAmountToCents(outgoingMatch.group(1)!);
@@ -1714,26 +1806,66 @@ class FinanceSmsParsers {
       }
     }
 
-    // Telebirr Incoming (supports DD/MM/YYYY and YYYY-MM-DD/YYYY/MM/DD timestamps)
+    // Telebirr Incoming (supports both clause orders:
+    // 1) "You have received ETB <amt> from <sender> [to your telebirr account] on <date>"
+    // 2) "You have received ETB <amt> [by transaction number <ref>] on <date> from <sender> [to your telebirr Account <acct> [- <owner>]]")
     final incomingMatch = RegExp(
       r'you\s+have\s+received\s+ETB\s*([0-9,]+(?:\.[0-9]{1,2})?)\s+from\s+(?:(.+?)\s*\(([^)]+)\)|(.+?))(?:\s+to\s+your\s+(?:telebirr|e-money)(?:\s+account)?)?\s+on\s+((?:\d{2}[/-]\d{2}[/-]\d{4}|\d{4}[/-]\d{2}[/-]\d{2})[T\s]+\d{2}:\d{2}(?::\d{2})?)',
       caseSensitive: false,
       dotAll: true,
-    ).firstMatch(trimmed);
+    ).firstMatch(parseText);
 
-    if (incomingMatch != null) {
-      final principalCents = parseSmsAmountToCents(incomingMatch.group(1)!);
-      final counterpartyName = _cleanCounterpartyName(
-        incomingMatch.group(2) ?? incomingMatch.group(4),
+    final incomingRefDateFirstMatch = incomingMatch != null
+        ? null
+        : RegExp(
+            r'you\s+have\s+received\s+(?:ETB\s*([0-9,]+(?:\.[0-9]{1,2})?)|([0-9,]+(?:\.[0-9]{1,2})?)\s*ETB)\s+(?:by\s+(?:transaction\s+(?:number|no\.?|id)|txn\s+(?:number|no\.?|id))\s+([A-Za-z0-9_-]+)\s+)?on\s+((?:\d{2}[/-]\d{2}[/-]\d{4}|\d{4}[/-]\d{2}[/-]\d{2})[T\s]+\d{2}:\d{2}(?::\d{2})?)\s+from\s+(?:(.+?)\s*\(([^)]+)\)|(.+?))(?=\s+to\s+your\s+(?:telebirr|e-money)|\.(?:\s|$)|\r?\n\s*(?:your\s+(?:current|available|remaining)|thank\s+you|ethio\s*telecom|https?:)|$)',
+            caseSensitive: false,
+            dotAll: true,
+          ).firstMatch(parseText);
+
+    if (incomingMatch != null || incomingRefDateFirstMatch != null) {
+      final rawIncomingAmount = incomingMatch != null
+          ? incomingMatch.group(1)!
+          : (incomingRefDateFirstMatch!.group(1) ??
+              incomingRefDateFirstMatch.group(2)!);
+      final rawIncomingCounterparty = incomingMatch != null
+          ? (incomingMatch.group(2) ?? incomingMatch.group(4))
+          : (incomingRefDateFirstMatch!.group(5) ??
+              incomingRefDateFirstMatch.group(7));
+      final rawIncomingCounterpartyHint = incomingMatch != null
+          ? incomingMatch.group(3)
+          : incomingRefDateFirstMatch!.group(6);
+      final rawIncomingDate = incomingMatch != null
+          ? incomingMatch.group(5)!
+          : incomingRefDateFirstMatch!.group(4)!;
+      final effectiveIncomingRef =
+          txRef ?? incomingRefDateFirstMatch?.group(3);
+
+      final destTelebirrAccountMatch = RegExp(
+        r'to\s+your\s+(?:telebirr|e-money)(?:\s+account)?\s+([0-9*xX]{4,})(?:\s*[-–—]\s*([^.\r\n]+))?',
+        caseSensitive: false,
+      ).firstMatch(parseText);
+      final rawDestTelebirrAccount = destTelebirrAccountMatch?.group(1);
+      final incomingAccountHint =
+          maskAccountOrPhoneHint(rawDestTelebirrAccount) ?? 'Telebirr';
+      final incomingMatchedAccountId = suggestEtbAccountForProvider(
+        SmsProvider.telebirr,
+        accounts,
+        accountHint:
+            rawDestTelebirrAccount != null ? incomingAccountHint : null,
       );
-      final counterpartyHint = maskAccountOrPhoneHint(incomingMatch.group(3));
-      final parsedDt = parseAddisAbabaDateTime(incomingMatch.group(5)!) ??
-          extractExplicitSmsBodyDateTime(trimmed);
+
+      final principalCents = parseSmsAmountToCents(rawIncomingAmount);
+      final counterpartyName = _cleanCounterpartyName(rawIncomingCounterparty);
+      final counterpartyHint =
+          maskAccountOrPhoneHint(rawIncomingCounterpartyHint);
+      final parsedDt = parseAddisAbabaDateTime(rawIncomingDate) ??
+          extractExplicitSmsBodyDateTime(parseText);
       final isDateEstimated = parsedDt == null && isReceivedAtEstimated;
       final balanceRaw = RegExp(
         r'(?:(?:your\s+)?(?:current|available|remaining)\s+(?:(?:E-Money|Telebirr)(?:\s+Account)?\s+)?balance|(?:E-Money|Telebirr)(?:\s+Account)?\s+balance)\s*(?::|is)\s*(?:ETB\s*)?([0-9,]+(?:\.[0-9]{1,2})?)(?:\s*ETB)?',
         caseSensitive: false,
-      ).firstMatch(trimmed)?.group(1);
+      ).firstMatch(parseText)?.group(1);
       final reportedBalance =
           balanceRaw != null ? parseSmsAmountToCents(balanceRaw) : null;
 
@@ -1743,16 +1875,16 @@ class FinanceSmsParsers {
             id: _buildDeterministicDraftId(
               SmsProvider.telebirr,
               fingerprint,
-              txRef,
+              effectiveIncomingRef,
             ),
             provider: SmsProvider.telebirr,
             fingerprint: fingerprint,
-            transactionReference: txRef,
+            transactionReference: effectiveIncomingRef,
             receiptUrl: receipt.receiptUrl,
             suggestedType: SmsSuggestedTransactionType.unknown,
             direction: SmsDirection.incoming,
             principalCents: 0,
-            accountHint: 'Telebirr',
+            accountHint: incomingAccountHint,
             transactionTimestampUtc: parsedDt?.timestampUtc,
             transactionDateIso: parsedDt?.dateIso,
             receivedAtUtc: nowUtc,
@@ -1775,17 +1907,17 @@ class FinanceSmsParsers {
           id: _buildDeterministicDraftId(
             SmsProvider.telebirr,
             fingerprint,
-            txRef,
+            effectiveIncomingRef,
           ),
           provider: SmsProvider.telebirr,
           fingerprint: fingerprint,
-          transactionReference: txRef,
+          transactionReference: effectiveIncomingRef,
           receiptUrl: receipt.receiptUrl,
           suggestedType: SmsSuggestedTransactionType.income,
           direction: SmsDirection.incoming,
           principalCents: principalCents,
           totalAmountCents: principalCents,
-          accountHint: 'Telebirr',
+          accountHint: incomingAccountHint,
           counterpartyName: counterpartyName,
           counterpartyHint: counterpartyHint,
           reportedBalanceCents: reportedBalance,
@@ -1793,12 +1925,12 @@ class FinanceSmsParsers {
           transactionDateIso: parsedDt?.dateIso,
           receivedAtUtc: nowUtc,
           isDateEstimated: isDateEstimated,
-          confidence: (txRef != null && parsedDt != null)
+          confidence: (effectiveIncomingRef != null && parsedDt != null)
               ? SmsParseConfidence.high
               : SmsParseConfidence.medium,
           status: SmsDraftStatus.needsReview,
           isNonLedgerNotice: false,
-          suggestedAccountId: matchedAccountId,
+          suggestedAccountId: incomingMatchedAccountId,
           suggestedCategoryId: suggestCategoryForDraft(
             SmsSuggestedTransactionType.income,
             categories,
@@ -2014,20 +2146,25 @@ class FinanceSmsParsers {
   );
 
   static final RegExp _outgoingHeadlineRe = RegExp(
-    r'(?:(?:was|has\s+been|is)\s+debited\s+(?:with|by)|(?:have\s+(?:successfully\s+)?)?(?:transferred|paid))\s+ETB\s*([0-9,]+(?:\.[0-9]{1,2})?)',
+    r'(?:(?:was|has\s+been|is)\s+debited\s+(?:with|by)|(?:have\s+(?:successfully\s+)?)?(?:transferred|paid)|(?:a\s+)?debit\s+(?:transaction|alert)\s+of)\s+(?:ETB\s*([0-9,]+(?:\.[0-9]{1,2})?)|([0-9,]+(?:\.[0-9]{1,2})?)\s*ETB)',
     caseSensitive: false,
   );
 
   static bool hasSmsFeeInclusiveCue(String rawSmsText) =>
-      _feeInclusiveCueRe.hasMatch(rawSmsText.trim());
+      _feeInclusiveCueRe.hasMatch(_decodeHtmlEntitiesForParsing(rawSmsText.trim()));
 
   static int? extractExplicitSmsReportedTotalCents(String rawSmsText) {
-    final raw = _explicitTotalRe.firstMatch(rawSmsText.trim())?.group(1);
+    final raw = _explicitTotalRe
+        .firstMatch(_decodeHtmlEntitiesForParsing(rawSmsText.trim()))
+        ?.group(1);
     return raw != null ? parseSmsAmountToCents(raw) : null;
   }
 
   static int? extractOutgoingSmsHeadlineCents(String rawSmsText) {
-    final raw = _outgoingHeadlineRe.firstMatch(rawSmsText.trim())?.group(1);
+    final match = _outgoingHeadlineRe.firstMatch(
+      _decodeHtmlEntitiesForParsing(rawSmsText.trim()),
+    );
+    final raw = match?.group(1) ?? match?.group(2);
     return raw != null ? parseSmsAmountToCents(raw) : null;
   }
 
@@ -2626,9 +2763,23 @@ class FinanceSmsParsers {
 
     final hintChanged = existing.accountHint != reparsed.accountHint;
     final accountStillValid = isAccountValid(existing.suggestedAccountId);
+    final reparsedTrailingDigits =
+        _extractTrailingDigitsHint(reparsed.accountHint);
+    final existingAccountConflictsWithReparsedHint =
+        reparsedTrailingDigits != null &&
+            existing.suggestedAccountId != null &&
+            accounts.any(
+              (a) =>
+                  a.id == existing.suggestedAccountId &&
+                  _hasConflictingAccountDigits(a.name, reparsedTrailingDigits),
+            );
     final fallbackAccountId =
-        accountStillValid ? existing.suggestedAccountId : null;
-    final resolvedSuggestedAccountId = (hintChanged || !accountStillValid)
+        (accountStillValid && !existingAccountConflictsWithReparsedHint)
+            ? existing.suggestedAccountId
+            : null;
+    final resolvedSuggestedAccountId = (hintChanged ||
+            !accountStillValid ||
+            existingAccountConflictsWithReparsedHint)
         ? (reparsed.suggestedAccountId ?? fallbackAccountId)
         : existing.suggestedAccountId;
 

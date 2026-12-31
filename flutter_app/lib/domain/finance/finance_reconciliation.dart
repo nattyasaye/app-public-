@@ -1269,30 +1269,43 @@ class FinanceReconciliationHelper {
     }
 
     var awaitingCounterpartMatch = false;
+    final isCbeOutgoingLeg = draft.provider == SmsProvider.cbe &&
+        draft.direction == SmsDirection.outgoing;
+    final isTelebirrIncomingFromCbeLeg =
+        draft.provider == SmsProvider.telebirr &&
+            draft.direction == SmsDirection.incoming &&
+            FinanceSmsParsers.textMentionsProviderInstitution(
+              '${draft.counterpartyName ?? ''} ${draft.counterpartyHint ?? ''}',
+              SmsProvider.cbe,
+            );
     if (nowUtc != null &&
         !nonLedgerNotice &&
         draft.status == SmsDraftStatus.needsReview &&
-        draft.provider == SmsProvider.cbe &&
-        draft.direction == SmsDirection.outgoing &&
+        (isCbeOutgoingLeg || isTelebirrIncomingFromCbeLeg) &&
         !draft.isDateEstimated &&
         !isMatchedApprovedTransferCounterpart &&
         !effectiveClassification.isDebtClassification) {
       final refTs = _draftSortTimestamp(draft);
       final age = nowUtc.toUtc().difference(refTs);
       if (age >= const Duration(minutes: -2) && age <= transferMatchWindow) {
-        final hasAnyPendingTbCounterpart = allDrafts.any(
+        final hasAnyPendingCounterpart = allDrafts.any(
           (other) =>
               other.id != draft.id &&
               other.status == SmsDraftStatus.needsReview &&
               !other.isNonLedgerNotice &&
-              other.provider == SmsProvider.telebirr &&
-              other.direction == SmsDirection.incoming &&
-              other.effectivePrincipalCents == effectivePrincipal,
+              other.effectivePrincipalCents == effectivePrincipal &&
+              (isCbeOutgoingLeg
+                  ? (other.provider == SmsProvider.telebirr &&
+                      other.direction == SmsDirection.incoming)
+                  : (other.provider == SmsProvider.cbe &&
+                      other.direction == SmsDirection.outgoing)),
         );
-        if (!hasAnyPendingTbCounterpart) {
+        if (!hasAnyPendingCounterpart) {
           awaitingCounterpartMatch = true;
           warnings.add(
-            'Waiting up to ${transferMatchWindow.inMinutes} min for a matching Telebirr credit SMS before treating this as a standalone debit.',
+            isCbeOutgoingLeg
+                ? 'Waiting up to ${transferMatchWindow.inMinutes} min for a matching Telebirr credit SMS before treating this as a standalone debit.'
+                : 'Waiting up to ${transferMatchWindow.inMinutes} min for a matching CBE debit SMS before treating this as a standalone credit.',
           );
         }
       }
