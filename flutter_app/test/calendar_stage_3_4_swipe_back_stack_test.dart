@@ -543,10 +543,10 @@ void main() {
         expect(ctrl.state.selectedCalendarDate, startDate);
         expect(find.text('June 2026'), findsOneWidget);
 
-        // At root Calendar history, module yields back to shell.
+        // At root Calendar history, module yields back to shell tab history.
         expect(
           await shell.handleSystemBack(),
-          DaywellShellBackOutcome.notHandled,
+          DaywellShellBackOutcome.handledTabHistory,
         );
       },
     );

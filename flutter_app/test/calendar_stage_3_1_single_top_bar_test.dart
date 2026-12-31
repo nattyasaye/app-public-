@@ -480,9 +480,9 @@ void main() {
         expect(viewBack, DaywellShellBackOutcome.handledByModule);
         expect(ctrl.state.viewMode, 'month');
 
-        // Root Back returns unhandled to shell.
+        // Root Back yields to shell, which pops Calendar -> Today tab history.
         final rootBack = await shell.handleSystemBack();
-        expect(rootBack, DaywellShellBackOutcome.notHandled);
+        expect(rootBack, DaywellShellBackOutcome.handledTabHistory);
       },
     );
 
