@@ -262,6 +262,18 @@ class CalendarAgendaRangeHelper {
   /// chronological [AgendaDaySection] entries without duplicating multi-day
   /// events or spamming empty dates.
   ///
+  /// When [expandMultiDayAcrossDates] is `true` (used by Stage 4.2 lazy Agenda),
+  /// each occurrence appears on every active civil date within
+  /// `[max(occ.start, range.start), min(occ.end, range.end)]` inclusive,
+  /// deduplicated per day by `(event.id.trim(), occ.startDate)`, while
+  /// preserving the original [CalendarEventEntity] identity and true occurrence
+  /// span. Middle days of timed multi-day events and end days without an
+  /// explicit end time are placed in `allDayEventOccurrences` to match Day View
+  /// (Stage 4.1) classification parity.
+  ///
+  /// Defaults to `false` to preserve Stage C1/C2.1 callers that place each
+  /// occurrence once on `effectiveStartDate = max(occ.start, range.start)`.
+  ///
   /// When [searchQuery] is empty, [today] and [selectedDate] are included if
   /// they fall inside [range] so DayTicker/Today navigation always has a
   /// stable anchor section to scroll to.
@@ -273,6 +285,7 @@ class CalendarAgendaRangeHelper {
     required String searchQuery,
     required CalendarDate today,
     required CalendarDate selectedDate,
+    bool expandMultiDayAcrossDates = false,
   }) {
     final query = searchQuery.trim().toLowerCase();
     final filteredEvents = CalendarViewHelpers.filterEventsForAgenda(
@@ -290,20 +303,76 @@ class CalendarAgendaRangeHelper {
     }
 
     for (final entry in filteredEvents.inRange) {
-      final targetDate = CalendarDate.parse(entry.effectiveSortDateIso);
-      final bucket = bucketFor(targetDate);
       final occ = entry.occurrence;
-      if (entry.continuesFromBeforeWindow) {
-        bucket.ongoingBeforeRangeEventIds.add(entry.event.id);
-        bucket.ongoingBeforeRangeOccurrenceKeys.add(occ.occurrenceKey);
+      final ev = entry.event;
+      final trimmedId = ev.id.trim();
+      final hasExplicitStartTime =
+          ev.startTime != null && ev.startTime!.trim().isNotEmpty;
+      final hasExplicitEndTime =
+          ev.endTime != null && ev.endTime!.trim().isNotEmpty;
+
+      if (!expandMultiDayAcrossDates) {
+        final targetDate = CalendarDate.parse(entry.effectiveSortDateIso);
+        final bucket = bucketFor(targetDate);
+        if (trimmedId.isNotEmpty &&
+            !bucket.seenOccurrenceIdentities.add((trimmedId, occ.startDate))) {
+          continue;
+        }
+        if (entry.continuesFromBeforeWindow) {
+          bucket.ongoingBeforeRangeEventIds.add(ev.id);
+          bucket.ongoingBeforeRangeOccurrenceKeys.add(occ.occurrenceKey);
+        }
+        final isAllDay = ev.isAllDay || !hasExplicitStartTime;
+        if (isAllDay) {
+          bucket.allDayEventOccurrences.add(occ);
+        } else {
+          bucket.timedEventOccurrences.add(occ);
+        }
+        continue;
       }
-      final isAllDay = entry.event.isAllDay ||
-          entry.event.startTime == null ||
-          entry.event.startTime!.trim().isEmpty;
-      if (isAllDay) {
-        bucket.allDayEventOccurrences.add(occ);
-      } else {
-        bucket.timedEventOccurrences.add(occ);
+
+      // Stage 4.2 multi-day parity: place the occurrence on every active civil
+      // date inside [max(occ.startDate, range.start), min(occ.endDate, range.end)]
+      // inclusive (exact end-date boundary exclusion, never endDate + 1).
+      final activeStart =
+          occ.startDate.isBefore(range.start) ? range.start : occ.startDate;
+      final activeEnd =
+          occ.endDate.isAfter(range.end) ? range.end : occ.endDate;
+      final isMultiDay = occ.endDate.isAfter(occ.startDate);
+
+      var cursorJdn = activeStart.jdn;
+      final endJdn = activeEnd.jdn;
+      while (cursorJdn <= endJdn) {
+        final targetDate = CalendarDate.fromJdn(cursorJdn);
+        final bucket = bucketFor(targetDate);
+        if (trimmedId.isEmpty ||
+            bucket.seenOccurrenceIdentities.add((trimmedId, occ.startDate))) {
+          if (entry.continuesFromBeforeWindow && targetDate == range.start) {
+            bucket.ongoingBeforeRangeEventIds.add(ev.id);
+            bucket.ongoingBeforeRangeOccurrenceKeys.add(occ.occurrenceKey);
+          }
+
+          final bool treatAsAllDay;
+          if (ev.isAllDay) {
+            treatAsAllDay = true;
+          } else if (!isMultiDay) {
+            treatAsAllDay = !hasExplicitStartTime;
+          } else if (targetDate == occ.startDate) {
+            treatAsAllDay = !hasExplicitStartTime;
+          } else if (targetDate == occ.endDate) {
+            treatAsAllDay = !hasExplicitEndTime;
+          } else {
+            // Middle day of a timed multi-day event ("Continues all day").
+            treatAsAllDay = true;
+          }
+
+          if (treatAsAllDay) {
+            bucket.allDayEventOccurrences.add(occ);
+          } else {
+            bucket.timedEventOccurrences.add(occ);
+          }
+        }
+        cursorJdn += 1;
       }
     }
 
@@ -405,6 +474,8 @@ class _MutableDayBucket {
   final List<TaskCalendarOccurrence> tasks = <TaskCalendarOccurrence>[];
   final Set<String> ongoingBeforeRangeEventIds = <String>{};
   final Set<String> ongoingBeforeRangeOccurrenceKeys = <String>{};
+  final Set<(String, CalendarDate)> seenOccurrenceIdentities =
+      <(String, CalendarDate)>{};
 
   _MutableDayBucket(this.date, this.dateIso);
 }

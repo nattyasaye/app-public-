@@ -10,6 +10,7 @@ import '../../../domain/calendar/calendar_models.dart';
 import '../../../domain/calendar/calendar_view_helpers.dart';
 import '../../../domain/daily_rhythm/daily_rhythm_models.dart';
 import '../../../domain/daily_rhythm/daily_rhythm_workflows.dart';
+import '../../../domain/notes/calendar_notes_helpers.dart';
 import '../../../domain/notes/note_models.dart';
 import '../../../domain/tasks/task_calendar_engine.dart';
 import '../../../domain/tasks/task_models.dart';
@@ -19,13 +20,19 @@ import 'calendar_agenda_range_helper.dart';
 import 'calendar_event_cards.dart';
 import 'calendar_search_results_view.dart';
 
-/// Continuous, vertically scrolling date-grouped Calendar agenda synchronized
-/// bidirectionally with [CalendarDayTicker] and header navigation.
+/// Lazy, sliver-backed, vertically scrolling date-grouped Calendar agenda
+/// synchronized bidirectionally with [CalendarDayTicker] and header navigation.
 ///
-/// Uses a bounded sliding window (`-30d` .. `+60d` initially) that dynamically
-/// expands earlier and later in 30-day chunks with zero hard date limits while
-/// keeping memory bounded.
+/// Uses a bounded sliding window (`-30d` .. `+60d` initially) anchored via
+/// `CustomScrollView(center: ...)` so only visible sections (plus viewport
+/// cache) are instantiated and prepending earlier date chunks preserves the
+/// exact viewport scroll position with zero jump.
 class CalendarAgendaView extends StatefulWidget {
+  static const ValueKey<String> scrollViewKey =
+      ValueKey<String>('calendar_agenda_scroll_view');
+  static const ValueKey<String> centerSliverKey =
+      ValueKey<String>('calendar_agenda_center_sliver');
+
   static ValueKey<String> daySectionKey(CalendarDate date) =>
       ValueKey<String>('calendar_agenda_section_${date.toIsoString()}');
 
@@ -43,6 +50,7 @@ class CalendarAgendaView extends StatefulWidget {
   final List<CalendarEventEntity> events;
   final List<TaskEntity> allTasks;
   final List<NoteEntity>? notes;
+  final CalendarEventNoteIndex? eventNoteIndex;
   final DailyRhythmTimelineSummary? rhythmSummary;
   final String effectiveCategoryFilter;
   final int scrollToDateNonce;
@@ -77,6 +85,7 @@ class CalendarAgendaView extends StatefulWidget {
     required this.events,
     required this.allTasks,
     this.notes,
+    this.eventNoteIndex,
     this.rhythmSummary,
     required this.effectiveCategoryFilter,
     this.scrollToDateNonce = 0,
@@ -104,34 +113,70 @@ class CalendarAgendaView extends StatefulWidget {
 }
 
 class _CalendarAgendaViewState extends State<CalendarAgendaView> {
+  static const double _maxContentWidthPx = 760.0;
   static const double _boundaryLoadThresholdPx = 180.0;
   static const double _activeHeadingAnchorOffsetPx = 32.0;
+  static const double _fallbackSectionHeightPx = 148.0;
+  static const int _maxScrollRefinementAttempts = 3;
 
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _viewportKey = GlobalKey();
   final Map<String, GlobalKey> _sectionKeys = <String, GlobalKey>{};
 
   late DateRange _loadedRange;
+  late CalendarDate _centerAnchorDate;
   bool _isProgrammaticScroll = false;
   bool _isExpandingBoundary = false;
   int _scrollCommandToken = 0;
   CalendarDate? _lastScrollEmittedDate;
   DateTime? _lastBoundaryLoadAt;
 
+  // Memoized range-scoped projection & grouped section snapshots so ordinary
+  // rebuilds (e.g. scrolling across already-loaded dates) do zero recurrence
+  // re-expansion or task re-projection.
+  DateRange? _cachedRange;
+  List<CalendarEventEntity>? _cachedEventsSnapshot;
+  List<TaskEntity>? _cachedTasksSnapshot;
+  String? _cachedCategoryFilter;
+  String? _cachedSearchQuery;
+  CalendarDate? _cachedToday;
+  CalendarDate? _cachedAnchorDate;
+  List<TaskCalendarOccurrence> _cachedProjectedTasks =
+      const <TaskCalendarOccurrence>[];
+  ContinuousAgendaBuildResult? _cachedBuildResult;
+  Set<String> _cachedSectionDateIsos = const <String>{};
+  Map<String, int> _cachedSectionIndexByIso = const <String, int>{};
+  List<AgendaDaySection> _cachedEarlierSections = const <AgendaDaySection>[];
+  List<AgendaDaySection> _cachedLaterSections = const <AgendaDaySection>[];
+  Map<String, int> _cachedEarlierKeyToIndex = const <String, int>{};
+  Map<String, int> _cachedLaterKeyToIndex = const <String, int>{};
+
+  // Memoized fallback event-note index when parent does not supply one.
+  List<NoteEntity>? _cachedNotesSnapshot;
+  CalendarEventNoteIndex _cachedFallbackEventNoteIndex =
+      const CalendarEventNoteIndex.empty();
+
   bool get _isSearching => widget.searchQuery.trim().isNotEmpty;
+
+  static String _itemKeyValue(String dateIso) => 'agenda_item_$dateIso';
+
+  static bool _sameElementRefs<T>(List<T>? a, List<T> b) {
+    if (a == null || a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
+  }
 
   @override
   void initState() {
     super.initState();
     final initialAnchor = widget.selectedDate;
+    _centerAnchorDate = initialAnchor;
     _loadedRange = CalendarAgendaRangeHelper.buildInitialLoadedRange(
       initialAnchor,
     );
     _lastScrollEmittedDate = initialAnchor;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _isSearching) return;
-      _scrollToDate(widget.selectedDate, animate: false);
-    });
   }
 
   @override
@@ -154,17 +199,7 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
       );
     } else if (anchorChanged &&
         !_loadedRange.contains(widget.agendaAnchorDate)) {
-      setState(() {
-        _loadedRange = CalendarAgendaRangeHelper.buildInitialLoadedRange(
-          widget.agendaAnchorDate,
-        );
-      });
-      if (!_isSearching) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          _scrollToDate(widget.agendaAnchorDate, animate: false);
-        });
-      }
+      _recenterToDate(widget.agendaAnchorDate);
     } else if (searchCleared) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -183,59 +218,147 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
     return _sectionKeys.putIfAbsent(dateIso, () => GlobalKey());
   }
 
-  void _pruneUnusedSectionKeys(List<AgendaDaySection> sections) {
-    final active = sections.map((s) => s.dateIso).toSet();
-    _sectionKeys.removeWhere((iso, _) => !active.contains(iso));
+  void _pruneUnusedSectionKeys(Set<String> activeIsos) {
+    _sectionKeys.removeWhere((iso, _) => !activeIsos.contains(iso));
   }
 
-  void _handleExternalDateNavigation(
-    CalendarDate targetDate, {
-    bool animate = true,
-  }) {
-    final needsRecenter = !_loadedRange.contains(targetDate);
-    if (needsRecenter) {
-      setState(() {
-        _loadedRange = CalendarAgendaRangeHelper.buildInitialLoadedRange(
-          targetDate,
-        );
-      });
+  CalendarEventNoteIndex _resolveEventNoteIndex() {
+    if (widget.eventNoteIndex != null) {
+      return widget.eventNoteIndex!;
     }
-    _lastScrollEmittedDate = targetDate;
-    if (_isSearching) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _scrollToDate(targetDate, animate: animate && !needsRecenter);
-    });
+    final notes = widget.notes;
+    if (notes == null) {
+      _cachedNotesSnapshot = null;
+      _cachedFallbackEventNoteIndex = const CalendarEventNoteIndex.empty();
+      return _cachedFallbackEventNoteIndex;
+    }
+    if (!_sameElementRefs(_cachedNotesSnapshot, notes)) {
+      _cachedNotesSnapshot = List<NoteEntity>.of(notes, growable: false);
+      _cachedFallbackEventNoteIndex = CalendarNotesHelper.buildEventNoteIndex(
+        notes,
+      );
+    }
+    return _cachedFallbackEventNoteIndex;
   }
 
-  void _scrollToDate(CalendarDate targetDate, {required bool animate}) {
-    if (!_scrollController.hasClients) return;
-    final key = _sectionKeys[targetDate.toIsoString()];
-    final targetContext = key?.currentContext;
-    if (targetContext == null) return;
-    final renderObject = targetContext.findRenderObject();
-    if (renderObject == null) return;
-    final viewport = RenderAbstractViewport.maybeOf(renderObject);
-    if (viewport == null) return;
+  void _ensureSectionsComputed() {
+    final eventsUnchanged =
+        _sameElementRefs(_cachedEventsSnapshot, widget.events);
+    final tasksUnchanged =
+        _sameElementRefs(_cachedTasksSnapshot, widget.allTasks);
+    final rangeUnchanged = _cachedRange == _loadedRange;
+    final filterUnchanged =
+        _cachedCategoryFilter == widget.effectiveCategoryFilter;
+    final queryUnchanged = _cachedSearchQuery == widget.searchQuery;
+    final todayUnchanged = _cachedToday == widget.today;
+    final selectedCovered = !_loadedRange.contains(widget.selectedDate) ||
+        _cachedSectionDateIsos.contains(widget.selectedDate.toIsoString());
 
-    final rawOffset = viewport.getOffsetToReveal(renderObject, 0.0).offset;
-    final position = _scrollController.position;
-    final targetOffset = rawOffset.clamp(
-      position.minScrollExtent,
-      position.maxScrollExtent,
-    );
+    final canReuseBuild = _cachedBuildResult != null &&
+        rangeUnchanged &&
+        eventsUnchanged &&
+        tasksUnchanged &&
+        filterUnchanged &&
+        queryUnchanged &&
+        todayUnchanged &&
+        selectedCovered;
 
-    if ((targetOffset - position.pixels).abs() < 1.0) {
+    if (canReuseBuild && _cachedAnchorDate == _centerAnchorDate) {
       return;
     }
 
+    if (!canReuseBuild) {
+      final canReuseTasks = rangeUnchanged && tasksUnchanged;
+      if (!canReuseTasks) {
+        _cachedProjectedTasks = TaskCalendarEngine.projectTasksForDateRange(
+          widget.allTasks,
+          _loadedRange,
+        );
+      }
+
+      final buildResult =
+          CalendarAgendaRangeHelper.buildContinuousAgendaSections(
+        range: _loadedRange,
+        events: widget.events,
+        projectedTasks: _cachedProjectedTasks,
+        categoryFilter: widget.effectiveCategoryFilter,
+        searchQuery: widget.searchQuery,
+        today: widget.today,
+        selectedDate: widget.selectedDate,
+        expandMultiDayAcrossDates: true,
+      );
+
+      _cachedRange = _loadedRange;
+      _cachedEventsSnapshot = List<CalendarEventEntity>.of(
+        widget.events,
+        growable: false,
+      );
+      _cachedTasksSnapshot = List<TaskEntity>.of(
+        widget.allTasks,
+        growable: false,
+      );
+      _cachedCategoryFilter = widget.effectiveCategoryFilter;
+      _cachedSearchQuery = widget.searchQuery;
+      _cachedToday = widget.today;
+      _cachedBuildResult = buildResult;
+
+      final sections = buildResult.sections;
+      final indexByIso = <String, int>{};
+      for (var i = 0; i < sections.length; i++) {
+        indexByIso[sections[i].dateIso] = i;
+      }
+      _cachedSectionIndexByIso = indexByIso;
+      _cachedSectionDateIsos = indexByIso.keys.toSet();
+      _pruneUnusedSectionKeys(_cachedSectionDateIsos);
+    }
+
+    final sections = _cachedBuildResult!.sections;
+    if (sections.isNotEmpty) {
+      if (sections.first.date.isAfter(_centerAnchorDate)) {
+        _centerAnchorDate = sections.first.date;
+      } else if (sections.last.date.isBefore(_centerAnchorDate)) {
+        _centerAnchorDate = sections.last.date;
+      }
+    }
+
+    // Reversed list for earlier sliver (index 0 sits immediately above center).
+    final earlier = <AgendaDaySection>[];
+    final later = <AgendaDaySection>[];
+    for (final section in sections) {
+      if (section.date.isBefore(_centerAnchorDate)) {
+        earlier.add(section);
+      } else {
+        later.add(section);
+      }
+    }
+    final reversedEarlier = earlier.reversed.toList(growable: false);
+    final earlierKeyToIndex = <String, int>{};
+    for (var i = 0; i < reversedEarlier.length; i++) {
+      earlierKeyToIndex[_itemKeyValue(reversedEarlier[i].dateIso)] = i;
+    }
+    final laterKeyToIndex = <String, int>{};
+    for (var i = 0; i < later.length; i++) {
+      laterKeyToIndex[_itemKeyValue(later[i].dateIso)] = i;
+    }
+
+    _cachedAnchorDate = _centerAnchorDate;
+    _cachedEarlierSections = reversedEarlier;
+    _cachedLaterSections = List<AgendaDaySection>.unmodifiable(later);
+    _cachedEarlierKeyToIndex = earlierKeyToIndex;
+    _cachedLaterKeyToIndex = laterKeyToIndex;
+  }
+
+  void _recenterToDate(CalendarDate targetDate) {
     final token = ++_scrollCommandToken;
     _isProgrammaticScroll = true;
     _lastScrollEmittedDate = targetDate;
-
-    final shouldAnimate = animate && !MediaQuery.disableAnimationsOf(context);
-    if (!shouldAnimate) {
-      _scrollController.jumpTo(targetOffset);
+    setState(() {
+      _centerAnchorDate = targetDate;
+      _loadedRange = CalendarAgendaRangeHelper.buildInitialLoadedRange(
+        targetDate,
+      );
+    });
+    if (_isSearching) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && token == _scrollCommandToken) {
           _isProgrammaticScroll = false;
@@ -243,59 +366,198 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
       });
       return;
     }
-
-    unawaited(
-      _scrollController
-          .animateTo(
-        targetOffset,
-        duration: const Duration(milliseconds: 240),
-        curve: Curves.easeOutCubic,
-      )
-          .whenComplete(() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || token != _scrollCommandToken) return;
+      if (_scrollController.hasClients) {
+        final position = _scrollController.position;
+        final target = 0.0.clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        );
+        _scrollController.jumpTo(target);
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && token == _scrollCommandToken) {
           _isProgrammaticScroll = false;
         }
-      }),
-    );
+      });
+    });
   }
 
-  void _expandEarlier({bool preserveScrollOffset = true}) {
+  void _handleExternalDateNavigation(
+    CalendarDate targetDate, {
+    bool animate = true,
+  }) {
+    if (!_loadedRange.contains(targetDate)) {
+      _recenterToDate(targetDate);
+      return;
+    }
+    _lastScrollEmittedDate = targetDate;
+    if (_isSearching) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _scrollToDate(targetDate, animate: animate);
+    });
+  }
+
+  double _estimateSectionHeightPx() {
+    var total = 0.0;
+    var count = 0;
+    for (final key in _sectionKeys.values) {
+      final box = key.currentContext?.findRenderObject() as RenderBox?;
+      if (box != null && box.hasSize && box.size.height > 0) {
+        total += box.size.height;
+        count += 1;
+      }
+    }
+    if (count == 0) return _fallbackSectionHeightPx;
+    return (total / count).clamp(64.0, 480.0);
+  }
+
+  void _scrollToDate(
+    CalendarDate targetDate, {
+    required bool animate,
+    int attempt = 0,
+    int? commandToken,
+  }) {
+    if (!_scrollController.hasClients) return;
+    final token = commandToken ?? ++_scrollCommandToken;
+    if (token != _scrollCommandToken) return;
+
+    final targetIso = targetDate.toIsoString();
+    final key = _sectionKeys[targetIso];
+    final targetContext = key?.currentContext;
+    final position = _scrollController.position;
+
+    if (targetContext != null) {
+      final renderObject = targetContext.findRenderObject();
+      if (renderObject == null) return;
+      final viewport = RenderAbstractViewport.maybeOf(renderObject);
+      if (viewport == null) return;
+
+      final rawOffset = viewport.getOffsetToReveal(renderObject, 0.0).offset;
+      final targetOffset = rawOffset.clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+
+      if ((targetOffset - position.pixels).abs() < 1.0) {
+        if (mounted && token == _scrollCommandToken) {
+          _isProgrammaticScroll = false;
+        }
+        return;
+      }
+
+      _isProgrammaticScroll = true;
+      _lastScrollEmittedDate = targetDate;
+
+      final shouldAnimate =
+          attempt == 0 && animate && !MediaQuery.disableAnimationsOf(context);
+      if (!shouldAnimate) {
+        _scrollController.jumpTo(targetOffset);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && token == _scrollCommandToken) {
+            _isProgrammaticScroll = false;
+          }
+        });
+        return;
+      }
+
+      unawaited(
+        _scrollController
+            .animateTo(
+          targetOffset,
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+        )
+            .whenComplete(() {
+          if (mounted && token == _scrollCommandToken) {
+            _isProgrammaticScroll = false;
+          }
+        }),
+      );
+      return;
+    }
+
+    // Off-screen target inside a lazy SliverList: jump toward an estimated
+    // offset derived from index delta and refine once the target section mounts.
+    if (attempt >= _maxScrollRefinementAttempts) {
+      if (mounted && token == _scrollCommandToken) {
+        _isProgrammaticScroll = false;
+      }
+      return;
+    }
+
+    final targetIndex = _cachedSectionIndexByIso[targetIso];
+    final sections = _cachedBuildResult?.sections ?? const <AgendaDaySection>[];
+    if (targetIndex == null || sections.isEmpty) return;
+
+    int? nearestMountedIndex;
+    double nearestMountedTopOffset = 0.0;
+    final viewportBox =
+        _viewportKey.currentContext?.findRenderObject() as RenderBox?;
+    final viewportTopY = viewportBox != null && viewportBox.hasSize
+        ? viewportBox.localToGlobal(Offset.zero).dy
+        : 0.0;
+
+    for (var i = 0; i < sections.length; i++) {
+      final box = _sectionKeys[sections[i].dateIso]
+          ?.currentContext
+          ?.findRenderObject() as RenderBox?;
+      if (box == null || !box.hasSize) continue;
+      if (nearestMountedIndex == null ||
+          (i - targetIndex).abs() < (nearestMountedIndex - targetIndex).abs()) {
+        nearestMountedIndex = i;
+        nearestMountedTopOffset =
+            box.localToGlobal(Offset.zero).dy - viewportTopY;
+      }
+    }
+
+    final estHeight = _estimateSectionHeightPx();
+    final double estimatedDelta;
+    if (nearestMountedIndex != null) {
+      estimatedDelta =
+          nearestMountedTopOffset + ((targetIndex - nearestMountedIndex) * estHeight);
+    } else {
+      final anchorIndex = _cachedSectionIndexByIso[_centerAnchorDate.toIsoString()] ?? 0;
+      estimatedDelta = ((targetIndex - anchorIndex) * estHeight) - position.pixels;
+    }
+
+    final estimatedOffset = (position.pixels + estimatedDelta).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+
+    _isProgrammaticScroll = true;
+    _lastScrollEmittedDate = targetDate;
+    _scrollController.jumpTo(estimatedOffset);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || token != _scrollCommandToken) return;
+      _scrollToDate(
+        targetDate,
+        animate: false,
+        attempt: attempt + 1,
+        commandToken: token,
+      );
+    });
+  }
+
+  void _expandEarlier() {
     if (_isExpandingBoundary) return;
     _isExpandingBoundary = true;
     _lastBoundaryLoadAt = DateTime.now();
 
-    final hasClients = _scrollController.hasClients;
-    final prevMaxExtent =
-        hasClients ? _scrollController.position.maxScrollExtent : 0.0;
-    final prevPixels = hasClients ? _scrollController.position.pixels : 0.0;
-
     final nextRange = CalendarAgendaRangeHelper.expandEarlier(_loadedRange);
-    setState(() => _loadedRange = nextRange);
+    setState(() {
+      _loadedRange = nextRange;
+      if (nextRange.end.isBefore(_centerAnchorDate)) {
+        _centerAnchorDate = nextRange.end;
+      }
+    });
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      try {
-        if (mounted && preserveScrollOffset && _scrollController.hasClients) {
-          final position = _scrollController.position;
-          final delta = position.maxScrollExtent - prevMaxExtent;
-          if (delta > 0.5) {
-            final token = ++_scrollCommandToken;
-            _isProgrammaticScroll = true;
-            _scrollController.jumpTo(
-              (prevPixels + delta).clamp(
-                position.minScrollExtent,
-                position.maxScrollExtent,
-              ),
-            );
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted && token == _scrollCommandToken) {
-                _isProgrammaticScroll = false;
-              }
-            });
-          }
-        }
-      } finally {
-        _isExpandingBoundary = false;
-      }
+      _isExpandingBoundary = false;
     });
   }
 
@@ -305,7 +567,12 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
     _lastBoundaryLoadAt = DateTime.now();
 
     final nextRange = CalendarAgendaRangeHelper.expandLater(_loadedRange);
-    setState(() => _loadedRange = nextRange);
+    setState(() {
+      _loadedRange = nextRange;
+      if (nextRange.start.isAfter(_centerAnchorDate)) {
+        _centerAnchorDate = nextRange.start;
+      }
+    });
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _isExpandingBoundary = false;
@@ -313,21 +580,8 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
   }
 
   void _jumpToDateAndExpand(CalendarDate targetDate) {
-    setState(() {
-      _loadedRange = CalendarAgendaRangeHelper.buildInitialLoadedRange(
-        targetDate,
-      );
-    });
-    _lastScrollEmittedDate = targetDate;
+    _recenterToDate(targetDate);
     widget.onSelectDate?.call(targetDate);
-    if (!_isSearching) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _scrollToDate(targetDate, animate: false);
-      });
-    } else if (_scrollController.hasClients) {
-      _scrollController.jumpTo(_scrollController.position.minScrollExtent);
-    }
   }
 
   bool _onScrollNotification(
@@ -340,17 +594,19 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
     if (notification is ScrollUpdateNotification ||
         notification is ScrollEndNotification) {
       final metrics = notification.metrics;
+      final hasScrollableSpan =
+          metrics.maxScrollExtent > metrics.minScrollExtent;
       final canThrottle = _lastBoundaryLoadAt == null ||
           DateTime.now().difference(_lastBoundaryLoadAt!) >
               const Duration(milliseconds: 350);
 
       if (canThrottle &&
           !_isExpandingBoundary &&
-          metrics.maxScrollExtent > 0 &&
+          hasScrollableSpan &&
           !_isSearching) {
         if (metrics.pixels <=
             metrics.minScrollExtent + _boundaryLoadThresholdPx) {
-          _expandEarlier(preserveScrollOffset: true);
+          _expandEarlier();
         } else if (metrics.pixels >=
             metrics.maxScrollExtent - _boundaryLoadThresholdPx) {
           _expandLater();
@@ -445,8 +701,103 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
     );
   }
 
+  Widget _buildSectionItem(
+    AgendaDaySection section,
+    CalendarEventNoteIndex eventNoteIndex,
+  ) {
+    return _AgendaDaySectionWidget(
+      key: ValueKey<String>(_itemKeyValue(section.dateIso)),
+      sectionKey: _keyForDateIso(section.dateIso),
+      section: section,
+      isSelected: section.date == widget.selectedDate,
+      isToday: section.date == widget.today,
+      today: widget.today,
+      primarySystem: widget.primarySystem,
+      eventNoteIndex: eventNoteIndex,
+      rhythmInspection: widget.rhythmSummary != null
+          ? DailyRhythmWorkflows.describeCalendarDay(
+              dateIso: section.dateIso,
+              timelineSummary: widget.rhythmSummary!,
+            )
+          : null,
+      onEditEvent: widget.onEditEvent,
+      onAddEvent: () {
+        if (widget.onAddEventOnDate != null) {
+          widget.onAddEventOnDate!(section.date);
+        } else {
+          widget.onAddEvent();
+        }
+      },
+      onOpenTask: widget.onOpenTask,
+      onToggleTask: widget.onToggleTask,
+      onOpenRhythmDetail: _openRhythmDetailSheet,
+    );
+  }
+
+  Widget _buildLoadEarlierBar(
+    ContinuousAgendaBuildResult buildResult,
+    String rangeSummary,
+  ) {
+    return _AgendaBoundaryBar(
+      key: CalendarAgendaView.loadEarlierButtonKey,
+      label: buildResult.earlierEventCount > 0 &&
+              buildResult.latestEarlierEventDate != null
+          ? 'Load earlier (${buildResult.earlierEventCount} earlier)'
+          : 'Load earlier dates',
+      rangeHint: _isSearching ? rangeSummary : null,
+      onPressed: () {
+        if (_isSearching && buildResult.latestEarlierEventDate != null) {
+          _jumpToDateAndExpand(buildResult.latestEarlierEventDate!);
+        } else {
+          _expandEarlier();
+        }
+      },
+    );
+  }
+
+  Widget _buildLoadLaterFooter(
+    BuildContext context,
+    ContinuousAgendaBuildResult buildResult,
+    String rangeSummary,
+  ) {
+    final semantic = context.daywellColors;
+    return Padding(
+      key: const ValueKey<String>('agenda_footer_load_later'),
+      padding: const EdgeInsets.only(bottom: SharedDesignTokens.spacingXl),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: SharedDesignTokens.spacingXs),
+          Divider(
+            height: 1,
+            thickness: 0.5,
+            color: semantic.divider,
+          ),
+          _AgendaBoundaryBar(
+            key: CalendarAgendaView.loadLaterButtonKey,
+            label: buildResult.laterEventCount > 0 &&
+                    buildResult.earliestLaterEventDate != null
+                ? 'Load later (${buildResult.laterEventCount} later)'
+                : 'Load later dates',
+            rangeHint: rangeSummary,
+            onPressed: () {
+              if (_isSearching && buildResult.earliestLaterEventDate != null) {
+                _jumpToDateAndExpand(buildResult.earliestLaterEventDate!);
+              } else {
+                _expandLater();
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final eventNoteIndex = _resolveEventNoteIndex();
+
     if (_isSearching) {
       final matchingEvents = widget.searchEventResults ??
           CalendarViewHelpers.searchEvents(
@@ -464,6 +815,7 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
         tasks: matchingTasks,
         primarySystem: widget.primarySystem,
         notes: widget.notes,
+        eventNoteIndex: eventNoteIndex,
         isLoading: widget.isSearchLoading,
         errorMessage: widget.searchErrorMessage,
         onRetry: widget.onRetrySearch,
@@ -512,22 +864,11 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
       );
     }
 
-    final semantic = context.daywellColors;
-    final projectedTasks = TaskCalendarEngine.projectTasksForDateRange(
-      widget.allTasks,
-      _loadedRange,
-    );
-    final buildResult = CalendarAgendaRangeHelper.buildContinuousAgendaSections(
-      range: _loadedRange,
-      events: widget.events,
-      projectedTasks: projectedTasks,
-      categoryFilter: widget.effectiveCategoryFilter,
-      searchQuery: widget.searchQuery,
-      today: widget.today,
-      selectedDate: widget.selectedDate,
-    );
+    _ensureSectionsComputed();
+    final buildResult = _cachedBuildResult!;
     final sections = buildResult.sections;
-    _pruneUnusedSectionKeys(sections);
+    final earlierSections = _cachedEarlierSections;
+    final laterSections = _cachedLaterSections;
 
     final hasOutsideMatches =
         buildResult.earlierEventCount > 0 || buildResult.laterEventCount > 0;
@@ -536,7 +877,11 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
       widget.primarySystem,
     );
 
-    final content = Column(
+    final showEarlierInsideCenter = earlierSections.isEmpty;
+    final centerLeadingSlots = showEarlierInsideCenter ? 1 : 0;
+    final centerItemCount = centerLeadingSlots + laterSections.length + 1;
+
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (widget.showSearchField) ...[
@@ -555,125 +900,179 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
           ),
         ],
         Expanded(
-          child: NotificationListener<ScrollNotification>(
-            onNotification: (notification) =>
-                _onScrollNotification(notification, sections),
-            child: SingleChildScrollView(
-              key: _viewportKey,
-              controller: _scrollController,
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(
-                SharedDesignTokens.spacingMd,
-                SharedDesignTokens.spacingXs,
-                SharedDesignTokens.spacingMd,
-                SharedDesignTokens.spacingXl,
-              ),
-              child: Center(
-                heightFactor: 1.0,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 760),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _AgendaBoundaryBar(
-                        key: CalendarAgendaView.loadEarlierButtonKey,
-                        label: buildResult.earlierEventCount > 0 &&
-                                buildResult.latestEarlierEventDate != null
-                            ? 'Load earlier (${buildResult.earlierEventCount} earlier)'
-                            : 'Load earlier dates',
-                        rangeHint: _isSearching ? rangeSummary : null,
-                        onPressed: () {
-                          if (_isSearching &&
-                              buildResult.latestEarlierEventDate != null) {
-                            _jumpToDateAndExpand(
-                              buildResult.latestEarlierEventDate!,
-                            );
-                          } else {
-                            _expandEarlier(preserveScrollOffset: true);
-                          }
-                        },
-                      ),
-                      if (sections.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: SharedDesignTokens.spacingLg,
+          child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              final horizontalPadding = constraints.maxWidth >
+                      _maxContentWidthPx + (SharedDesignTokens.spacingMd * 2)
+                  ? (constraints.maxWidth - _maxContentWidthPx) / 2.0
+                  : SharedDesignTokens.spacingMd;
+
+              return NotificationListener<ScrollNotification>(
+                onNotification: (notification) =>
+                    _onScrollNotification(notification, sections),
+                child: Container(
+                  key: _viewportKey,
+                  child: CustomScrollView(
+                    key: CalendarAgendaView.scrollViewKey,
+                    controller: _scrollController,
+                    center: CalendarAgendaView.centerSliverKey,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    slivers: [
+                      if (earlierSections.isNotEmpty)
+                        SliverPadding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: horizontalPadding,
                           ),
-                          child: DaywellContentState(
-                            status: DaywellContentStatus.empty,
-                            emptyIcon: Icons.calendar_month_outlined,
-                            emptyMessage: _isSearching
-                                ? 'No matching events or tasks in loaded dates'
-                                : 'No events or tasks scheduled in this range',
-                            emptySubtitle: hasOutsideMatches
-                                ? 'Use Load earlier or Load later to jump to other matching dates.'
-                                : 'Add an event or schedule tasks to populate your agenda.',
-                            emptyActionLabel: 'Add Event',
-                            onEmptyAction: widget.onAddEvent,
+                          sliver: SliverList(
+                            delegate: SliverChildBuilderDelegate(
+                              (BuildContext context, int index) {
+                                if (index == earlierSections.length) {
+                                  return Padding(
+                                    key: const ValueKey<String>(
+                                      'agenda_header_load_earlier',
+                                    ),
+                                    padding: const EdgeInsets.only(
+                                      top: SharedDesignTokens.spacingXs,
+                                    ),
+                                    child: _buildLoadEarlierBar(
+                                      buildResult,
+                                      rangeSummary,
+                                    ),
+                                  );
+                                }
+                                return _buildSectionItem(
+                                  earlierSections[index],
+                                  eventNoteIndex,
+                                );
+                              },
+                              childCount: earlierSections.length + 1,
+                              findChildIndexCallback: (Key key) {
+                                if (key is ValueKey<String>) {
+                                  if (key.value ==
+                                      'agenda_header_load_earlier') {
+                                    return earlierSections.length;
+                                  }
+                                  return _cachedEarlierKeyToIndex[key.value];
+                                }
+                                return null;
+                              },
+                            ),
+                          ),
+                        ),
+                      if (sections.isEmpty)
+                        SliverPadding(
+                          key: CalendarAgendaView.centerSliverKey,
+                          padding: EdgeInsets.fromLTRB(
+                            horizontalPadding,
+                            SharedDesignTokens.spacingXs,
+                            horizontalPadding,
+                            0,
+                          ),
+                          sliver: SliverToBoxAdapter(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (showEarlierInsideCenter)
+                                  _buildLoadEarlierBar(
+                                    buildResult,
+                                    rangeSummary,
+                                  ),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: SharedDesignTokens.spacingLg,
+                                  ),
+                                  child: DaywellContentState(
+                                    status: DaywellContentStatus.empty,
+                                    emptyIcon: Icons.calendar_month_outlined,
+                                    emptyMessage: _isSearching
+                                        ? 'No matching events or tasks in loaded dates'
+                                        : 'No events or tasks scheduled in this range',
+                                    emptySubtitle: hasOutsideMatches
+                                        ? 'Use Load earlier or Load later to jump to other matching dates.'
+                                        : 'Add an event or schedule tasks to populate your agenda.',
+                                    emptyActionLabel: 'Add Event',
+                                    onEmptyAction: widget.onAddEvent,
+                                  ),
+                                ),
+                                _buildLoadLaterFooter(
+                                  context,
+                                  buildResult,
+                                  rangeSummary,
+                                ),
+                              ],
+                            ),
                           ),
                         )
                       else
-                        for (final section in sections)
-                          _AgendaDaySectionWidget(
-                            key: _keyForDateIso(section.dateIso),
-                            section: section,
-                            isSelected: section.date == widget.selectedDate,
-                            isToday: section.date == widget.today,
-                            today: widget.today,
-                            primarySystem: widget.primarySystem,
-                            notes: widget.notes,
-                            rhythmInspection: widget.rhythmSummary != null
-                                ? DailyRhythmWorkflows.describeCalendarDay(
-                                    dateIso: section.dateIso,
-                                    timelineSummary: widget.rhythmSummary!,
-                                  )
-                                : null,
-                            onEditEvent: widget.onEditEvent,
-                            onAddEvent: () {
-                              if (widget.onAddEventOnDate != null) {
-                                widget.onAddEventOnDate!(section.date);
-                              } else {
-                                widget.onAddEvent();
-                              }
-                            },
-                            onOpenTask: widget.onOpenTask,
-                            onToggleTask: widget.onToggleTask,
-                            onOpenRhythmDetail: _openRhythmDetailSheet,
+                        SliverPadding(
+                          key: CalendarAgendaView.centerSliverKey,
+                          padding: EdgeInsets.fromLTRB(
+                            horizontalPadding,
+                            earlierSections.isEmpty
+                                ? SharedDesignTokens.spacingXs
+                                : 0,
+                            horizontalPadding,
+                            0,
                           ),
-                      const SizedBox(height: SharedDesignTokens.spacingXs),
-                      Divider(
-                        height: 1,
-                        thickness: 0.5,
-                        color: semantic.divider,
-                      ),
-                      _AgendaBoundaryBar(
-                        key: CalendarAgendaView.loadLaterButtonKey,
-                        label: buildResult.laterEventCount > 0 &&
-                                buildResult.earliestLaterEventDate != null
-                            ? 'Load later (${buildResult.laterEventCount} later)'
-                            : 'Load later dates',
-                        rangeHint: rangeSummary,
-                        onPressed: () {
-                          if (_isSearching &&
-                              buildResult.earliestLaterEventDate != null) {
-                            _jumpToDateAndExpand(
-                              buildResult.earliestLaterEventDate!,
-                            );
-                          } else {
-                            _expandLater();
-                          }
-                        },
-                      ),
+                          sliver: SliverList(
+                            delegate: SliverChildBuilderDelegate(
+                              (BuildContext context, int index) {
+                                if (showEarlierInsideCenter && index == 0) {
+                                  return KeyedSubtree(
+                                    key: const ValueKey<String>(
+                                      'agenda_header_load_earlier',
+                                    ),
+                                    child: _buildLoadEarlierBar(
+                                      buildResult,
+                                      rangeSummary,
+                                    ),
+                                  );
+                                }
+                                final sectionIdx = index - centerLeadingSlots;
+                                if (sectionIdx == laterSections.length) {
+                                  return _buildLoadLaterFooter(
+                                    context,
+                                    buildResult,
+                                    rangeSummary,
+                                  );
+                                }
+                                return _buildSectionItem(
+                                  laterSections[sectionIdx],
+                                  eventNoteIndex,
+                                );
+                              },
+                              childCount: centerItemCount,
+                              findChildIndexCallback: (Key key) {
+                                if (key is ValueKey<String>) {
+                                  if (showEarlierInsideCenter &&
+                                      key.value ==
+                                          'agenda_header_load_earlier') {
+                                    return 0;
+                                  }
+                                  if (key.value == 'agenda_footer_load_later') {
+                                    return centerLeadingSlots +
+                                        laterSections.length;
+                                  }
+                                  final raw =
+                                      _cachedLaterKeyToIndex[key.value];
+                                  if (raw != null) {
+                                    return raw + centerLeadingSlots;
+                                  }
+                                }
+                                return null;
+                              },
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ),
       ],
     );
-
-    return content;
   }
 }
 
@@ -724,12 +1123,13 @@ class _AgendaBoundaryBar extends StatelessWidget {
 }
 
 class _AgendaDaySectionWidget extends StatelessWidget {
+  final GlobalKey sectionKey;
   final AgendaDaySection section;
   final bool isSelected;
   final bool isToday;
   final CalendarDate today;
   final CalendarSystem primarySystem;
-  final List<NoteEntity>? notes;
+  final CalendarEventNoteIndex eventNoteIndex;
   final DailyRhythmCalendarDayInspection? rhythmInspection;
   final void Function(CalendarEventEntity event) onEditEvent;
   final VoidCallback onAddEvent;
@@ -739,12 +1139,13 @@ class _AgendaDaySectionWidget extends StatelessWidget {
 
   const _AgendaDaySectionWidget({
     super.key,
+    required this.sectionKey,
     required this.section,
     required this.isSelected,
     required this.isToday,
     required this.today,
     required this.primarySystem,
-    this.notes,
+    required this.eventNoteIndex,
     this.rhythmInspection,
     required this.onEditEvent,
     required this.onAddEvent,
@@ -774,126 +1175,131 @@ class _AgendaDaySectionWidget extends StatelessWidget {
     final headingColor =
         (isToday || isSelected) ? colorScheme.primary : semantic.textPrimary;
 
-    return Container(
-      key: CalendarAgendaView.daySectionKey(section.date),
-      padding: const EdgeInsets.only(
-        top: SharedDesignTokens.spacingCompact,
-        bottom: SharedDesignTokens.spacingXs,
-      ),
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(
-            color: semantic.divider.withValues(alpha: 0.65),
-            width: metrics.hairlineThickness(context),
+    return KeyedSubtree(
+      key: sectionKey,
+      child: Container(
+        key: CalendarAgendaView.daySectionKey(section.date),
+        padding: const EdgeInsets.only(
+          top: SharedDesignTokens.spacingCompact,
+          bottom: SharedDesignTokens.spacingXs,
+        ),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: semantic.divider.withValues(alpha: 0.65),
+              width: metrics.hairlineThickness(context),
+            ),
           ),
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        primaryHeading,
-                        style: DaywellTypography.subhead(color: headingColor)
-                            .copyWith(fontWeight: FontWeight.w700),
-                      ),
-                      Text(
-                        secondaryHeading,
-                        style: DaywellTypography.caption1(
-                          color: semantic.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (showRhythmMarker)
-                Semantics(
-                  button: true,
-                  label:
-                      '${rhythm.accessibleLabel}. Tap for Daily Rhythm details.',
-                  excludeSemantics: true,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(
-                      SharedDesignTokens.radiusSm,
-                    ),
-                    onTap: () => onOpenRhythmDetail(rhythm),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        minWidth: 48,
-                        minHeight: 48,
-                      ),
-                      child: Center(
-                        child: DailyRhythmCalendarCellMarker(
-                          inspection: rhythm,
-                          isSelected: false,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: SharedDesignTokens.spacingXs),
-          if (section.isEmpty)
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Expanded(
-                  child: Text(
-                    'No events or tasks scheduled',
-                    style: DaywellTypography.footnote(
-                      color: semantic.textMuted,
+                  child: Semantics(
+                    header: true,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          primaryHeading,
+                          style: DaywellTypography.subhead(color: headingColor)
+                              .copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        Text(
+                          secondaryHeading,
+                          style: DaywellTypography.caption1(
+                            color: semantic.textMuted,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-                DaywellButton(
-                  label: 'Add Event',
-                  variant: DaywellButtonVariant.text,
-                  size: DaywellButtonSize.compact,
-                  onPressed: onAddEvent,
-                ),
+                if (showRhythmMarker)
+                  Semantics(
+                    button: true,
+                    label:
+                        '${rhythm.accessibleLabel}. Tap for Daily Rhythm details.',
+                    excludeSemantics: true,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(
+                        SharedDesignTokens.radiusSm,
+                      ),
+                      onTap: () => onOpenRhythmDetail(rhythm),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        child: Center(
+                          child: DailyRhythmCalendarCellMarker(
+                            inspection: rhythm,
+                            isSelected: false,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
               ],
-            )
-          else ...[
-            for (final occ in section.allDayEventOccurrences)
-              CalendarEventCard(
-                event: occ.event,
-                occurrence: occ,
-                notes: notes,
-                forDate: section.date,
-                showDateChip: false,
-                isOngoingBeforeWindow: section.ongoingBeforeRangeOccurrenceKeys
-                    .contains(occ.occurrenceKey),
-                onTap: () => onEditEvent(occ.event),
-              ),
-            for (final occ in section.timedEventOccurrences)
-              CalendarEventCard(
-                event: occ.event,
-                occurrence: occ,
-                notes: notes,
-                forDate: section.date,
-                showDateChip: false,
-                isOngoingBeforeWindow: section.ongoingBeforeRangeOccurrenceKeys
-                    .contains(occ.occurrenceKey),
-                onTap: () => onEditEvent(occ.event),
-              ),
-            for (final occ in section.tasks)
-              CalendarTaskOccurrenceCard(
-                occurrence: occ,
-                showDateChip: false,
-                onOpenTask: onOpenTask,
-                onToggleTask: onToggleTask,
-              ),
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+            if (section.isEmpty)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'No events or tasks scheduled',
+                      style: DaywellTypography.footnote(
+                        color: semantic.textMuted,
+                      ),
+                    ),
+                  ),
+                  DaywellButton(
+                    label: 'Add Event',
+                    variant: DaywellButtonVariant.text,
+                    size: DaywellButtonSize.compact,
+                    onPressed: onAddEvent,
+                  ),
+                ],
+              )
+            else ...[
+              for (final occ in section.allDayEventOccurrences)
+                CalendarEventCard(
+                  event: occ.event,
+                  occurrence: occ,
+                  eventNoteIndex: eventNoteIndex,
+                  forDate: section.date,
+                  showDateChip: false,
+                  isOngoingBeforeWindow: section
+                      .ongoingBeforeRangeOccurrenceKeys
+                      .contains(occ.occurrenceKey),
+                  onTap: () => onEditEvent(occ.event),
+                ),
+              for (final occ in section.timedEventOccurrences)
+                CalendarEventCard(
+                  event: occ.event,
+                  occurrence: occ,
+                  eventNoteIndex: eventNoteIndex,
+                  forDate: section.date,
+                  showDateChip: false,
+                  isOngoingBeforeWindow: section
+                      .ongoingBeforeRangeOccurrenceKeys
+                      .contains(occ.occurrenceKey),
+                  onTap: () => onEditEvent(occ.event),
+                ),
+              for (final occ in section.tasks)
+                CalendarTaskOccurrenceCard(
+                  occurrence: occ,
+                  showDateChip: false,
+                  onOpenTask: onOpenTask,
+                  onToggleTask: onToggleTask,
+                ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

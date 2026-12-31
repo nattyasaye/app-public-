@@ -63,7 +63,7 @@ class CalendarEventCard extends StatelessWidget {
         onTap: onTap,
         padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 24),
+          constraints: const BoxConstraints(minHeight: 48),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -114,13 +114,30 @@ class CalendarEventCard extends StatelessWidget {
                 ),
                 const SizedBox(width: SharedDesignTokens.spacingCompact),
               ] else if (multiDay.isMultiDay) ...[
-                Container(
-                  width: 4,
-                  height: 38,
-                  margin: const EdgeInsets.only(top: 2),
-                  decoration: BoxDecoration(
-                    color: colorScheme.primary,
-                    borderRadius: BorderRadius.circular(2),
+                Semantics(
+                  label: multiDay.position == MultiDayEventPosition.start
+                      ? 'Multi-day event starts'
+                      : multiDay.position == MultiDayEventPosition.end
+                          ? 'Multi-day event ends'
+                          : 'Multi-day event continues',
+                  child: Container(
+                    width: 4,
+                    height: 38,
+                    margin: const EdgeInsets.only(top: 2),
+                    decoration: BoxDecoration(
+                      color: colorScheme.primary,
+                      borderRadius: switch (multiDay.position) {
+                        MultiDayEventPosition.start =>
+                          const BorderRadius.vertical(top: Radius.circular(2)),
+                        MultiDayEventPosition.middle => BorderRadius.zero,
+                        MultiDayEventPosition.end =>
+                          const BorderRadius.vertical(
+                            bottom: Radius.circular(2),
+                          ),
+                        MultiDayEventPosition.single =>
+                          BorderRadius.circular(2),
+                      },
+                    ),
                   ),
                 ),
                 const SizedBox(width: SharedDesignTokens.spacingCompact),
@@ -140,28 +157,32 @@ class CalendarEventCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            event.title,
-                            style: textTheme.titleSmall?.copyWith(
-                              color: semantic.textPrimary,
-                              fontWeight: FontWeight.w700,
-                            ),
+                    LayoutBuilder(
+                      builder: (BuildContext context, BoxConstraints box) {
+                        final textScale =
+                            MediaQuery.textScalerOf(context).scale(1.0);
+                        final stackBadges =
+                            box.maxWidth < 260 || textScale >= 1.35;
+                        final titleWidget = Text(
+                          event.title,
+                          style: textTheme.titleSmall?.copyWith(
+                            color: semantic.textPrimary,
+                            fontWeight: FontWeight.w700,
                           ),
-                        ),
-                        const SizedBox(width: SharedDesignTokens.spacingSm),
-                        Wrap(
+                        );
+                        final badgeWrap = Wrap(
                           spacing: SharedDesignTokens.spacingXs,
                           runSpacing: SharedDesignTokens.spacingXs,
-                          alignment: WrapAlignment.end,
+                          alignment: stackBadges
+                              ? WrapAlignment.start
+                              : WrapAlignment.end,
                           children: [
                             if (multiDay.isMultiDay)
                               DaywellStatusBadge(
                                 label: isOngoingBeforeWindow
-                                    ? 'Ongoing · ${multiDay.spanDays}d'
+                                    ? (multiDay.dayProgressLabel != null
+                                        ? 'Ongoing · ${multiDay.dayProgressLabel}'
+                                        : 'Ongoing · ${multiDay.spanDays}d')
                                     : (multiDay.dayProgressLabel ??
                                         '${multiDay.spanDays}-day span'),
                                 tone: DaywellStatusTone.info,
@@ -173,8 +194,30 @@ class CalendarEventCard extends StatelessWidget {
                               showIcon: false,
                             ),
                           ],
-                        ),
-                      ],
+                        );
+                        if (stackBadges) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              titleWidget,
+                              const SizedBox(
+                                height: SharedDesignTokens.spacingXs,
+                              ),
+                              badgeWrap,
+                            ],
+                          );
+                        }
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: titleWidget),
+                            const SizedBox(
+                              width: SharedDesignTokens.spacingSm,
+                            ),
+                            Flexible(child: badgeWrap),
+                          ],
+                        );
+                      },
                     ),
                     if (event.notes != null &&
                         event.notes!.trim().isNotEmpty) ...[
@@ -422,7 +465,7 @@ class CalendarTaskOccurrenceCard extends StatelessWidget {
                 : null,
         padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 24),
+          constraints: const BoxConstraints(minHeight: 48),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

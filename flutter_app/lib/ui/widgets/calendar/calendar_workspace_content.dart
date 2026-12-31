@@ -344,6 +344,7 @@ class CalendarWorkspaceContent extends StatelessWidget {
               events: calendarState.events,
               allTasks: allTasks,
               notes: notes,
+              eventNoteIndex: effectiveEventNoteIndex,
               rhythmSummary: rhythmSummary,
               effectiveCategoryFilter: effectiveCategoryFilter,
               scrollToDateNonce: agendaScrollToDateNonce,

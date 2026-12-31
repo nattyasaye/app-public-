@@ -36,6 +36,7 @@ class CalendarSearchResultsView extends StatelessWidget {
   final List<TaskEntity> tasks;
   final CalendarSystem primarySystem;
   final List<NoteEntity>? notes;
+  final CalendarEventNoteIndex? eventNoteIndex;
   final bool isLoading;
   final String? errorMessage;
   final VoidCallback? onRetry;
@@ -51,6 +52,7 @@ class CalendarSearchResultsView extends StatelessWidget {
     required this.tasks,
     required this.primarySystem,
     this.notes,
+    this.eventNoteIndex,
     this.isLoading = false,
     this.errorMessage,
     this.onRetry,
@@ -200,6 +202,7 @@ class CalendarSearchResultsView extends StatelessWidget {
           occurrence: occurrence,
           primarySystem: primarySystem,
           notes: notes,
+          eventNoteIndex: eventNoteIndex,
           onTap: () => onSelectEvent(event, occurrence.startDate),
         );
       case _SearchRowKind.task:
@@ -267,6 +270,7 @@ class _CalendarSearchEventCard extends StatelessWidget {
   final CalendarEventOccurrence occurrence;
   final CalendarSystem primarySystem;
   final List<NoteEntity>? notes;
+  final CalendarEventNoteIndex? eventNoteIndex;
   final VoidCallback onTap;
 
   const _CalendarSearchEventCard({
@@ -275,6 +279,7 @@ class _CalendarSearchEventCard extends StatelessWidget {
     required this.occurrence,
     required this.primarySystem,
     this.notes,
+    this.eventNoteIndex,
     required this.onTap,
   });
 
@@ -293,9 +298,11 @@ class _CalendarSearchEventCard extends StatelessWidget {
       event,
       occurrenceRange: occurrence.range,
     );
-    final linkedNotesCount = notes != null
-        ? CalendarNotesHelper.countNotesForEvent(notes!, event.id)
-        : 0;
+    final linkedNotesCount = eventNoteIndex != null
+        ? eventNoteIndex!.countForEvent(event.id)
+        : (notes != null
+            ? CalendarNotesHelper.countNotesForEvent(notes!, event.id)
+            : 0);
     final normalizedRecurrence = CalendarEventRecurrence.normalize(
       event.recurrence,
     );
