@@ -7,10 +7,10 @@ import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/calendar/calendar_models.dart';
 import '../../../domain/calendar/calendar_view_helpers.dart';
 import '../../../domain/daily_rhythm/daily_rhythm_models.dart';
-import '../../../domain/daily_rhythm/daily_rhythm_workflows.dart';
+import '../../../domain/notes/calendar_notes_helpers.dart';
+import '../../../domain/notes/note_models.dart';
 import '../../../domain/tasks/task_calendar_engine.dart';
 import '../../../domain/tasks/task_models.dart';
-import '../daily_rhythm_dashboard_widgets.dart';
 import '../shared_ui_widgets.dart';
 import 'calendar_cell_indicators.dart';
 import 'calendar_month_activity_helper.dart';
@@ -27,6 +27,9 @@ class CalendarMonthGridCard extends StatelessWidget {
   final CalendarDate today;
   final List<CalendarEventEntity> events;
   final List<TaskCalendarOccurrence> monthOccurrences;
+  final List<NoteEntity>? notes;
+  final CalendarEventNoteIndex? eventNoteIndex;
+  final CalendarDateNoteIndex? dateNoteIndex;
   final String effectiveCategoryFilter;
   final DailyRhythmTimelineSummary? rhythmSummary;
   final CalendarMonthDensityMode densityMode;
@@ -45,6 +48,9 @@ class CalendarMonthGridCard extends StatelessWidget {
     required this.today,
     required this.events,
     required this.monthOccurrences,
+    this.notes,
+    this.eventNoteIndex,
+    this.dateNoteIndex,
     required this.effectiveCategoryFilter,
     required this.rhythmSummary,
     this.densityMode = CalendarMonthDensityMode.compact,
@@ -64,25 +70,16 @@ class CalendarMonthGridCard extends StatelessWidget {
     final monthCells = monthGrid.cells;
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
 
-    final activityByDateIso = <String, CalendarDayActivity>{};
-    for (final cell in monthCells) {
-      final cellDate = cell.date;
-      final dateIso = cellDate.toIsoString();
-      if (activityByDateIso.containsKey(dateIso)) continue;
-      final DailyRhythmCalendarDayInspection? cellRhythm = rhythmSummary != null
-          ? DailyRhythmWorkflows.describeCalendarDay(
-              dateIso: dateIso,
-              timelineSummary: rhythmSummary!,
-            )
-          : null;
-      activityByDateIso[dateIso] = CalendarMonthActivityHelper.buildDayActivity(
-        date: cellDate,
-        events: events,
-        monthOccurrences: monthOccurrences,
-        categoryFilter: effectiveCategoryFilter,
-        rhythm: cellRhythm,
-      );
-    }
+    final activityByDateIso = CalendarMonthActivityHelper.buildMonthActivityMap(
+      monthCells: monthCells,
+      events: events,
+      monthOccurrences: monthOccurrences,
+      categoryFilter: effectiveCategoryFilter,
+      rhythmSummary: rhythmSummary,
+      notes: notes,
+      eventNoteIndex: eventNoteIndex,
+      dateNoteIndex: dateNoteIndex,
+    );
 
     return DaywellCard(
       padding: const EdgeInsets.all(SharedDesignTokens.spacingSm),
@@ -131,11 +128,14 @@ class CalendarMonthGridCard extends StatelessWidget {
                     monthGrid.isLeapYear ? ', Ethiopian leap year' : '';
                 return Container(
                   width: double.infinity,
-                  margin: const EdgeInsets.only(
-                    bottom: SharedDesignTokens.spacingSm,
+                  margin: const EdgeInsets.fromLTRB(
+                    SharedDesignTokens.spacingXs,
+                    0,
+                    SharedDesignTokens.spacingXs,
+                    SharedDesignTokens.spacingSm,
                   ),
                   padding: const EdgeInsets.symmetric(
-                    horizontal: SharedDesignTokens.spacingSm,
+                    horizontal: SharedDesignTokens.spacingCompact,
                     vertical: SharedDesignTokens.spacingXs,
                   ),
                   decoration: BoxDecoration(
@@ -350,6 +350,8 @@ class CalendarMonthGridCard extends StatelessWidget {
                                               activity.hasStoredTasks,
                                           hasProjectedTasks:
                                               activity.hasProjectedTasks,
+                                          hasLinkedNotes:
+                                              activity.hasLinkedNotes,
                                           fgColor: fgColor,
                                         ),
                                       ],
@@ -363,22 +365,12 @@ class CalendarMonthGridCard extends StatelessWidget {
                     ],
                   ),
                 ),
-            Divider(height: 16, color: semantic.divider),
-            const Align(
-              alignment: Alignment.centerLeft,
-              child: CalendarActivityIntensityLegend(),
-            ),
           ],
-          if (rhythmSummary != null) ...[
-            if (densityMode == CalendarMonthDensityMode.list)
-              Divider(height: 16, color: semantic.divider)
-            else
-              const SizedBox(height: SharedDesignTokens.spacingXs),
-            const Align(
-              alignment: Alignment.centerLeft,
-              child: DailyRhythmCalendarLegend(),
-            ),
-          ],
+          const SizedBox(height: SharedDesignTokens.spacingSm),
+          CalendarMonthRhythmStrip(
+            showIntensityLegend: densityMode != CalendarMonthDensityMode.list,
+            showRhythmLegend: rhythmSummary != null,
+          ),
         ],
       ),
     );

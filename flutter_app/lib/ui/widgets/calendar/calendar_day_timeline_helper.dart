@@ -416,3 +416,183 @@ class _RawTimedBlock {
     this.endLabel,
   });
 }
+
+/// Positioned visual and hit-target geometry for a single timed event block
+/// inside the Stage 4.1 vertical 24-hour Day grid.
+class CalendarDayHourGridBlock {
+  final CalendarTimelineBlock block;
+  final int clusterIndex;
+  final double top;
+  final double height;
+  final double hitTop;
+  final double hitHeight;
+  final double leftFraction;
+  final double widthFraction;
+  final bool isShort;
+  final bool startsAtMidnight;
+  final bool spansToMidnight;
+
+  const CalendarDayHourGridBlock({
+    required this.block,
+    required this.clusterIndex,
+    required this.top,
+    required this.height,
+    required this.hitTop,
+    required this.hitHeight,
+    required this.leftFraction,
+    required this.widthFraction,
+    required this.isShort,
+    required this.startsAtMidnight,
+    required this.spansToMidnight,
+  });
+
+  int get laneIndex => block.laneIndex;
+
+  int get laneCount => block.laneCount;
+
+  bool get overlaps => block.overlaps;
+}
+
+/// Complete vertical geometry for a single Day view's 24-hour timeline grid.
+class CalendarDayHourGridLayout {
+  static const int startHour = 0;
+  static const int endHour = 24;
+  static const int minutesPerDay = 24 * 60;
+  static const double defaultHourHeight = 56.0;
+  static const double minVisualBlockHeight = 28.0;
+  static const double minTouchTargetHeight = 48.0;
+  static const double defaultFocusHour = 8.0;
+
+  final double hourHeight;
+  final double totalHeight;
+  final List<CalendarDayHourGridBlock> blocks;
+  final List<CalendarTimelineCluster> clusters;
+  final int overlapClusterCount;
+
+  const CalendarDayHourGridLayout({
+    required this.hourHeight,
+    required this.totalHeight,
+    required this.blocks,
+    required this.clusters,
+    required this.overlapClusterCount,
+  });
+
+  /// Converts local civil minutes since midnight `[0..1440]` into a vertical
+  /// pixel offset within the grid canvas.
+  double yForMinutes(int minutes) {
+    final clamped = minutes.clamp(0, minutesPerDay);
+    return (clamped / 60.0) * hourHeight;
+  }
+
+  /// Resolves a calm, predictable initial vertical scroll offset inside the
+  /// hour grid without jumping to current time on non-current dates.
+  ///
+  /// - When [hasAllDayEvents] is true, starts at `0.0` so all-day/multi-day
+  ///   entries remain visible at the top of the schedule.
+  /// - Otherwise, when timed events exist, scrolls slightly above the first
+  ///   timed event.
+  /// - Otherwise, on today with [currentTimeMinutes], scrolls slightly above
+  ///   current local civil time; on unrelated empty dates, uses `08:00`.
+  double resolveInitialScrollOffset({
+    required CalendarDate selectedDate,
+    required CalendarDate today,
+    required bool hasAllDayEvents,
+    int? currentTimeMinutes,
+    double leadingMarginPx = 36.0,
+  }) {
+    if (hasAllDayEvents) return 0.0;
+    if (blocks.isNotEmpty) {
+      return math.max(0.0, blocks.first.top - leadingMarginPx);
+    }
+    if (selectedDate == today && currentTimeMinutes != null) {
+      return math.max(
+        0.0,
+        yForMinutes(currentTimeMinutes) - (hourHeight * 1.5),
+      );
+    }
+    return math.max(0.0, (defaultFocusHour * hourHeight) - leadingMarginPx);
+  }
+
+  /// Computes deterministic vertical positions and fractional column widths
+  /// from [timeline]'s overlap-clustered timed blocks.
+  factory CalendarDayHourGridLayout.fromTimeline(
+    CalendarDayTimelineData timeline, {
+    double hourHeight = defaultHourHeight,
+    double minBlockHeight = minVisualBlockHeight,
+    double minHitHeight = minTouchTargetHeight,
+  }) {
+    final resolvedHourHeight = hourHeight > 0 ? hourHeight : defaultHourHeight;
+    final totalHeight = (endHour - startHour) * resolvedHourHeight;
+    final positioned = <CalendarDayHourGridBlock>[];
+    var overlapCount = 0;
+
+    for (var clusterIdx = 0;
+        clusterIdx < timeline.timedClusters.length;
+        clusterIdx++) {
+      final cluster = timeline.timedClusters[clusterIdx];
+      if (cluster.hasOverlap) {
+        overlapCount += 1;
+      }
+      for (final block in cluster.blocks) {
+        final safeStart = block.startMinutes.clamp(0, minutesPerDay);
+        final safeEnd = math.max(
+          safeStart,
+          block.endMinutes.clamp(0, minutesPerDay),
+        );
+        final rawTop = (safeStart / 60.0) * resolvedHourHeight;
+        final rawHeight = ((safeEnd - safeStart) / 60.0) * resolvedHourHeight;
+        final visualHeight = math.min(
+          totalHeight,
+          math.max(rawHeight, minBlockHeight),
+        );
+        final clampedTop = math.max(
+          0.0,
+          math.min(rawTop, totalHeight - visualHeight),
+        );
+
+        final hitHeight = math.min(
+          totalHeight,
+          math.max(visualHeight, minHitHeight),
+        );
+        final clampedHitTop = math.max(
+          0.0,
+          math.min(clampedTop, totalHeight - hitHeight),
+        );
+
+        final safeLaneCount = math.max(1, block.laneCount);
+        final safeLaneIndex = block.laneIndex.clamp(0, safeLaneCount - 1);
+        final durationMinutes = safeEnd - safeStart;
+        final startsAtMidnight = block.multiDay.isMultiDay &&
+            block.multiDay.position == MultiDayEventPosition.end &&
+            safeStart == 0;
+        final spansToMidnight = block.multiDay.isMultiDay &&
+            block.multiDay.position == MultiDayEventPosition.start &&
+            safeEnd >= minutesPerDay;
+
+        positioned.add(
+          CalendarDayHourGridBlock(
+            block: block,
+            clusterIndex: clusterIdx,
+            top: clampedTop,
+            height: visualHeight,
+            hitTop: clampedHitTop,
+            hitHeight: hitHeight,
+            leftFraction: safeLaneIndex / safeLaneCount,
+            widthFraction: 1.0 / safeLaneCount,
+            isShort: durationMinutes < 40 || visualHeight < 44.0,
+            startsAtMidnight: startsAtMidnight,
+            spansToMidnight: spansToMidnight,
+          ),
+        );
+      }
+    }
+
+    return CalendarDayHourGridLayout(
+      hourHeight: resolvedHourHeight,
+      totalHeight: totalHeight,
+      blocks: List<CalendarDayHourGridBlock>.unmodifiable(positioned),
+      clusters: timeline.timedClusters,
+      overlapClusterCount: overlapCount,
+    );
+  }
+}

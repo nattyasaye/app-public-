@@ -18,6 +18,7 @@ class CalendarEventCard extends StatelessWidget {
   final CalendarEventEntity event;
   final CalendarEventOccurrence? occurrence;
   final List<NoteEntity>? notes;
+  final CalendarEventNoteIndex? eventNoteIndex;
   final bool showDateChip;
   final CalendarDate? forDate;
   final bool isOngoingBeforeWindow;
@@ -28,6 +29,7 @@ class CalendarEventCard extends StatelessWidget {
     required this.event,
     this.occurrence,
     this.notes,
+    this.eventNoteIndex,
     this.showDateChip = false,
     this.forDate,
     this.isOngoingBeforeWindow = false,
@@ -46,9 +48,11 @@ class CalendarEventCard extends StatelessWidget {
       occurrenceRange: occurrence?.range,
     );
 
-    final linkedNotesCount = notes != null
-        ? CalendarNotesHelper.countNotesForEvent(notes!, event.id)
-        : 0;
+    final linkedNotesCount = eventNoteIndex != null
+        ? eventNoteIndex!.countForEvent(event.id)
+        : (notes != null
+            ? CalendarNotesHelper.countNotesForEvent(notes!, event.id)
+            : 0);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: SharedDesignTokens.spacingSm),

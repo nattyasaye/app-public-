@@ -809,17 +809,24 @@ void main() {
         expect(find.textContaining('Schedule for '), findsNothing);
         expect(find.text('ALL-DAY & MULTI-DAY'), findsOneWidget);
         expect(find.text('TIMED SCHEDULE'), findsOneWidget);
-        expect(find.text('Overlap · 2 events'), findsOneWidget);
-        expect(find.text('Overlaps'), findsNWidgets(2));
+        expect(find.byKey(CalendarDayScheduleSection.overlapClusterKey(0)),
+            findsOneWidget);
+        expect(find.text('1 overlap'), findsOneWidget);
         expect(find.text('Budget Review'), findsOneWidget);
         expect(find.text('Vendor Call'), findsOneWidget);
         expect(find.text('Evening Wrap'), findsOneWidget);
 
-        // Wide layout uses side-by-side lanes without stacked Overlaps badge.
+        // Overlapping events occupy distinct horizontal columns on narrow phones.
+        expect(
+          tester.getTopLeft(find.text('Budget Review')).dx <
+              tester.getTopLeft(find.text('Vendor Call')).dx,
+          isTrue,
+        );
+
+        // Wide layout keeps the same side-by-side hour-grid columns cleanly.
         await tester.binding.setSurfaceSize(const Size(800, 900));
         await tester.pumpAndSettle();
-        expect(find.text('Overlap · 2 events'), findsOneWidget);
-        expect(find.text('Overlaps'), findsNothing);
+        expect(find.text('1 overlap'), findsOneWidget);
         expect(find.text('Budget Review'), findsOneWidget);
         expect(find.text('Vendor Call'), findsOneWidget);
 

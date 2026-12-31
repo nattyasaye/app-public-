@@ -9,6 +9,7 @@ import '../../../domain/calendar/calendar_models.dart';
 import '../../../domain/calendar/calendar_view_helpers.dart';
 import '../../../domain/daily_rhythm/daily_rhythm_models.dart';
 import '../../../domain/daily_rhythm/daily_rhythm_workflows.dart';
+import '../../../domain/notes/calendar_notes_helpers.dart';
 import '../../../domain/notes/note_models.dart';
 import '../../../domain/tasks/task_calendar_engine.dart';
 import '../../../domain/tasks/task_models.dart';
@@ -17,14 +18,19 @@ import 'calendar_agenda_range_helper.dart';
 import 'calendar_agenda_view.dart';
 import 'calendar_day_schedule_section.dart';
 import 'calendar_day_ticker.dart';
+import 'calendar_day_timeline_helper.dart';
 import 'calendar_header_controls.dart';
 import 'calendar_month_grid.dart';
+import 'calendar_swipe_pager.dart';
 import 'calendar_week_view.dart';
 
 /// Stateless loaded workspace body for `CalendarView`, rendering the unified
 /// Stage 3.1 top bar, collapsible search bar, active-filter strip, slim
 /// view-mode switcher, and active Month/Week/Day/Agenda (or unified Search) content.
 class CalendarWorkspaceContent extends StatelessWidget {
+  static const ValueKey<String> bodySwipePagerKey =
+      ValueKey<String>('calendar_body_swipe_pager');
+
   final CalendarModuleState calendarState;
   final String viewMode;
   final CalendarDate displayedMonth;
@@ -38,6 +44,7 @@ class CalendarWorkspaceContent extends StatelessWidget {
   final String searchQuery;
   final List<TaskEntity> allTasks;
   final List<NoteEntity>? notes;
+  final CalendarEventNoteIndex? eventNoteIndex;
   final DailyRhythmState? rhythmState;
   final bool showInlineWorkspaceActions;
   final VoidCallback onOpenMonthYearJump;
@@ -92,6 +99,7 @@ class CalendarWorkspaceContent extends StatelessWidget {
     required this.searchQuery,
     required this.allTasks,
     this.notes,
+    this.eventNoteIndex,
     this.rhythmState,
     this.showInlineWorkspaceActions = false,
     required this.onOpenMonthYearJump,
@@ -156,6 +164,19 @@ class CalendarWorkspaceContent extends StatelessWidget {
             categoryOptions.any((opt) => opt.key == categoryFilter))
         ? categoryFilter
         : 'all';
+    final effectiveEventNoteIndex = eventNoteIndex ??
+        (notes != null
+            ? CalendarNotesHelper.buildEventNoteIndex(notes!)
+            : const CalendarEventNoteIndex.empty());
+    final monthDateNoteIndex =
+        (viewMode == 'month' && !effectiveEventNoteIndex.isEmpty)
+            ? CalendarNotesHelper.buildDateNoteIndex(
+                eventNoteIndex: effectiveEventNoteIndex,
+                events: calendarState.events,
+                range: DateRange(start: firstCell, end: lastCell),
+                categoryFilter: effectiveCategoryFilter,
+              )
+            : const CalendarDateNoteIndex.empty();
     String selectedCategoryLabel = 'All Categories';
     for (final opt in categoryOptions) {
       if (opt.key == effectiveCategoryFilter) {
@@ -345,103 +366,328 @@ class CalendarWorkspaceContent extends StatelessWidget {
               onSelectSearchTask: onSelectSearchTask,
             ),
           ),
-        ] else
+        ] else ...[
+          if (reminderNotice != null && reminderNotice.trim().isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                SharedDesignTokens.spacingMd,
+                SharedDesignTokens.spacingSm,
+                SharedDesignTokens.spacingMd,
+                0,
+              ),
+              child: DaywellStatusBanner(
+                tone: DaywellStatusTone.warning,
+                title: 'Notifications disabled',
+                message: reminderNotice,
+                actionLabel: 'Allow',
+                onActionPressed: onRequestNotificationPermission,
+                onDismiss: onClearReminderNotice,
+              ),
+            ),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-              children: [
-                if (reminderNotice != null &&
-                    reminderNotice.trim().isNotEmpty) ...[
-                  DaywellStatusBanner(
-                    tone: DaywellStatusTone.warning,
-                    title: 'Notifications disabled',
-                    message: reminderNotice,
-                    actionLabel: 'Allow',
-                    onActionPressed: onRequestNotificationPermission,
-                    onDismiss: onClearReminderNotice,
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingSm),
-                ],
-                if (viewMode == 'month') ...[
-                  CalendarMonthGridCard(
-                    monthGrid: monthGrid,
-                    primarySystem: primarySystem,
-                    selectedDate: selectedDate,
-                    today: today,
-                    events: calendarState.events,
-                    monthOccurrences: monthOccurrences,
-                    effectiveCategoryFilter: effectiveCategoryFilter,
-                    rhythmSummary: rhythmSummary,
-                    densityMode: calendarState.monthDensityMode,
-                    onSelectDate: onSelectDate,
-                    onNavigateMonth: onNavigateMonth,
-                    onEditEvent: onEditEvent,
-                    onOpenTask: onOpenTask,
-                    onToggleTask: onToggleTask,
-                  ),
-                  const SizedBox(height: SharedDesignTokens.spacingMd),
-                  CalendarDayScheduleSection(
-                    showDayBanner: false,
-                    selectedDate: selectedDate,
-                    today: today,
-                    primarySystem: primarySystem,
-                    dayEvents: dayEvents,
-                    dayOccurrences: dayOccurrences,
-                    dayTasks: dayTasks,
-                    notes: notes,
-                    isRhythmLoading: rhythmState?.isLoading == true,
-                    rhythmErrorMessage: rhythmState?.errorMessage,
-                    selectedRhythmInspection: selectedRhythmInspection,
-                    onStepDay: onStepDay,
-                    onOpenTasks: onOpenTasks,
-                    onEditEvent: onEditEvent,
-                    onAddEvent: () => onAddEvent(),
-                    onOpenTask: onOpenTask,
-                    onToggleTask: onToggleTask,
-                    onRetryRhythm: onRetryRhythm,
-                  ),
-                ] else if (viewMode == 'week')
-                  CalendarWeekView(
-                    calendarState: calendarState,
-                    selectedDate: selectedDate,
-                    today: today,
-                    allTasks: allTasks,
-                    notes: notes,
-                    effectiveCategoryFilter: effectiveCategoryFilter,
-                    rhythmSummary: rhythmSummary,
-                    selectedRhythmInspection: selectedRhythmInspection,
-                    onStepWeek: onStepWeek,
-                    onSelectDate: onSelectDate,
-                    onOpenDay: () => onSelectViewMode('day'),
-                    onEditEvent: onEditEvent,
-                    onAddEvent: (date) => onAddEvent(initialDate: date),
-                    onOpenTask: onOpenTask,
-                    onToggleTask: onToggleTask,
-                  )
-                else
-                  CalendarDayScheduleSection(
-                    showDayBanner: true,
-                    selectedDate: selectedDate,
-                    today: today,
-                    primarySystem: primarySystem,
-                    dayEvents: dayEvents,
-                    dayOccurrences: dayOccurrences,
-                    dayTasks: dayTasks,
-                    notes: notes,
-                    isRhythmLoading: rhythmState?.isLoading == true,
-                    rhythmErrorMessage: rhythmState?.errorMessage,
-                    selectedRhythmInspection: selectedRhythmInspection,
-                    onStepDay: onStepDay,
-                    onOpenTasks: onOpenTasks,
-                    onEditEvent: onEditEvent,
-                    onAddEvent: () => onAddEvent(),
-                    onOpenTask: onOpenTask,
-                    onToggleTask: onToggleTask,
-                    onRetryRhythm: onRetryRhythm,
-                  ),
-              ],
+            child: Builder(
+              builder: (BuildContext context) {
+                final String periodKey;
+                final int periodOrder;
+                final ValueChanged<int> onStepPeriod;
+                if (viewMode == 'month') {
+                  periodKey =
+                      'month_${primarySystem.name}_${monthGrid.year}_${monthGrid.month}';
+                  periodOrder = displayedMonth.jdn;
+                  onStepPeriod = onNavigateMonth;
+                } else if (viewMode == 'week') {
+                  final weekStart =
+                      CalendarViewHelpers.buildWeekDates(selectedDate).first;
+                  periodKey = 'week_${weekStart.toIsoString()}';
+                  periodOrder = weekStart.jdn;
+                  onStepPeriod = onStepWeek;
+                } else {
+                  periodKey = 'day_${selectedDate.toIsoString()}';
+                  periodOrder = selectedDate.jdn;
+                  onStepPeriod = onStepDay;
+                }
+
+                return CalendarSwipePager(
+                  key: CalendarWorkspaceContent.bodySwipePagerKey,
+                  transitionScope: '${viewMode}_${primarySystem.name}',
+                  periodKey: periodKey,
+                  periodOrder: periodOrder,
+                  onStepPeriod: onStepPeriod,
+                  child: viewMode == 'day'
+                      ? _DayHourGridWorkspaceBody(
+                          key: ValueKey<String>(
+                            'calendar_day_workspace_$periodKey',
+                          ),
+                          selectedDate: selectedDate,
+                          today: today,
+                          primarySystem: primarySystem,
+                          dayEvents: dayEvents,
+                          dayOccurrences: dayOccurrences,
+                          dayTasks: dayTasks,
+                          notes: notes,
+                          eventNoteIndex: effectiveEventNoteIndex,
+                          isRhythmLoading: rhythmState?.isLoading == true,
+                          rhythmErrorMessage: rhythmState?.errorMessage,
+                          selectedRhythmInspection: selectedRhythmInspection,
+                          onStepDay: onStepDay,
+                          onOpenTasks: onOpenTasks,
+                          onEditEvent: onEditEvent,
+                          onAddEvent: () => onAddEvent(),
+                          onOpenTask: onOpenTask,
+                          onToggleTask: onToggleTask,
+                          onRetryRhythm: onRetryRhythm,
+                        )
+                      : ListView(
+                          key: ValueKey<String>(
+                            'calendar_body_scroll_$periodKey',
+                          ),
+                          padding: const EdgeInsets.all(
+                            SharedDesignTokens.spacingMd,
+                          ),
+                          children: [
+                            if (viewMode == 'month') ...[
+                              CalendarMonthGridCard(
+                                monthGrid: monthGrid,
+                                primarySystem: primarySystem,
+                                selectedDate: selectedDate,
+                                today: today,
+                                events: calendarState.events,
+                                monthOccurrences: monthOccurrences,
+                                eventNoteIndex: effectiveEventNoteIndex,
+                                dateNoteIndex: monthDateNoteIndex,
+                                effectiveCategoryFilter:
+                                    effectiveCategoryFilter,
+                                rhythmSummary: rhythmSummary,
+                                densityMode: calendarState.monthDensityMode,
+                                onSelectDate: onSelectDate,
+                                onNavigateMonth: onNavigateMonth,
+                                onEditEvent: onEditEvent,
+                                onOpenTask: onOpenTask,
+                                onToggleTask: onToggleTask,
+                              ),
+                              const SizedBox(
+                                height: SharedDesignTokens.spacingMd,
+                              ),
+                              CalendarDayScheduleSection(
+                                showDayBanner: false,
+                                selectedDate: selectedDate,
+                                today: today,
+                                primarySystem: primarySystem,
+                                dayEvents: dayEvents,
+                                dayOccurrences: dayOccurrences,
+                                dayTasks: dayTasks,
+                                notes: notes,
+                                eventNoteIndex: effectiveEventNoteIndex,
+                                isRhythmLoading:
+                                    rhythmState?.isLoading == true,
+                                rhythmErrorMessage: rhythmState?.errorMessage,
+                                selectedRhythmInspection:
+                                    selectedRhythmInspection,
+                                onStepDay: onStepDay,
+                                onOpenTasks: onOpenTasks,
+                                onEditEvent: onEditEvent,
+                                onAddEvent: () => onAddEvent(),
+                                onOpenTask: onOpenTask,
+                                onToggleTask: onToggleTask,
+                                onRetryRhythm: onRetryRhythm,
+                              ),
+                            ] else
+                              CalendarWeekView(
+                                calendarState: calendarState,
+                                selectedDate: selectedDate,
+                                today: today,
+                                allTasks: allTasks,
+                                notes: notes,
+                                effectiveCategoryFilter:
+                                    effectiveCategoryFilter,
+                                rhythmSummary: rhythmSummary,
+                                selectedRhythmInspection:
+                                    selectedRhythmInspection,
+                                onStepWeek: onStepWeek,
+                                onSelectDate: onSelectDate,
+                                onOpenDay: () => onSelectViewMode('day'),
+                                onEditEvent: onEditEvent,
+                                onAddEvent: (date) =>
+                                    onAddEvent(initialDate: date),
+                                onOpenTask: onOpenTask,
+                                onToggleTask: onToggleTask,
+                              ),
+                          ],
+                        ),
+                );
+              },
             ),
           ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Pins [CalendarDayBanner] above a single scrollable vertical hour-grid body
+/// so day context and Previous/Next Day controls remain accessible while
+/// scrolling `00:00`–`23:59`, without introducing nested vertical scrollables.
+class _DayHourGridWorkspaceBody extends StatefulWidget {
+  final CalendarDate selectedDate;
+  final CalendarDate today;
+  final CalendarSystem primarySystem;
+  final List<CalendarEventEntity> dayEvents;
+  final List<CalendarEventOccurrence> dayOccurrences;
+  final List<TaskCalendarOccurrence> dayTasks;
+  final List<NoteEntity>? notes;
+  final CalendarEventNoteIndex eventNoteIndex;
+  final bool isRhythmLoading;
+  final String? rhythmErrorMessage;
+  final DailyRhythmCalendarDayInspection? selectedRhythmInspection;
+  final ValueChanged<int> onStepDay;
+  final VoidCallback? onOpenTasks;
+  final void Function(CalendarEventEntity event) onEditEvent;
+  final VoidCallback onAddEvent;
+  final void Function(String taskId)? onOpenTask;
+  final void Function(TaskEntity task)? onToggleTask;
+  final VoidCallback? onRetryRhythm;
+
+  const _DayHourGridWorkspaceBody({
+    super.key,
+    required this.selectedDate,
+    required this.today,
+    required this.primarySystem,
+    required this.dayEvents,
+    required this.dayOccurrences,
+    required this.dayTasks,
+    required this.notes,
+    required this.eventNoteIndex,
+    required this.isRhythmLoading,
+    required this.rhythmErrorMessage,
+    required this.selectedRhythmInspection,
+    required this.onStepDay,
+    required this.onOpenTasks,
+    required this.onEditEvent,
+    required this.onAddEvent,
+    required this.onOpenTask,
+    required this.onToggleTask,
+    required this.onRetryRhythm,
+  });
+
+  @override
+  State<_DayHourGridWorkspaceBody> createState() =>
+      _DayHourGridWorkspaceBodyState();
+}
+
+class _DayHourGridWorkspaceBodyState extends State<_DayHourGridWorkspaceBody> {
+  final ScrollController _scrollController = ScrollController();
+  bool _didApplyInitialScroll = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _didApplyInitialScroll || !_scrollController.hasClients) {
+        return;
+      }
+      _didApplyInitialScroll = true;
+      final timeline = CalendarDayTimelineHelper.buildDayTimelineForOccurrences(
+        dayOccurrences: widget.dayOccurrences,
+        date: widget.selectedDate,
+      );
+      if (timeline.timedClusters.isEmpty) return;
+      final gridLayout = CalendarDayHourGridLayout.fromTimeline(timeline);
+      final now = LocalDateTime.now();
+      final currentMinutes =
+          now.date == widget.today ? (now.hour * 60 + now.minute) : null;
+      final target = gridLayout.resolveInitialScrollOffset(
+        selectedDate: widget.selectedDate,
+        today: widget.today,
+        hasAllDayEvents: timeline.allDayEvents.isNotEmpty,
+        currentTimeMinutes: currentMinutes,
+      );
+      final position = _scrollController.position;
+      final clamped = target.clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      if (clamped > 0.5) {
+        _scrollController.jumpTo(clamped);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final timeline = CalendarDayTimelineHelper.buildDayTimelineForOccurrences(
+      dayOccurrences: widget.dayOccurrences,
+      date: widget.selectedDate,
+    );
+    final uniqueTasks =
+        CalendarDayTimelineHelper.deduplicateTasks(widget.dayTasks);
+    final itemSummary = CalendarDayTimelineHelper.formatItemCountSummary(
+      eventCount: timeline.totalEventCount,
+      taskCount: uniqueTasks.length,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            SharedDesignTokens.spacingMd,
+            SharedDesignTokens.spacingMd,
+            SharedDesignTokens.spacingMd,
+            SharedDesignTokens.spacingXs,
+          ),
+          child: CalendarDayBanner(
+            selectedDate: widget.selectedDate,
+            today: widget.today,
+            primarySystem: widget.primarySystem,
+            onStepDay: widget.onStepDay,
+            itemSummary: itemSummary,
+            onOpenTasks: widget.onOpenTasks,
+            onAddEvent: (timeline.hasEvents || uniqueTasks.isNotEmpty)
+                ? widget.onAddEvent
+                : null,
+          ),
+        ),
+        Expanded(
+          child: ListView(
+            controller: _scrollController,
+            padding: const EdgeInsets.fromLTRB(
+              SharedDesignTokens.spacingMd,
+              SharedDesignTokens.spacingXs,
+              SharedDesignTokens.spacingMd,
+              SharedDesignTokens.spacingMd,
+            ),
+            children: [
+              CalendarDayScheduleSection(
+                showDayBanner: false,
+                useHourGrid: true,
+                selectedDate: widget.selectedDate,
+                today: widget.today,
+                primarySystem: widget.primarySystem,
+                dayEvents: widget.dayEvents,
+                dayOccurrences: widget.dayOccurrences,
+                dayTasks: widget.dayTasks,
+                notes: widget.notes,
+                eventNoteIndex: widget.eventNoteIndex,
+                isRhythmLoading: widget.isRhythmLoading,
+                rhythmErrorMessage: widget.rhythmErrorMessage,
+                selectedRhythmInspection: widget.selectedRhythmInspection,
+                onStepDay: widget.onStepDay,
+                onOpenTasks: widget.onOpenTasks,
+                onEditEvent: widget.onEditEvent,
+                onAddEvent: widget.onAddEvent,
+                onOpenTask: widget.onOpenTask,
+                onToggleTask: widget.onToggleTask,
+                onRetryRhythm: widget.onRetryRhythm,
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }

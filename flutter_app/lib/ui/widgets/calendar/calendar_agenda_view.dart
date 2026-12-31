@@ -233,7 +233,8 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
     _isProgrammaticScroll = true;
     _lastScrollEmittedDate = targetDate;
 
-    if (!animate) {
+    final shouldAnimate = animate && !MediaQuery.disableAnimationsOf(context);
+    if (!shouldAnimate) {
       _scrollController.jumpTo(targetOffset);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && token == _scrollCommandToken) {

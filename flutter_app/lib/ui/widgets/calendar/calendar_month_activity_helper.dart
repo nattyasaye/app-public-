@@ -1,7 +1,10 @@
 import '../../../core/date/shared_date.dart';
 import '../../../domain/calendar/calendar_models.dart';
 import '../../../domain/calendar/calendar_view_helpers.dart';
+import '../../../domain/daily_rhythm/daily_rhythm_models.dart';
 import '../../../domain/daily_rhythm/daily_rhythm_workflows.dart';
+import '../../../domain/notes/calendar_notes_helpers.dart';
+import '../../../domain/notes/note_models.dart';
 import '../../../domain/tasks/task_calendar_engine.dart';
 
 /// Restrained daily schedule-activity tiers derived strictly from real,
@@ -78,6 +81,7 @@ class CalendarDayActivity {
   final List<CalendarMonthPillItem> items;
   final CalendarDayActivityLevel level;
   final DailyRhythmCalendarDayInspection? rhythm;
+  final int linkedNoteCount;
 
   const CalendarDayActivity({
     required this.date,
@@ -91,6 +95,7 @@ class CalendarDayActivity {
     required this.items,
     required this.level,
     this.rhythm,
+    this.linkedNoteCount = 0,
   });
 
   int get uniqueEventCount => allDayEvents.length + timedEvents.length;
@@ -105,6 +110,8 @@ class CalendarDayActivity {
   bool get hasStoredTasks => storedTasks.isNotEmpty;
 
   bool get hasProjectedTasks => projectedTasks.isNotEmpty;
+
+  bool get hasLinkedNotes => linkedNoteCount > 0;
 
   bool get hasAnyActivity => totalUniqueItems > 0;
 
@@ -122,7 +129,7 @@ class CalendarDayActivity {
 
   /// Non-color-only description suitable for cell semantics and screen readers.
   String describeAccessibleActivity() {
-    if (totalUniqueItems == 0) {
+    if (totalUniqueItems == 0 && linkedNoteCount == 0) {
       return 'No scheduled events or tasks';
     }
     final parts = <String>[];
@@ -141,6 +148,11 @@ class CalendarDayActivity {
         uniqueProjectedTaskCount == 1
             ? '1 recurring task'
             : '$uniqueProjectedTaskCount recurring tasks',
+      );
+    }
+    if (linkedNoteCount > 0) {
+      parts.add(
+        linkedNoteCount == 1 ? '1 note' : '$linkedNoteCount notes',
       );
     }
     parts.add(level.label);
@@ -192,6 +204,7 @@ class CalendarMonthActivityHelper {
     required List<TaskCalendarOccurrence> monthOccurrences,
     required String categoryFilter,
     DailyRhythmCalendarDayInspection? rhythm,
+    int linkedNoteCount = 0,
   }) {
     final rawIndicators = CalendarViewHelpers.filterEventsForMonthCell(
       events,
@@ -364,6 +377,72 @@ class CalendarMonthActivityHelper {
       items: List<CalendarMonthPillItem>.unmodifiable(items),
       level: levelForCount(total),
       rhythm: rhythm,
+      linkedNoteCount: linkedNoteCount < 0 ? 0 : linkedNoteCount,
     );
+  }
+
+  /// Builds the deduplicated activity map for all [monthCells] keyed by
+  /// canonical ISO date string (`YYYY-MM-DD`).
+  ///
+  /// Pre-indexes linked notes at most once per call (or reuses the caller's
+  /// [dateNoteIndex] / [eventNoteIndex]) so individual day cells perform only
+  /// O(1) JDN lookups.
+  static Map<String, CalendarDayActivity> buildMonthActivityMap({
+    required List<CalendarMonthCell> monthCells,
+    required Iterable<CalendarEventEntity> events,
+    required List<TaskCalendarOccurrence> monthOccurrences,
+    required String categoryFilter,
+    DailyRhythmTimelineSummary? rhythmSummary,
+    Iterable<NoteEntity>? notes,
+    CalendarEventNoteIndex? eventNoteIndex,
+    CalendarDateNoteIndex? dateNoteIndex,
+  }) {
+    if (monthCells.isEmpty) {
+      return const <String, CalendarDayActivity>{};
+    }
+    CalendarDateNoteIndex effectiveDateNotes =
+        dateNoteIndex ?? const CalendarDateNoteIndex.empty();
+    if (dateNoteIndex == null) {
+      CalendarEventNoteIndex? effectiveEventNotes = eventNoteIndex;
+      if (effectiveEventNotes == null && notes != null) {
+        effectiveEventNotes = CalendarNotesHelper.buildEventNoteIndex(notes);
+      }
+      if (effectiveEventNotes != null && !effectiveEventNotes.isEmpty) {
+        var minDate = monthCells.first.date;
+        var maxDate = monthCells.first.date;
+        for (final cell in monthCells) {
+          if (cell.date.jdn < minDate.jdn) minDate = cell.date;
+          if (cell.date.jdn > maxDate.jdn) maxDate = cell.date;
+        }
+        effectiveDateNotes = CalendarNotesHelper.buildDateNoteIndex(
+          eventNoteIndex: effectiveEventNotes,
+          events: events,
+          range: DateRange(start: minDate, end: maxDate),
+          categoryFilter: categoryFilter,
+        );
+      }
+    }
+
+    final result = <String, CalendarDayActivity>{};
+    for (final cell in monthCells) {
+      final cellDate = cell.date;
+      final dateIso = cellDate.toIsoString();
+      if (result.containsKey(dateIso)) continue;
+      final DailyRhythmCalendarDayInspection? cellRhythm = rhythmSummary != null
+          ? DailyRhythmWorkflows.describeCalendarDay(
+              dateIso: dateIso,
+              timelineSummary: rhythmSummary,
+            )
+          : null;
+      result[dateIso] = buildDayActivity(
+        date: cellDate,
+        events: events,
+        monthOccurrences: monthOccurrences,
+        categoryFilter: categoryFilter,
+        rhythm: cellRhythm,
+        linkedNoteCount: effectiveDateNotes.countForDate(cellDate),
+      );
+    }
+    return Map<String, CalendarDayActivity>.unmodifiable(result);
   }
 }

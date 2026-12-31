@@ -164,6 +164,157 @@ class CalendarActivityIntensityLegend extends StatelessWidget {
   }
 }
 
+/// Unified inset rhythm strip displayed beneath the Month view across Compact,
+/// Stacked, and List density modes (Stage 3.3).
+///
+/// Consolidates the activity-type marker key (event, task, recurring task,
+/// linked note), optional schedule intensity ramp, and optional Daily Rhythm
+/// legend inside one quiet surface without duplicating labels.
+class CalendarMonthRhythmStrip extends StatelessWidget {
+  static const ValueKey<String> stripKey =
+      ValueKey<String>('calendar_month_rhythm_strip');
+
+  final bool showIntensityLegend;
+  final bool showRhythmLegend;
+
+  const CalendarMonthRhythmStrip({
+    super.key,
+    this.showIntensityLegend = true,
+    this.showRhythmLegend = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.daywellColors;
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final hairline = context.daywellHairline;
+
+    Widget dotKey(Color color, String label) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: SharedDesignTokens.spacingXs),
+          Text(
+            label,
+            style: textTheme.labelSmall?.copyWith(color: semantic.textMuted),
+          ),
+        ],
+      );
+    }
+
+    Widget noteKey() {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(1.5),
+              border: Border.all(
+                color: semantic.textSecondary,
+                width: 1.2,
+              ),
+            ),
+          ),
+          const SizedBox(width: SharedDesignTokens.spacingXs),
+          Text(
+            'Note',
+            style: textTheme.labelSmall?.copyWith(color: semantic.textMuted),
+          ),
+        ],
+      );
+    }
+
+    final semanticParts = <String>[
+      'Month activity key: filled dot for event, info dot for task, '
+          'teal dot for recurring task, outlined square for linked note',
+      if (showIntensityLegend) 'shading shows fewer to more scheduled items',
+      if (showRhythmLegend) 'Daily Rhythm markers show habit status',
+    ];
+
+    return Semantics(
+      container: true,
+      label: semanticParts.join('. '),
+      child: Container(
+        key: stripKey,
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(
+          horizontal: SharedDesignTokens.spacingCompact,
+          vertical: SharedDesignTokens.spacingSm,
+        ),
+        decoration: BoxDecoration(
+          color: semantic.surfaceSubtle,
+          borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+          border: Border.all(
+            color: semantic.separator.withValues(alpha: 0.45),
+            width: hairline,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Wrap(
+              spacing: SharedDesignTokens.spacingCompact,
+              runSpacing: SharedDesignTokens.spacingXs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'Key:',
+                  style: textTheme.labelSmall?.copyWith(
+                    color: semantic.textSecondary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                dotKey(colorScheme.primary, 'Event'),
+                dotKey(semantic.info, 'Task'),
+                dotKey(semantic.transfer, 'Recurring'),
+                noteKey(),
+              ],
+            ),
+            if (showIntensityLegend) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  vertical: SharedDesignTokens.spacingXs,
+                ),
+                child: Divider(
+                  height: hairline,
+                  thickness: hairline,
+                  color: semantic.separator.withValues(alpha: 0.6),
+                ),
+              ),
+              const CalendarActivityIntensityLegend(),
+            ],
+            if (showRhythmLegend) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  vertical: SharedDesignTokens.spacingXs,
+                ),
+                child: Divider(
+                  height: hairline,
+                  thickness: hairline,
+                  color: semantic.separator.withValues(alpha: 0.6),
+                ),
+              ),
+              const DailyRhythmCalendarLegend(),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Richer Stacked Month day cell showing compact category-tinted event/task
 /// pills, overflow count (`+N`), multi-day continuation cue, and Daily Rhythm
 /// marker without sacrificing date readability.
@@ -373,21 +524,56 @@ class CalendarStackedMonthCell extends StatelessWidget {
                     isWideLayout: isWideLayout,
                   ),
                 ),
-              if (slice.overflowCount > 0)
+              if (slice.overflowCount > 0 || activity.hasLinkedNotes)
                 Padding(
                   padding: const EdgeInsets.only(top: 1),
-                  child: Text(
-                    '+${slice.overflowCount}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: DaywellTypography.caption2(
-                      color: isSelected
-                          ? colorScheme.onPrimary
-                          : colorScheme.primary,
-                    ).copyWith(
-                      height: 1.05,
-                      fontWeight: FontWeight.w700,
-                    ),
+                  child: Wrap(
+                    spacing: SharedDesignTokens.spacingXs,
+                    runSpacing: SharedDesignTokens.spacingXxs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (slice.overflowCount > 0)
+                        Text(
+                          '+${slice.overflowCount}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: DaywellTypography.caption2(
+                            color: isSelected
+                                ? colorScheme.onPrimary
+                                : colorScheme.primary,
+                          ).copyWith(
+                            height: 1.05,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      if (activity.hasLinkedNotes)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.note_alt_outlined,
+                              size: DaywellIconSize.xs,
+                              color: isSelected
+                                  ? colorScheme.onPrimary
+                                  : semantic.textSecondary,
+                            ),
+                            const SizedBox(width: 1),
+                            Text(
+                              '${activity.linkedNoteCount}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: DaywellTypography.caption2(
+                                color: isSelected
+                                    ? colorScheme.onPrimary
+                                    : semantic.textSecondary,
+                              ).copyWith(
+                                height: 1.05,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                    ],
                   ),
                 ),
             ],
@@ -498,15 +684,18 @@ class CalendarMonthListView extends StatelessWidget {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final isWide = constraints.maxWidth >= 600.0;
+        final hairline = context.daywellHairline;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (var i = 0; i < currentMonthCells.length; i++) ...[
               if (i > 0)
                 Divider(
-                  height: 1,
-                  thickness: 0.75,
-                  color: semantic.divider,
+                  height: hairline,
+                  thickness: hairline,
+                  indent: SharedDesignTokens.spacingCompact,
+                  endIndent: SharedDesignTokens.spacingXs,
+                  color: semantic.separator.withValues(alpha: 0.65),
                 ),
               _MonthListDayRow(
                 cell: currentMonthCells[i],
@@ -715,9 +904,15 @@ class _MonthListDayRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (!isWide || showRhythm || (!activity.hasAnyActivity && isToday))
+        if (!isWide ||
+            showRhythm ||
+            activity.hasLinkedNotes ||
+            (!activity.hasAnyActivity && isToday))
           Padding(
-            padding: const EdgeInsets.only(bottom: 2, top: 2),
+            padding: const EdgeInsets.only(
+              bottom: SharedDesignTokens.spacingXxs,
+              top: SharedDesignTokens.spacingXxs,
+            ),
             child: Row(
               children: [
                 if (!isWide)
@@ -735,6 +930,30 @@ class _MonthListDayRow extends StatelessWidget {
                   )
                 else
                   const Spacer(),
+                if (activity.hasLinkedNotes) ...[
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.note_alt_outlined,
+                        size: DaywellIconSize.xs,
+                        color: semantic.textSecondary,
+                      ),
+                      const SizedBox(width: SharedDesignTokens.spacingXxs),
+                      Text(
+                        activity.linkedNoteCount == 1
+                            ? '1 note'
+                            : '${activity.linkedNoteCount} notes',
+                        style: textTheme.labelSmall?.copyWith(
+                          color: semantic.textSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (showRhythm)
+                    const SizedBox(width: SharedDesignTokens.spacingSm),
+                ],
                 if (showRhythm)
                   DailyRhythmCalendarCellMarker(
                     inspection: rhythm,
@@ -803,34 +1022,43 @@ class _MonthListDayRow extends StatelessWidget {
       ],
     );
 
-    return Container(
-      color: rowBg,
+    return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: SharedDesignTokens.spacingXs,
-        vertical: 4,
+        vertical: SharedDesignTokens.spacingXxs,
       ),
-      child: isWide
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(width: 144, child: dateColumn),
-                const SizedBox(width: SharedDesignTokens.spacingSm),
-                Expanded(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 640),
-                    child: itemsColumn,
+      child: Container(
+        decoration: BoxDecoration(
+          color: rowBg,
+          borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
+        ),
+        padding: const EdgeInsets.symmetric(
+          horizontal: SharedDesignTokens.spacingXs,
+          vertical: SharedDesignTokens.spacingXs,
+        ),
+        child: isWide
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(width: 144, child: dateColumn),
+                  const SizedBox(width: SharedDesignTokens.spacingSm),
+                  Expanded(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 640),
+                      child: itemsColumn,
+                    ),
                   ),
-                ),
-              ],
-            )
-          : Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                dateColumn,
-                const SizedBox(width: SharedDesignTokens.spacingSm),
-                Expanded(child: itemsColumn),
-              ],
-            ),
+                ],
+              )
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  dateColumn,
+                  const SizedBox(width: SharedDesignTokens.spacingSm),
+                  Expanded(child: itemsColumn),
+                ],
+              ),
+      ),
     );
   }
 }

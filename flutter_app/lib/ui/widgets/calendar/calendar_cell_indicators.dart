@@ -13,6 +13,7 @@ class CalendarCellIndicators extends StatelessWidget {
   final MonthCellEventIndicators eventIndicators;
   final bool hasStoredTasks;
   final bool hasProjectedTasks;
+  final bool hasLinkedNotes;
   final Color fgColor;
 
   const CalendarCellIndicators({
@@ -22,6 +23,7 @@ class CalendarCellIndicators extends StatelessWidget {
     required this.eventIndicators,
     required this.hasStoredTasks,
     required this.hasProjectedTasks,
+    this.hasLinkedNotes = false,
     required this.fgColor,
   });
 
@@ -36,7 +38,8 @@ class CalendarCellIndicators extends StatelessWidget {
     }
     final bool hasDots = eventIndicators.hasSingleDayEvents ||
         hasStoredTasks ||
-        hasProjectedTasks;
+        hasProjectedTasks ||
+        hasLinkedNotes;
     final bool hasIndicators =
         visibleRhythm != null || eventIndicators.hasMultiDayEvents || hasDots;
 
@@ -109,6 +112,20 @@ class CalendarCellIndicators extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: isSelected ? fgColor : semantic.transfer,
                       shape: BoxShape.circle,
+                    ),
+                  ),
+                if (hasLinkedNotes)
+                  Container(
+                    key: const ValueKey<String>('calendar_cell_note_indicator'),
+                    width: 5,
+                    height: 5,
+                    margin: const EdgeInsets.symmetric(horizontal: 1),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(1.5),
+                      border: Border.all(
+                        color: isSelected ? fgColor : semantic.textSecondary,
+                        width: 1.2,
+                      ),
                     ),
                   ),
               ],
