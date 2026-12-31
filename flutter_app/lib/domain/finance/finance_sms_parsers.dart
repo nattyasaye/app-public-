@@ -315,14 +315,69 @@ class FinanceSmsParsers {
     return null;
   }
 
+  static final RegExp _explicitAccountMarkerWordRe = RegExp(
+    r'(?:acct|account|acc|no\.?|num|number|end(?:ing)?|id|last|phone|tel|mob(?:ile)?)\s*[:#\-]?\s*$',
+    caseSensitive: false,
+  );
+
+  static bool _isLikelyDisplayYearToken(String accountName, Match match) {
+    final token = match.group(0)!;
+    if (token.length != 4) return false;
+    final parsed = int.tryParse(token);
+    if (parsed == null || parsed < 2000 || parsed > 2099) return false;
+
+    final start = match.start;
+    final end = match.end;
+    final before = accountName.substring(0, start);
+    final after = accountName.substring(end);
+
+    // Explicitly wrapped in parentheses like "Telebirr (2026)" counts as an
+    // intentional account suffix rather than a display-name label year.
+    if (before.endsWith('(') && after.startsWith(')')) {
+      return false;
+    }
+
+    // Preceded by masking/number punctuation (*, x/X, #, ..) -> real suffix.
+    final trimmedBefore = before.trimRight();
+    if (trimmedBefore.isNotEmpty) {
+      final lastChar = trimmedBefore[trimmedBefore.length - 1];
+      if (lastChar == '*' ||
+          lastChar == 'x' ||
+          lastChar == 'X' ||
+          lastChar == '#') {
+        return false;
+      }
+      if (trimmedBefore.endsWith('..')) {
+        return false;
+      }
+    }
+
+    // Preceded by an explicit account/number keyword -> real suffix.
+    if (_explicitAccountMarkerWordRe.hasMatch(before)) {
+      return false;
+    }
+
+    return true;
+  }
+
+  /// Extracts digit tokens from [accountName] that represent plausible
+  /// account-number or phone-number evidence, excluding bare unmarked calendar
+  /// years such as `"Telebirr 2026"` so display-name labels do not cause false
+  /// conflicts against real SMS account hints.
+  static List<String> _extractAccountNumberDigitTokens(String accountName) {
+    final tokens = <String>[];
+    for (final match in RegExp(r'\d{3,}').allMatches(accountName)) {
+      if (_isLikelyDisplayYearToken(accountName, match)) continue;
+      tokens.add(match.group(0)!);
+    }
+    return tokens;
+  }
+
   static bool _hasConflictingAccountDigits(
     String accountName,
     String trailingDigits,
   ) {
-    final tokens = RegExp(r'\d{3,}')
-        .allMatches(accountName)
-        .map((m) => m.group(0)!)
-        .toList(growable: false);
+    final tokens = _extractAccountNumberDigitTokens(accountName);
     if (tokens.isEmpty) return false;
     return !tokens.any(
       (token) =>
@@ -536,12 +591,6 @@ class FinanceSmsParsers {
       return providerHint;
     }
     final lower = parseText.toLowerCase();
-    if (RegExp(
-      r'\b(?:a\s+)?debit\s+(?:transaction|alert)\s+of\s+(?:ETB\s*[0-9,]+(?:\.[0-9]{1,2})?|[0-9,]+(?:\.[0-9]{1,2})?\s*ETB)\s+(?:has\s+|was\s+)?occurred\s+on\s+your\s+account\b',
-      caseSensitive: false,
-    ).hasMatch(parseText)) {
-      return SmsProvider.cbe;
-    }
     if (lower.contains('dear customer') &&
         (lower.contains('has been debited with etb') ||
             lower.contains('has been credited with etb') ||
@@ -979,6 +1028,197 @@ class FinanceSmsParsers {
   // 2. Commercial Bank of Ethiopia (CBE) Parser
   // --------------------------------------------------------------------------
 
+  static final RegExp _cbeDebitVerbAmountRe = RegExp(
+    r'\s+(?:was|has\s+been|is)\s+debited\s+(?:with|by)\s+ETB\s*([0-9,]+(?:\.[0-9]{1,2})?)',
+    caseSensitive: false,
+  );
+
+  static final RegExp _cbeDebitOccurredPhraseRe = RegExp(
+    r'\b(?:a\s+)?debit\s+(?:transaction|alert)\s+of\s+(?:ETB\s*([0-9,]+(?:\.[0-9]{1,2})?)|([0-9,]+(?:\.[0-9]{1,2})?)\s*ETB)\s+(?:has\s+|was\s+)?occurred\s+on\s+your\s+account\s+',
+    caseSensitive: false,
+  );
+
+  static final RegExp _cbeDebitCounterpartyRe = RegExp(
+    r'^\s+(?:for|to|at|by)\s+([^.\n]+?)(?=\s+(?:including|incl\.?|inclusive\s+of|with\s+(?:(?:the|a)\s+)?total|for\s+a\s+total|total\s+(?:debit|debited|paid|deducted|amount(?:\s+(?:paid|deducted|debited))?)|(?:transfer|service)\s+(?:charge|fee)|S\.?\s*charge|VAT|Disaster\s+Recovery|on\s+(?:\d{2}[/-]\d{2}[/-]\d{4}|\d{4}[/-]\d{2}[/-]\d{2}))|\.(?:\s|$)|,\s|https?:|$)',
+    caseSensitive: false,
+    dotAll: true,
+  );
+
+  static const int _maxCbeAccountTokenLength = 64;
+
+  static bool _isCbeAccountTokenChar(int cu) =>
+      (cu >= 0x30 && cu <= 0x39) || cu == 0x2A || cu == 0x78 || cu == 0x58;
+
+  static bool _isHorizontalSpace(int cu) => cu == 0x20 || cu == 0x09;
+
+  static bool _isWhitespace(int cu) =>
+      cu == 0x20 || cu == 0x09 || cu == 0x0A || cu == 0x0D;
+
+  static bool _isAsciiLetter(int cu) =>
+      (cu >= 0x41 && cu <= 0x5A) || (cu >= 0x61 && cu <= 0x7A);
+
+  static bool _isAsciiWordChar(int cu) =>
+      _isAsciiLetter(cu) || (cu >= 0x30 && cu <= 0x39) || cu == 0x5F;
+
+  /// Validates and compacts a bounded CBE account token (digits, `*`, `x`/`X`,
+  /// and optional horizontal spacing). Rejects empty, oversized, or non-mask
+  /// tokens in strict linear time.
+  static String? _normalizeAndValidateCbeAccountToken(String rawToken) {
+    final trimmed = rawToken.trim();
+    if (trimmed.isEmpty) return null;
+    final buf = StringBuffer();
+    var hasDigitOrStar = false;
+    for (var i = 0; i < trimmed.length; i++) {
+      final cu = trimmed.codeUnitAt(i);
+      if (_isHorizontalSpace(cu)) continue;
+      if (!_isCbeAccountTokenChar(cu)) return null;
+      if (buf.length >= _maxCbeAccountTokenLength) return null;
+      if ((cu >= 0x30 && cu <= 0x39) || cu == 0x2A) {
+        hasDigitOrStar = true;
+      }
+      buf.writeCharCode(cu);
+    }
+    if (buf.isEmpty || !hasDigitOrStar) return null;
+    return buf.toString();
+  }
+
+  /// Checks case-insensitively that [text] immediately before [endIndex] ends
+  /// with [wordsReversed] separated by whitespace on a word boundary.
+  static bool _endsWithWordsBefore(
+    String text,
+    int endIndex,
+    List<String> wordsReversed,
+  ) {
+    var pos = endIndex;
+    for (final expectedWord in wordsReversed) {
+      final wsEnd = pos;
+      while (pos > 0 && _isWhitespace(text.codeUnitAt(pos - 1))) {
+        pos--;
+      }
+      if (pos == wsEnd) return false;
+      final wordEnd = pos;
+      while (pos > 0 && _isAsciiLetter(text.codeUnitAt(pos - 1))) {
+        pos--;
+      }
+      if (wordEnd - pos != expectedWord.length) return false;
+      final actual = text.substring(pos, wordEnd).toLowerCase();
+      if (actual != expectedWord) return false;
+    }
+    if (pos > 0 && _isAsciiWordChar(text.codeUnitAt(pos - 1))) {
+      return false;
+    }
+    return true;
+  }
+
+  /// Staged, linear-time CBE debit alert matcher supporting both
+  /// `"your account <TOKEN> was/has been/is debited with/by ETB <AMT>"` and
+  /// `"[a] debit transaction/alert of ETB <AMT> [has/was] occurred on your account <TOKEN>"`.
+  static ({
+    String accountToken,
+    String rawHeadlineAmount,
+    String? rawCounterparty,
+  })? _extractCbeDebitAccountMatch(String parseText) {
+    // Stage 1A: "your account <TOKEN> was/has been/is debited with/by ETB <AMT>"
+    for (final verbMatch in _cbeDebitVerbAmountRe.allMatches(parseText)) {
+      var scanStart = verbMatch.start;
+      while (scanStart > 0) {
+        final cu = parseText.codeUnitAt(scanStart - 1);
+        if (_isCbeAccountTokenChar(cu) || _isHorizontalSpace(cu)) {
+          scanStart--;
+        } else {
+          break;
+        }
+      }
+      final rawSlice = parseText.substring(scanStart, verbMatch.start);
+      final rawToken = rawSlice.trim();
+      final normalized = _normalizeAndValidateCbeAccountToken(rawToken);
+      if (normalized == null) continue;
+      final leadingOffset = rawSlice.indexOf(rawToken);
+      final tokenStart = scanStart + leadingOffset;
+      if (!_endsWithWordsBefore(
+        parseText,
+        tokenStart,
+        const <String>['account', 'your'],
+      )) {
+        continue;
+      }
+      final tail = parseText.substring(verbMatch.end);
+      final cpMatch = _cbeDebitCounterpartyRe.firstMatch(tail);
+      return (
+        accountToken: normalized,
+        rawHeadlineAmount: verbMatch.group(1)!,
+        rawCounterparty: cpMatch?.group(1),
+      );
+    }
+
+    // Stage 1B: "A debit transaction/alert of ETB <AMT> [has/was] occurred on your account <TOKEN>"
+    for (final phraseMatch in _cbeDebitOccurredPhraseRe.allMatches(parseText)) {
+      var idx = phraseMatch.end;
+      final len = parseText.length;
+      while (idx < len) {
+        final cu = parseText.codeUnitAt(idx);
+        if (_isCbeAccountTokenChar(cu) || _isHorizontalSpace(cu)) {
+          idx++;
+        } else {
+          break;
+        }
+      }
+      var tokenEnd = idx;
+      while (tokenEnd > phraseMatch.end &&
+          _isHorizontalSpace(parseText.codeUnitAt(tokenEnd - 1))) {
+        tokenEnd--;
+      }
+      if (tokenEnd == idx &&
+          idx < len &&
+          _isAsciiWordChar(parseText.codeUnitAt(idx))) {
+        continue;
+      }
+      final rawToken = parseText.substring(phraseMatch.end, tokenEnd);
+      final normalized = _normalizeAndValidateCbeAccountToken(rawToken);
+      if (normalized == null) continue;
+      final tail = parseText.substring(tokenEnd);
+      final cpMatch = _cbeDebitCounterpartyRe.firstMatch(tail);
+      return (
+        accountToken: normalized,
+        rawHeadlineAmount: phraseMatch.group(1) ?? phraseMatch.group(2)!,
+        rawCounterparty: cpMatch?.group(1),
+      );
+    }
+
+    return null;
+  }
+
+  static final RegExp _telebirrTxRefClauseRe = RegExp(
+    r'(?:(?:your\s+transaction\s+number\s+is|by\s+(?:transaction\s+(?:number|no\.?|id)|txn\s+(?:number|no\.?|id)))(?:[:#]\s*|\s+)|(?:transaction\s+(?:number|no\.?|id)|txn\s+(?:number|no\.?|id))\s*(?:is(?:\s*[:#]\s*|\s+)|[:#]\s*))([A-Za-z0-9_-]+)',
+    caseSensitive: false,
+  );
+
+  static final RegExp _telebirrPlausibleRefRe =
+      RegExp(r'^[A-Za-z0-9][A-Za-z0-9_-]{5,39}$');
+
+  static final RegExp _pureDateTokenRe = RegExp(
+    r'^(?:\d{4}[-/]\d{2}[-/]\d{2}|\d{2}[-/]\d{2}[-/]\d{4})$',
+  );
+
+  static bool _isPlausibleTelebirrRef(String? rawToken) {
+    if (rawToken == null) return false;
+    final trimmed = rawToken.trim();
+    if (!_telebirrPlausibleRefRe.hasMatch(trimmed)) return false;
+    if (_pureDateTokenRe.hasMatch(trimmed)) return false;
+    // Reject ordinary prose/error words (e.g. "failed", "missing", "error").
+    return RegExp(r'\d').hasMatch(trimmed);
+  }
+
+  static String? _extractPlausibleTelebirrRef(String parseText) {
+    for (final match in _telebirrTxRefClauseRe.allMatches(parseText)) {
+      final candidate = match.group(1);
+      if (_isPlausibleTelebirrRef(candidate)) {
+        return candidate!.trim();
+      }
+    }
+    return null;
+  }
+
   static SmsParseOutcome parseCbeSms(
     String rawSmsText, {
     required DateTime receivedAtUtc,
@@ -1242,31 +1482,14 @@ class FinanceSmsParsers {
 
     // CBE Account Debit alert ("Your account ... was/has been/is debited with/by ETB ..."
     // or "A debit transaction of ETB ... has occurred on your account ...")
-    final debitAccountMatch = RegExp(
-      r'your\s+account\s+([0-9*xX]+(?:\s*\*+(?:\s*[0-9*xX]+)*)*)\s+(?:was|has\s+been|is)\s+debited\s+(?:with|by)\s+ETB\s*([0-9,]+(?:\.[0-9]{1,2})?)(?:\s+(?:for|to|at|by)\s+([^.\n]+?))?(?=\s+(?:including|incl\.?|inclusive\s+of|with\s+(?:(?:the|a)\s+)?total|for\s+a\s+total|total\s+(?:debit|debited|paid|deducted|amount(?:\s+(?:paid|deducted|debited))?)|(?:transfer|service)\s+(?:charge|fee)|S\.?\s*charge|VAT|Disaster\s+Recovery|on\s+(?:\d{2}[/-]\d{2}[/-]\d{4}|\d{4}[/-]\d{2}[/-]\d{2}))|\.(?:\s|$)|,\s|https?:|$)',
-      caseSensitive: false,
-      dotAll: true,
-    ).firstMatch(parseText);
+    // Uses staged linear-time token scanning to avoid nested-quantifier
+    // backtracking on malformed or adversarial inputs.
+    final cbeDebitMatch = _extractCbeDebitAccountMatch(parseText);
 
-    final debitTransactionOccurredMatch = debitAccountMatch != null
-        ? null
-        : RegExp(
-            r'\b(?:a\s+)?debit\s+(?:transaction|alert)\s+of\s+(?:ETB\s*([0-9,]+(?:\.[0-9]{1,2})?)|([0-9,]+(?:\.[0-9]{1,2})?)\s*ETB)\s+(?:has\s+|was\s+)?occurred\s+on\s+your\s+account\s+([0-9*xX]+(?:\s*\*+(?:\s*[0-9*xX]+)*)*)(?:\s+(?:for|to|at|by)\s+([^.\n]+?))?(?=\s+(?:including|incl\.?|inclusive\s+of|with\s+(?:(?:the|a)\s+)?total|for\s+a\s+total|total\s+(?:debit|debited|paid|deducted|amount(?:\s+(?:paid|deducted|debited))?)|(?:transfer|service)\s+(?:charge|fee)|S\.?\s*charge|VAT|Disaster\s+Recovery|on\s+(?:\d{2}[/-]\d{2}[/-]\d{4}|\d{4}[/-]\d{2}[/-]\d{2}))|\.(?:\s|$)|,\s|https?:|$)',
-            caseSensitive: false,
-            dotAll: true,
-          ).firstMatch(parseText);
-
-    if (debitAccountMatch != null || debitTransactionOccurredMatch != null) {
-      final rawAccountToken = debitAccountMatch != null
-          ? debitAccountMatch.group(1)
-          : debitTransactionOccurredMatch!.group(3);
-      final rawHeadlineAmount = debitAccountMatch != null
-          ? debitAccountMatch.group(2)!
-          : (debitTransactionOccurredMatch!.group(1) ??
-              debitTransactionOccurredMatch.group(2)!);
-      final rawCounterparty = debitAccountMatch != null
-          ? debitAccountMatch.group(3)
-          : debitTransactionOccurredMatch!.group(4);
+    if (cbeDebitMatch != null) {
+      final rawAccountToken = cbeDebitMatch.accountToken;
+      final rawHeadlineAmount = cbeDebitMatch.rawHeadlineAmount;
+      final rawCounterparty = cbeDebitMatch.rawCounterparty;
 
       final accountHint = maskAccountOrPhoneHint(rawAccountToken);
       final matchedAccountId = suggestEtbAccountForProvider(
@@ -1571,11 +1794,7 @@ class FinanceSmsParsers {
     final parseText = _decodeHtmlEntitiesForParsing(trimmed);
     final fingerprint = computeSmsFingerprint(trimmed);
     final receipt = extractReceiptUrlAndRef(parseText);
-    final txNoMatch = RegExp(
-      r'(?:your\s+transaction\s+number\s+is|by\s+(?:transaction\s+(?:number|no\.?|id)|txn\s+(?:number|no\.?|id))|(?:transaction\s+(?:number|no\.?|id)|txn\s+(?:number|no\.?|id))\s*(?:is|[:#]))\s*([A-Za-z0-9_-]+)',
-      caseSensitive: false,
-    ).firstMatch(parseText);
-    final txRef = txNoMatch?.group(1) ?? receipt.queryRef;
+    final txRef = _extractPlausibleTelebirrRef(parseText) ?? receipt.queryRef;
     final nowUtc = receivedAtUtc.toUtc();
     final matchedAccountId =
         suggestEtbAccountForProvider(SmsProvider.telebirr, accounts);
@@ -1838,8 +2057,12 @@ class FinanceSmsParsers {
       final rawIncomingDate = incomingMatch != null
           ? incomingMatch.group(5)!
           : incomingRefDateFirstMatch!.group(4)!;
-      final effectiveIncomingRef =
-          txRef ?? incomingRefDateFirstMatch?.group(3);
+      final incomingRefCandidate = _isPlausibleTelebirrRef(
+        incomingRefDateFirstMatch?.group(3),
+      )
+          ? incomingRefDateFirstMatch!.group(3)!.trim()
+          : null;
+      final effectiveIncomingRef = txRef ?? incomingRefCandidate;
 
       final destTelebirrAccountMatch = RegExp(
         r'to\s+your\s+(?:telebirr|e-money)(?:\s+account)?\s+([0-9*xX]{4,})(?:\s*[-–—]\s*([^.\r\n]+))?',
@@ -2773,18 +2996,23 @@ class FinanceSmsParsers {
                   a.id == existing.suggestedAccountId &&
                   _hasConflictingAccountDigits(a.name, reparsedTrailingDigits),
             );
+    final preserveUserAccountSelection = existing.hasUserAccountEdit &&
+        (existing.suggestedAccountId == null || accountStillValid);
     final fallbackAccountId =
         (accountStillValid && !existingAccountConflictsWithReparsedHint)
             ? existing.suggestedAccountId
             : null;
-    final resolvedSuggestedAccountId = (hintChanged ||
-            !accountStillValid ||
-            existingAccountConflictsWithReparsedHint)
-        ? (reparsed.suggestedAccountId ?? fallbackAccountId)
-        : existing.suggestedAccountId;
+    final resolvedSuggestedAccountId = preserveUserAccountSelection
+        ? existing.suggestedAccountId
+        : ((hintChanged ||
+                !accountStillValid ||
+                existingAccountConflictsWithReparsedHint)
+            ? (reparsed.suggestedAccountId ?? fallbackAccountId)
+            : existing.suggestedAccountId);
 
-    final isEditedByUser =
-        existing.updatedAt.toUtc() != existing.createdAt.toUtc();
+    // Derive user-edit status strictly from explicit review-edit metadata,
+    // never from `updatedAt != createdAt` (which automatic repairs update).
+    final isEditedByUser = existing.hasExplicitUserReviewEdit;
     final hasAccountsContext = accounts.isNotEmpty;
     var resolvedSuggestedType = existing.suggestedType;
     if (existing.suggestedType == SmsSuggestedTransactionType.unknown ||
@@ -2892,6 +3120,8 @@ class FinanceSmsParsers {
       reviewedFeeCents: existing.reviewedFeeCents,
       approvedEntryId: existing.approvedEntryId,
       approvedEntryIds: existing.approvedEntryIds,
+      hasUserReviewEdit: existing.hasUserReviewEdit,
+      hasUserAccountEdit: existing.hasUserAccountEdit,
       rawSmsText: existing.rawSmsText,
       createdAt: existing.createdAt,
       updatedAt: (nowUtc ?? EthiopiaClock.nowUtc()).toUtc(),

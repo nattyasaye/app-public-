@@ -6387,6 +6387,21 @@ class DriftFinanceRepository implements IFinanceRepository {
         }
       }
 
+      final userModifiedDraftField = suggestedType != null ||
+          suggestedAccountId != null ||
+          clearSuggestedAccountId ||
+          suggestedCategoryId != null ||
+          clearSuggestedCategoryId;
+      if (userModifiedDraftField && nextEdit['userEdited'] != 'true') {
+        nextEdit['userEdited'] = 'true';
+        editsChanged = true;
+      }
+      if ((suggestedAccountId != null || clearSuggestedAccountId) &&
+          nextEdit['userEditedAccount'] != 'true') {
+        nextEdit['userEditedAccount'] = 'true';
+        editsChanged = true;
+      }
+
       if (editsChanged) {
         if (nextEdit.isEmpty) {
           reviewEdits.remove(draftId);
@@ -8576,6 +8591,8 @@ class DriftFinanceRepository implements IFinanceRepository {
       approvedEntryId: row.approvedEntryId,
       approvedEntryIds:
           _decodeApprovedEntryIdsJson(reviewEdit?['approvedEntryIdsJson']),
+      hasUserReviewEdit: reviewEdit?['userEdited'] == 'true',
+      hasUserAccountEdit: reviewEdit?['userEditedAccount'] == 'true',
       rawSmsText: row.rawSmsText,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,

@@ -1223,4 +1223,554 @@ void main() {
       }
     });
   });
+
+  group('Backward-compatibility hardening (4 audit findings)', () {
+    List<AccountModel> buildHardeningAccounts({
+      String tbName = 'Telebirr 2026',
+      bool includeSecondTb = false,
+      String secondTbName = 'Telebirr 0160',
+    }) {
+      return <AccountModel>[
+        AccountModel(
+          id: 'acc-cbe-4321',
+          name: 'CBE Main 4321',
+          type: AccountType.asset,
+          subType: AccountSubType.bank,
+          currencyCode: 'ETB',
+          openingBalanceCents: 500000,
+          openingBalanceDate: '2026-12-01',
+        ),
+        AccountModel(
+          id: 'acc-tb-primary',
+          name: tbName,
+          type: AccountType.asset,
+          subType: AccountSubType.mobileMoney,
+          currencyCode: 'ETB',
+          openingBalanceCents: 10000,
+          openingBalanceDate: '2026-12-01',
+        ),
+        if (includeSecondTb)
+          AccountModel(
+            id: 'acc-tb-0160',
+            name: secondTbName,
+            type: AccountType.asset,
+            subType: AccountSubType.mobileMoney,
+            currencyCode: 'ETB',
+            openingBalanceCents: 20000,
+            openingBalanceDate: '2026-12-01',
+          ),
+      ];
+    }
+
+    test(
+        'Finding 1: CBE staged debit matcher handles valid variants and resists adversarial backtracking',
+        () {
+      final accounts = buildHardeningAccounts(tbName: 'Telebirr 0160');
+      final recvUtc = DateTime.utc(2026, 12, 31, 12, 0, 0);
+
+      final validCases = <({
+        String sms,
+        int principalCents,
+        String accountHint,
+        int serviceFeeCents,
+        String? counterparty,
+      })>[
+        (
+          sms:
+              'Dear Customer, your account 1000123454321 has been debited with ETB 250.00 for Coffee Shop. Thanks for Banking with CBE.',
+          principalCents: 25000,
+          accountHint: '****4321',
+          serviceFeeCents: 0,
+          counterparty: 'Coffee Shop',
+        ),
+        (
+          sms:
+              'Dear Customer, your account 1********4321 was debited by ETB 300.00. Service charge of ETB 5.00. Thanks for Banking with CBE.',
+          principalCents: 30000,
+          accountHint: '****4321',
+          serviceFeeCents: 500,
+          counterparty: null,
+        ),
+        (
+          sms:
+              'Dear Customer, a debit transaction of ETB 500.00 has occurred on your account 1 **** 4321. Service charge of ETB 10.00. Thanks for Banking with CBE.',
+          principalCents: 50000,
+          accountHint: '****4321',
+          serviceFeeCents: 1000,
+          counterparty: null,
+        ),
+        (
+          sms:
+              'Dear Customer, a debit alert of 420.50 ETB occurred on your account &#x31;&#42;&#42;&#42;&#42;4321. Thanks for Banking with CBE.',
+          principalCents: 42050,
+          accountHint: '****4321',
+          serviceFeeCents: 0,
+          counterparty: null,
+        ),
+      ];
+
+      for (final testCase in validCases) {
+        final sw = Stopwatch()..start();
+        final draft = FinanceSmsParsers.parseFinancialSmsMessage(
+          testCase.sms,
+          receivedAtUtc: recvUtc,
+          accounts: accounts,
+        ).draft!;
+        sw.stop();
+
+        expect(sw.elapsedMilliseconds, lessThan(250));
+        expect(draft.provider, SmsProvider.cbe);
+        expect(draft.status, SmsDraftStatus.needsReview);
+        expect(draft.principalCents, testCase.principalCents);
+        expect(draft.serviceFeeCents, testCase.serviceFeeCents);
+        expect(draft.accountHint, testCase.accountHint);
+        expect(draft.suggestedAccountId, 'acc-cbe-4321');
+        if (testCase.counterparty != null) {
+          expect(draft.counterpartyName, testCase.counterparty);
+        }
+      }
+
+      final adversarialCases = <String>[
+        'Dear Customer, a debit transaction of ETB 500.00 has occurred on your account 1${'*' * 5000}4321. Thanks for Banking with CBE.',
+        'Dear Customer, your account 1${'*' * 5000}4321 has been debited with ETB 500.00. Thanks for Banking with CBE.',
+        'Dear Customer, a debit transaction of ETB 500.00 has occurred on your account ${'1* ' * 500}4321. Thanks for Banking with CBE.',
+        'Dear Customer, your account ${'1* ' * 500}has been debited with ETB 500.00. Thanks for Banking with CBE.',
+        'Dear Customer, a debit transaction of ETB 500.00 has occurred on your account 1****4321abc. Thanks for Banking with CBE.',
+        '${'prefix text ' * 400}A debit transaction of ETB 500.00 has occurred on your account ${'*' * 3000}X.${' suffix' * 400}',
+      ];
+
+      for (final sms in adversarialCases) {
+        final sw = Stopwatch()..start();
+        final outcome = FinanceSmsParsers.parseFinancialSmsMessage(
+          sms,
+          receivedAtUtc: recvUtc,
+          accounts: accounts,
+        );
+        sw.stop();
+
+        expect(sw.elapsedMilliseconds, lessThan(250));
+        expect(outcome.draft, isNotNull);
+        expect(outcome.draft!.status, SmsDraftStatus.unrecognized);
+      }
+    });
+
+    test(
+        'Finding 2: Generic debit wording never independently assigns CBE without reliable provider evidence',
+        () {
+      final accounts = buildHardeningAccounts(tbName: 'Telebirr 0160');
+      final recvUtc = DateTime.utc(2026, 12, 31, 12, 5, 0);
+
+      const genericDebitNoBrand =
+          'Dear Customer, A debit transaction of ETB 500.00 has occurred on your account 1****4321. '
+          'Your current balance is ETB 4,500.00.';
+
+      // 1. Generic debit wording WITH reliable CBE evidence -> CBE
+      final withSender = FinanceSmsInboxScanner.evaluateInboxMessage(
+        SmsInboxMessage(
+          deviceMessageId: 'cbe-sender',
+          senderAddress: 'CBE',
+          body: genericDebitNoBrand,
+          receivedAtUtc: recvUtc,
+        ),
+        accounts: accounts,
+      );
+      expect(withSender.draft?.provider, SmsProvider.cbe);
+      expect(withSender.draft?.status, SmsDraftStatus.needsReview);
+
+      const genericDebitWithCbeBrand =
+          'Dear Customer, A debit transaction of ETB 500.00 has occurred on your account 1****4321. '
+          'Disaster Recovery(5%) of 0.50. Thanks for Banking with CBE.';
+      expect(
+        FinanceSmsParsers.detectSmsProvider(genericDebitWithCbeBrand),
+        SmsProvider.cbe,
+      );
+      expect(
+        FinanceSmsParsers.detectSmsProvider(
+          'A debit transaction of ETB 500.00 has occurred on your account 1****4321. https://apps.cbe.com.et/?id=FT123456',
+        ),
+        SmsProvider.cbe,
+      );
+
+      // 2. Generic debit wording WITHOUT provider evidence -> unknown/unrecognized
+      expect(
+        FinanceSmsParsers.detectSmsProvider(genericDebitNoBrand),
+        isNull,
+      );
+      final unknownOutcome = FinanceSmsParsers.parseFinancialSmsMessage(
+        genericDebitNoBrand,
+        receivedAtUtc: recvUtc,
+        accounts: accounts,
+      );
+      expect(unknownOutcome.draft?.provider, SmsProvider.unknown);
+      expect(unknownOutcome.draft?.status, SmsDraftStatus.unrecognized);
+
+      const genericDebitWithAmbiguousFtRef =
+          'Dear Customer, A debit transaction of ETB 500.00 has occurred on your account 1****4321. Ref: FT26326ABC1.';
+      expect(
+        FinanceSmsParsers.detectSmsProvider(genericDebitWithAmbiguousFtRef),
+        isNull,
+      );
+
+      // 3. Generic debit wording from another known bank -> not CBE
+      const dashenGenericDebit =
+          'Dear Customer, A debit transaction of ETB 500.00 has occurred on your account 1****4321. '
+          'Thanks for banking with Dashen Bank.';
+      expect(
+        FinanceSmsParsers.detectSmsProvider(dashenGenericDebit),
+        isNull,
+      );
+      final dashenInbox = FinanceSmsInboxScanner.evaluateInboxMessage(
+        SmsInboxMessage(
+          deviceMessageId: 'dashen-msg',
+          senderAddress: 'DASHEN',
+          body: genericDebitNoBrand,
+          receivedAtUtc: recvUtc,
+        ),
+        accounts: accounts,
+      );
+      expect(dashenInbox.draft?.provider, isNot(SmsProvider.cbe));
+
+      const boaGenericDebit =
+          'Dear Customer, A debit transaction of ETB 500.00 has occurred on your account 1****4321. '
+          'Thank you for banking with Bank of Abyssinia.';
+      expect(
+        FinanceSmsParsers.detectSmsProvider(boaGenericDebit),
+        SmsProvider.boa,
+      );
+
+      // 4. BOA SMS mentioning CBE in body stays BOA
+      const boaMentioningCbe =
+          'Your account 12345 was debited with ETB 500.00 for transfer to CBE. '
+          'https://cs.bankofabyssinia.com/slip/?trx=FT26123456';
+      expect(
+        FinanceSmsParsers.detectSmsProvider(boaMentioningCbe),
+        SmsProvider.boa,
+      );
+
+      // 5. Telebirr SMS mentioning CBE / Commercial Bank of Ethiopia stays Telebirr
+      const tbMentioningCbe =
+          'You have received ETB 500.00 by transaction number SYN4F394A8 on 2026-12-31 14:16:54 '
+          'from Commercial Bank of Ethiopia to your telebirr Account 251900000160.';
+      expect(
+        FinanceSmsParsers.detectSmsProvider(tbMentioningCbe),
+        SmsProvider.telebirr,
+      );
+
+      // 6. Existing CBE sender aliases and branding preserved
+      final aliasOutcome = FinanceSmsInboxScanner.evaluateInboxMessage(
+        SmsInboxMessage(
+          deviceMessageId: 'cbe-alias',
+          senderAddress: 'MYBANKALIAS',
+          body: genericDebitNoBrand,
+          receivedAtUtc: recvUtc,
+        ),
+        userAliases: const <String, SmsProvider>{
+          'MYBANKALIAS': SmsProvider.cbe,
+        },
+        accounts: accounts,
+      );
+      expect(aliasOutcome.draft?.provider, SmsProvider.cbe);
+      expect(aliasOutcome.draft?.status, SmsDraftStatus.needsReview);
+    });
+
+    test(
+        'Finding 3: Telebirr transaction reference extraction preserves valid forms and rejects prose words',
+        () {
+      final accounts = buildHardeningAccounts(tbName: 'Telebirr 0160');
+      final recvUtc = DateTime.utc(2026, 12, 31, 12, 10, 0);
+
+      final positiveCases = <({String label, String ref})>[
+        (label: 'by transaction number', ref: 'TB500A'),
+        (label: 'by transaction no.', ref: 'SYN4F394A8'),
+        (label: 'by transaction id', ref: '1234567890'),
+        (label: 'by txn number', ref: 'DA12-BC34-EF'),
+        (label: 'by txn no.', ref: 'TB26331IMM_TB'),
+        (label: 'by txn id', ref: 'ALT99XYZ12'),
+        (label: 'transaction number:', ref: 'COLONREF99'),
+        (label: 'transaction number is:', ref: 'ISCOLON88'),
+      ];
+
+      for (final testCase in positiveCases) {
+        final sep = testCase.label.endsWith(':') ? '' : ' ';
+        final sms =
+            'Dear Sample, You have received ETB 500.00 ${testCase.label}$sep${testCase.ref} '
+            'on 2026-12-31 14:16:54 from Commercial Bank of Ethiopia to your telebirr Account 251900000160. '
+            'Your current balance is ETB 600.00. Thank you for using telebirr.';
+        final draft = FinanceSmsParsers.parseFinancialSmsMessage(
+          sms,
+          receivedAtUtc: recvUtc,
+          accounts: accounts,
+        ).draft!;
+        expect(draft.provider, SmsProvider.telebirr);
+        expect(draft.transactionReference, testCase.ref);
+      }
+
+      final negativeCases = <String>[
+        'Dear Sample, payment by transaction number failed due to error. Thank you for using telebirr.',
+        'Dear Sample, payment by txn no. missing. Thank you for using telebirr.',
+        'Dear Sample, payment by transaction id unavailable. Thank you for using telebirr.',
+        'Dear Sample, payment by transaction number cancelled. Thank you for using telebirr.',
+        'Dear Sample, payment by transaction number 2026-12-31. Thank you for using telebirr.',
+        'Dear Sample, You have received ETB 500.00 from Commercial Bank of Ethiopia on 2026-12-31 14:16:54. Thank you for using telebirr.',
+      ];
+
+      for (final sms in negativeCases) {
+        final draft = FinanceSmsParsers.parseFinancialSmsMessage(
+          sms,
+          receivedAtUtc: recvUtc,
+          accounts: accounts,
+        ).draft!;
+        expect(draft.provider, SmsProvider.telebirr);
+        expect(draft.transactionReference, isNull);
+      }
+
+      // Recovers valid reference appearing after a rejected prose phrase
+      const proseThenValidRef =
+          'Dear Sample, attempt by transaction number failed due to error. '
+          'You have received ETB 500.00 on 2026-12-31 14:16:54 from Commercial Bank of Ethiopia. '
+          'Your transaction number is SYN4F394A8. Thank you for using telebirr.';
+      final recovered = FinanceSmsParsers.parseFinancialSmsMessage(
+        proseThenValidRef,
+        receivedAtUtc: recvUtc,
+        accounts: accounts,
+      ).draft!;
+      expect(recovered.transactionReference, 'SYN4F394A8');
+
+      // Incoming ref-date-first with prose word does not capture "failed"
+      const refDateFirstProse =
+          'Dear Sample, You have received ETB 500.00 by transaction number failed '
+          'on 2026-12-31 14:16:54 from Commercial Bank of Ethiopia to your telebirr Account 251900000160. '
+          'Your current balance is ETB 502.64. Thank you for using telebirr.';
+      final refDateFirstDraft = FinanceSmsParsers.parseFinancialSmsMessage(
+        refDateFirstProse,
+        receivedAtUtc: recvUtc,
+        accounts: accounts,
+      ).draft!;
+      expect(refDateFirstDraft.principalCents, 50000);
+      expect(refDateFirstDraft.transactionReference, isNull);
+    });
+
+    test(
+        'Finding 4A: Distinguishes display-name years from real account suffixes without weakening ownership checks',
+        () {
+      final recvUtc = DateTime.utc(2026, 12, 31, 12, 15, 0);
+      const tbIncoming0160 =
+          'Dear Sample, You have received ETB 500.00 by transaction number SYN4F394A8 '
+          'on 2026-12-31 14:16:54 from Commercial Bank of Ethiopia to your telebirr Account 251900000160 - Sample User. '
+          'Your current balance is ETB 502.64. Thank you for using telebirr.';
+      const tbIncoming9999 =
+          'Dear Other, You have received ETB 500.00 by transaction number OTH4F394A8 '
+          'on 2026-12-31 14:16:54 from Commercial Bank of Ethiopia to your telebirr Account 251900009999 - Someone Else. '
+          'Your current balance is ETB 502.64. Thank you for using telebirr.';
+      const cbeDebit500 =
+          'Dear Sample User A debit transaction of ETB 500.00 has occurred on your account 1****4321. '
+          'Service charge of ETB 10.00 and VAT(15%) of ETB 1.50 and Disaster Recovery(5%) of 0.50 '
+          'with total of ETB 512.00. Your current balance is ETB 4,488.00. Thanks for Banking with CBE.';
+
+      // Bare calendar years in display names do not trigger false conflict
+      for (final name in ['Telebirr 2026', 'Telebirr 2025 Budget']) {
+        final accounts = buildHardeningAccounts(tbName: name);
+        final tb = FinanceSmsParsers.parseFinancialSmsMessage(
+          tbIncoming0160,
+          receivedAtUtc: recvUtc,
+          accounts: accounts,
+        ).draft!;
+        expect(tb.suggestedAccountId, 'acc-tb-primary');
+
+        final cbe = FinanceSmsParsers.parseFinancialSmsMessage(
+          cbeDebit500,
+          receivedAtUtc: recvUtc,
+          accounts: accounts,
+        ).draft!;
+        final pairs =
+            FinanceReconciliationHelper.buildMatchedPendingTransferPairs(
+          drafts: [cbe, tb],
+          accounts: accounts,
+        );
+        expect(pairs.pairs.length, 1);
+      }
+
+      // Combined year + real suffix keeps enforcing real suffix
+      final yearAndSuffix = buildHardeningAccounts(
+        tbName: 'Telebirr 2026 Main 0160',
+      );
+      expect(
+        FinanceSmsParsers.parseFinancialSmsMessage(
+          tbIncoming0160,
+          receivedAtUtc: recvUtc,
+          accounts: yearAndSuffix,
+        ).draft!.suggestedAccountId,
+        'acc-tb-primary',
+      );
+      expect(
+        FinanceSmsParsers.parseFinancialSmsMessage(
+          tbIncoming9999,
+          receivedAtUtc: recvUtc,
+          accounts: yearAndSuffix,
+        ).draft!.suggestedAccountId,
+        isNull,
+      );
+
+      // Marked year suffixes count as real account-number evidence and conflict with 0160
+      for (final markedName in [
+        'Telebirr ****2026',
+        'Telebirr Acct 2026',
+        'Telebirr #2026',
+        'Telebirr (2026)',
+        'Telebirr 251900002026',
+      ]) {
+        final accounts = buildHardeningAccounts(tbName: markedName);
+        final tb = FinanceSmsParsers.parseFinancialSmsMessage(
+          tbIncoming0160,
+          receivedAtUtc: recvUtc,
+          accounts: accounts,
+        ).draft!;
+        expect(tb.suggestedAccountId, isNull, reason: markedName);
+      }
+
+      // Multiple Telebirr accounts disambiguate matching digits & reject unknown digits
+      final multipleTb = buildHardeningAccounts(
+        tbName: 'Telebirr 2026',
+        includeSecondTb: true,
+        secondTbName: 'Telebirr 0160',
+      );
+      expect(
+        FinanceSmsParsers.parseFinancialSmsMessage(
+          tbIncoming0160,
+          receivedAtUtc: recvUtc,
+          accounts: multipleTb,
+        ).draft!.suggestedAccountId,
+        'acc-tb-0160',
+      );
+      expect(
+        FinanceSmsParsers.parseFinancialSmsMessage(
+          tbIncoming9999,
+          receivedAtUtc: recvUtc,
+          accounts: multipleTb,
+        ).draft!.suggestedAccountId,
+        isNull,
+      );
+    });
+
+    test(
+        'Finding 4B: Automatic repair never sets user-edit state while explicit user review and account edits persist across reopen',
+        () async {
+      final tempDir =
+          await Directory.systemTemp.createTemp('daywell_sms_edit_');
+      final dbFile = File('${tempDir.path}/edit_state_test.sqlite');
+      final t0 = DateTime.utc(2026, 12, 31, 10, 0, 0);
+      final t1 = t0.add(const Duration(minutes: 5));
+      const cbeOutgoingToTb =
+          'Dear Customer, you have transferred ETB 500.00 from account 1****4321 '
+          'to Telebirr 251900000160. Ref: FT26331EDIT1. Your current balance is ETB 4,500.00.';
+
+      try {
+        // Pure domain check: updatedAt != createdAt does not mark draft user-edited
+        final initialDraft = FinanceSmsParsers.parseFinancialSmsMessage(
+          cbeOutgoingToTb,
+          receivedAtUtc: t0,
+          accounts: const <AccountModel>[],
+        ).draft!.copyWith(updatedAt: t1);
+        expect(initialDraft.hasExplicitUserReviewEdit, isFalse);
+        expect(initialDraft.suggestedType, SmsSuggestedTransactionType.expense);
+        expect(initialDraft.suggestedAccountId, isNull);
+
+        final accounts = buildHardeningAccounts(tbName: 'Telebirr 0160');
+        final repaired = FinanceSmsParsers.repairExistingSmsDraft(
+          initialDraft,
+          accounts: accounts,
+          nowUtc: t1.add(const Duration(minutes: 5)),
+        );
+        expect(repaired.changed, isTrue);
+        expect(repaired.draft.hasExplicitUserReviewEdit, isFalse);
+        expect(
+          repaired.draft.suggestedType,
+          SmsSuggestedTransactionType.transfer,
+        );
+        expect(repaired.draft.suggestedAccountId, 'acc-cbe-4321');
+
+        // Persistence check across DB close/reopen without schema migration
+        final db1 = AppDatabase(NativeDatabase(dbFile));
+        await db1.ensureInitialized();
+        final repo1 = DriftFinanceRepository(db1);
+        final ctrl1 = FinanceController(repository: repo1);
+        await ctrl1.loadAll();
+        await ctrl1.completeSetup(accounts);
+        await ctrl1.loadAll();
+        final baselineIds =
+            ctrl1.state.journalEntries.map((e) => e.id).toSet();
+
+        await ctrl1.importSmsMessages(
+          rawMessages: const [cbeOutgoingToTb],
+          receivedAtUtc: t0,
+        );
+        final imported = ctrl1.state.smsDrafts.single;
+        expect(imported.hasUserReviewEdit, isFalse);
+        expect(imported.hasUserAccountEdit, isFalse);
+
+        // User explicitly selects another account & type
+        final edited = await repo1.updateSmsDraftReview(
+          draftId: imported.id,
+          suggestedType: SmsSuggestedTransactionType.expense,
+          suggestedAccountId: 'acc-tb-primary',
+        );
+        expect(edited.hasUserReviewEdit, isTrue);
+        expect(edited.hasUserAccountEdit, isTrue);
+        expect(edited.suggestedAccountId, 'acc-tb-primary');
+        await db1.close();
+
+        // Reopen DB: repair preserves user-confirmed type and account
+        final db2 = AppDatabase(NativeDatabase(dbFile));
+        await db2.ensureInitialized();
+        final repo2 = DriftFinanceRepository(db2);
+        final ctrl2 = FinanceController(repository: repo2);
+        await ctrl2.loadAll();
+        final reopened = ctrl2.state.smsDrafts.single;
+        expect(reopened.hasUserReviewEdit, isTrue);
+        expect(reopened.hasUserAccountEdit, isTrue);
+        expect(reopened.suggestedType, SmsSuggestedTransactionType.expense);
+        expect(reopened.suggestedAccountId, 'acc-tb-primary');
+
+        // Explicitly clearing suggestedAccountId is also preserved across repair
+        final cleared = await repo2.updateSmsDraftReview(
+          draftId: reopened.id,
+          clearSuggestedAccountId: true,
+        );
+        expect(cleared.hasUserAccountEdit, isTrue);
+        expect(cleared.suggestedAccountId, isNull);
+        final afterClearRepair = FinanceSmsParsers.repairExistingSmsDraft(
+          cleared,
+          accounts: accounts,
+          nowUtc: t1.add(const Duration(minutes: 10)),
+        );
+        expect(afterClearRepair.draft.suggestedAccountId, isNull);
+
+        // Archived user-selected account still recovers gracefully
+        final restoredUserAcc = await repo2.updateSmsDraftReview(
+          draftId: reopened.id,
+          suggestedAccountId: 'acc-tb-primary',
+        );
+        final archivedAccounts = accounts
+            .map(
+              (a) =>
+                  a.id == 'acc-tb-primary' ? a.copyWith(isArchived: true) : a,
+            )
+            .toList(growable: false);
+        final afterArchiveRepair = FinanceSmsParsers.repairExistingSmsDraft(
+          restoredUserAcc,
+          accounts: archivedAccounts,
+          nowUtc: t1.add(const Duration(minutes: 15)),
+        );
+        expect(afterArchiveRepair.draft.suggestedAccountId, 'acc-cbe-4321');
+        expect(
+          ctrl2.state.journalEntries.where((e) => !baselineIds.contains(e.id)),
+          isEmpty,
+        );
+
+        await db2.close();
+      } finally {
+        await tempDir.delete(recursive: true);
+      }
+    });
+  });
 }

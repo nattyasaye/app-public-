@@ -534,6 +534,8 @@ class FinanceSmsDraftModel {
   final int? reviewedFeeCents;
   final String? approvedEntryId;
   final List<String>? approvedEntryIds;
+  final bool hasUserReviewEdit;
+  final bool hasUserAccountEdit;
   final String rawSmsText;
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -583,6 +585,8 @@ class FinanceSmsDraftModel {
     this.reviewedFeeCents,
     this.approvedEntryId,
     this.approvedEntryIds,
+    this.hasUserReviewEdit = false,
+    this.hasUserAccountEdit = false,
     required this.rawSmsText,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -625,6 +629,35 @@ class FinanceSmsDraftModel {
 
   bool get isClassificationValidForDirection =>
       effectiveClassification.isAllowedForDirection(direction);
+
+  /// Returns `true` only when a user has explicitly saved review metadata on
+  /// this draft (never inferred from `updatedAt != createdAt`, which automatic
+  /// parser repairs also update).
+  bool get hasExplicitUserReviewEdit =>
+      hasUserReviewEdit ||
+      hasUserAccountEdit ||
+      (reviewedClassification != null &&
+          reviewedClassification != SmsApprovalClassification.unknown) ||
+      (reviewedPartyId != null && reviewedPartyId!.trim().isNotEmpty) ||
+      (reviewedDueDate != null && reviewedDueDate!.trim().isNotEmpty) ||
+      (reviewedDebtId != null && reviewedDebtId!.trim().isNotEmpty) ||
+      (reviewedDebtAllocationStrategy != null &&
+          reviewedDebtAllocationStrategy!.trim().isNotEmpty) ||
+      (reviewedManualDebtAllocations != null &&
+          reviewedManualDebtAllocations!.isNotEmpty) ||
+      (reviewedDestinationAccountId != null &&
+          reviewedDestinationAccountId!.trim().isNotEmpty) ||
+      (reviewedFeeCategoryId != null &&
+          reviewedFeeCategoryId!.trim().isNotEmpty) ||
+      (reviewedOccurrenceDateIso != null &&
+          reviewedOccurrenceDateIso!.trim().isNotEmpty) ||
+      (reviewedDescription != null &&
+          reviewedDescription!.trim().isNotEmpty) ||
+      (reviewedPayee != null && reviewedPayee!.trim().isNotEmpty) ||
+      (reviewedSplitAllocations != null &&
+          reviewedSplitAllocations!.isNotEmpty) ||
+      reviewedPrincipalCents != null ||
+      reviewedFeeCents != null;
 
   SmsDateSource get dateSource {
     if (transactionDateIso != null &&
@@ -715,6 +748,8 @@ class FinanceSmsDraftModel {
     bool clearReviewedFeeCents = false,
     String? approvedEntryId,
     List<String>? approvedEntryIds,
+    bool? hasUserReviewEdit,
+    bool? hasUserAccountEdit,
     String? parseNotes,
     bool clearParseNotes = false,
     DateTime? updatedAt,
@@ -800,6 +835,8 @@ class FinanceSmsDraftModel {
           : (reviewedFeeCents ?? this.reviewedFeeCents),
       approvedEntryId: approvedEntryId ?? this.approvedEntryId,
       approvedEntryIds: approvedEntryIds ?? this.approvedEntryIds,
+      hasUserReviewEdit: hasUserReviewEdit ?? this.hasUserReviewEdit,
+      hasUserAccountEdit: hasUserAccountEdit ?? this.hasUserAccountEdit,
       rawSmsText: rawSmsText,
       createdAt: createdAt,
       updatedAt: updatedAt ?? EthiopiaClock.nowUtc(),
