@@ -21,9 +21,9 @@ import 'calendar_header_controls.dart';
 import 'calendar_month_grid.dart';
 import 'calendar_week_view.dart';
 
-/// Stateless loaded workspace body for `CalendarView`, rendering the compact
-/// C1.2 header, collapsible search bar, active-filter strip, slim view-mode
-/// switcher, and active Month/Week/Day/Agenda (or unified Search) content.
+/// Stateless loaded workspace body for `CalendarView`, rendering the unified
+/// Stage 3.1 top bar, collapsible search bar, active-filter strip, slim
+/// view-mode switcher, and active Month/Week/Day/Agenda (or unified Search) content.
 class CalendarWorkspaceContent extends StatelessWidget {
   final CalendarModuleState calendarState;
   final String viewMode;
@@ -39,10 +39,13 @@ class CalendarWorkspaceContent extends StatelessWidget {
   final List<TaskEntity> allTasks;
   final List<NoteEntity>? notes;
   final DailyRhythmState? rhythmState;
+  final bool showInlineWorkspaceActions;
   final VoidCallback onOpenMonthYearJump;
   final VoidCallback onOpenToday;
   final VoidCallback onToggleSearch;
   final VoidCallback onOpenOptions;
+  final VoidCallback? onOpenQuickCapture;
+  final VoidCallback? onOpenMore;
   final VoidCallback onClearCategoryFilter;
   final ValueChanged<int> onNavigateMonth;
   final VoidCallback onRequestNotificationPermission;
@@ -90,10 +93,13 @@ class CalendarWorkspaceContent extends StatelessWidget {
     required this.allTasks,
     this.notes,
     this.rhythmState,
+    this.showInlineWorkspaceActions = false,
     required this.onOpenMonthYearJump,
     required this.onOpenToday,
     required this.onToggleSearch,
     required this.onOpenOptions,
+    this.onOpenQuickCapture,
+    this.onOpenMore,
     required this.onClearCategoryFilter,
     required this.onNavigateMonth,
     required this.onRequestNotificationPermission,
@@ -196,53 +202,74 @@ class CalendarWorkspaceContent extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            SharedDesignTokens.spacingMd,
-            SharedDesignTokens.spacingXs,
-            SharedDesignTokens.spacingMd,
-            SharedDesignTokens.spacingXs,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              CalendarMonthHeaderBar(
-                monthGrid: monthGrid,
-                primarySystem: primarySystem,
-                isSearchActive: isSearchExpanded || hasActiveSearchQuery,
-                hasActiveCategoryFilter: effectiveCategoryFilter != 'all',
-                onOpenMonthYearJump: onOpenMonthYearJump,
-                onOpenToday: onOpenToday,
-                onToggleSearch: onToggleSearch,
-                onOpenOptions: onOpenOptions,
+        Material(
+          color: semantic.canvas,
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                SharedDesignTokens.spacingCompact,
+                SharedDesignTokens.spacingXs,
+                SharedDesignTokens.spacingXs,
+                SharedDesignTokens.spacingXs,
               ),
-              CalendarAnimatedSearchReveal(
-                isVisible: showHeaderSearchBar,
-                child: Padding(
-                  padding: const EdgeInsets.only(
-                    top: SharedDesignTokens.spacingXs,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  CalendarMonthHeaderBar(
+                    monthGrid: monthGrid,
+                    primarySystem: primarySystem,
+                    isSearchActive: isSearchExpanded || hasActiveSearchQuery,
+                    hasActiveCategoryFilter: effectiveCategoryFilter != 'all',
+                    showInlineWorkspaceActions: showInlineWorkspaceActions,
+                    onOpenMonthYearJump: onOpenMonthYearJump,
+                    onOpenToday: onOpenToday,
+                    onToggleSearch: onToggleSearch,
+                    onAddEvent: () => onAddEvent(),
+                    onOpenOptions: onOpenOptions,
+                    onOpenQuickCapture: onOpenQuickCapture,
+                    onOpenMore: onOpenMore,
                   ),
-                  child: CalendarSearchBar(
-                    controller: searchController,
-                    focusNode: searchFocusNode,
-                    autofocus: isSearchExpanded && !hasActiveSearchQuery,
-                    onChanged: onSearchChanged,
-                    onCleared: onClearSearch,
-                    onCancelled: onCancelSearch,
+                  CalendarAnimatedSearchReveal(
+                    isVisible: showHeaderSearchBar,
+                    child: Padding(
+                      padding: const EdgeInsets.only(
+                        top: SharedDesignTokens.spacingXs,
+                        right: SharedDesignTokens.spacingSm,
+                      ),
+                      child: CalendarSearchBar(
+                        controller: searchController,
+                        focusNode: searchFocusNode,
+                        autofocus: isSearchExpanded && !hasActiveSearchQuery,
+                        onChanged: onSearchChanged,
+                        onCleared: onClearSearch,
+                        onCancelled: onCancelSearch,
+                      ),
+                    ),
                   ),
-                ),
+                  const SizedBox(height: SharedDesignTokens.spacingXs),
+                  Padding(
+                    padding: const EdgeInsets.only(
+                      right: SharedDesignTokens.spacingSm,
+                    ),
+                    child: CalendarViewModeSwitcher(
+                      viewMode: viewMode,
+                      onSelectViewMode: onSelectViewMode,
+                    ),
+                  ),
+                  if (effectiveCategoryFilter != 'all')
+                    Padding(
+                      padding: const EdgeInsets.only(
+                        right: SharedDesignTokens.spacingSm,
+                      ),
+                      child: CalendarActiveFilterStrip(
+                        categoryLabel: selectedCategoryLabel,
+                        onClear: onClearCategoryFilter,
+                      ),
+                    ),
+                ],
               ),
-              const SizedBox(height: SharedDesignTokens.spacingXs),
-              CalendarViewModeSwitcher(
-                viewMode: viewMode,
-                onSelectViewMode: onSelectViewMode,
-              ),
-              if (effectiveCategoryFilter != 'all')
-                CalendarActiveFilterStrip(
-                  categoryLabel: selectedCategoryLabel,
-                  onClear: onClearCategoryFilter,
-                ),
-            ],
+            ),
           ),
         ),
         Divider(
@@ -346,7 +373,6 @@ class CalendarWorkspaceContent extends StatelessWidget {
                     effectiveCategoryFilter: effectiveCategoryFilter,
                     rhythmSummary: rhythmSummary,
                     densityMode: calendarState.monthDensityMode,
-                    onSelectDensityMode: onSelectDensityMode,
                     onSelectDate: onSelectDate,
                     onNavigateMonth: onNavigateMonth,
                     onEditEvent: onEditEvent,

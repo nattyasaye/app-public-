@@ -8,13 +8,16 @@ import '../../../domain/calendar/calendar_view_helpers.dart';
 import '../shared_ui_widgets.dart';
 import 'calendar_month_density_widgets.dart';
 
-/// Opens the restrained Calendar options & filters bottom sheet grouping
-/// existing Gregorian/Ethiopian selection and category filter controls.
+/// Opens the consolidated Calendar options & filters bottom sheet grouping
+/// calendar system selection, Month view density, category filters, and
+/// (when moved off the compact top bar) workspace shortcuts.
 Future<void> showCalendarOptionsSheet({
   required BuildContext context,
   required CalendarController calendarController,
   required String categoryFilter,
   required ValueChanged<String> onSelectCategoryFilter,
+  VoidCallback? onOpenQuickCapture,
+  VoidCallback? onOpenMore,
 }) async {
   await showDaywellSheet<void>(
     context: context,
@@ -35,6 +38,8 @@ Future<void> showCalendarOptionsSheet({
               ? categoryFilter
               : 'all';
           final isEth = primarySystem == CalendarSystem.ethiopian;
+          final hasWorkspaceShortcuts =
+              onOpenQuickCapture != null || onOpenMore != null;
 
           return SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(
@@ -166,6 +171,46 @@ Future<void> showCalendarOptionsSheet({
                       ),
                   ],
                 ),
+                if (hasWorkspaceShortcuts) ...[
+                  const SizedBox(height: SharedDesignTokens.spacingMd),
+                  DaywellGroupedSection(
+                    title: 'Workspace',
+                    children: [
+                      if (onOpenQuickCapture != null)
+                        DaywellListRow(
+                          key: const ValueKey<String>(
+                            'calendar_options_quick_capture',
+                          ),
+                          leadingIcon: DaywellIcons.quickCapture,
+                          leadingIconColor: colorScheme.primary,
+                          title: 'Quick Capture',
+                          subtitle: 'Capture a task, note, or expense',
+                          semanticLabel: 'Open Quick Capture',
+                          showChevron: true,
+                          onTap: () {
+                            Navigator.of(sheetContext).pop();
+                            onOpenQuickCapture.call();
+                          },
+                        ),
+                      if (onOpenMore != null)
+                        DaywellListRow(
+                          key: const ValueKey<String>(
+                            'calendar_options_more_settings',
+                          ),
+                          leadingIcon: DaywellIcons.navMoreSelected,
+                          leadingIconColor: semantic.textSecondary,
+                          title: 'More & Settings',
+                          subtitle: 'Appearance, backup, and app settings',
+                          semanticLabel: 'Open More and Settings',
+                          showChevron: true,
+                          onTap: () {
+                            Navigator.of(sheetContext).pop();
+                            onOpenMore.call();
+                          },
+                        ),
+                    ],
+                  ),
+                ],
               ],
             ),
           );

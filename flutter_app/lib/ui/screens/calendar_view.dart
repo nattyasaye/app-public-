@@ -15,6 +15,7 @@ import '../../domain/tasks/task_models.dart';
 import '../shell/daywell_shell_routes.dart';
 import '../widgets/calendar/calendar_agenda_range_helper.dart';
 import '../widgets/calendar/calendar_event_form_sheet.dart';
+import '../widgets/calendar/calendar_header_controls.dart';
 import '../widgets/calendar/calendar_month_year_jump_dialog.dart';
 import '../widgets/calendar/calendar_options_sheet.dart';
 import '../widgets/calendar/calendar_style_helpers.dart';
@@ -595,7 +596,7 @@ class _CalendarViewState extends State<CalendarView> {
     );
   }
 
-  Future<void> _openOptionsSheet() {
+  Future<void> _openOptionsSheet({required bool includeWorkspaceShortcuts}) {
     return showCalendarOptionsSheet(
       context: context,
       calendarController: widget.calendarController,
@@ -610,6 +611,9 @@ class _CalendarViewState extends State<CalendarView> {
           unawaited(_runRepositorySearch(_searchQuery));
         }
       },
+      onOpenQuickCapture:
+          includeWorkspaceShortcuts ? widget.onOpenQuickCapture : null,
+      onOpenMore: includeWorkspaceShortcuts ? widget.onOpenMore : null,
     );
   }
 
@@ -637,139 +641,161 @@ class _CalendarViewState extends State<CalendarView> {
       if (widget.notesController != null) widget.notesController!,
     ]);
 
-    return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: 52,
-        title: const Text('Calendar'),
-        actions: [
-          DaywellIconButton(
-            icon: Icons.add,
-            tooltip: 'Add Event',
-            semanticLabel: 'Add Calendar Event',
-            onPressed: () => unawaited(_openEventForm()),
-          ),
-          if (widget.onOpenQuickCapture != null)
-            DaywellIconButton(
-              icon: Icons.flash_on_rounded,
-              tooltip: 'Quick Capture',
-              semanticLabel: 'Open Quick Capture',
-              foregroundColor: Theme.of(context).colorScheme.primary,
-              onPressed: widget.onOpenQuickCapture,
-            ),
-          if (widget.onOpenMore != null)
-            DaywellIconButton(
-              icon: Icons.tune_rounded,
-              tooltip: 'More & Settings',
-              semanticLabel: 'Open More and Settings',
-              onPressed: widget.onOpenMore,
-            ),
-        ],
-      ),
-      body: ListenableBuilder(
-        listenable: mergeListenable,
-        builder: (BuildContext context, Widget? _) {
-          final calendarState = widget.calendarController.state;
-          if (calendarState.isLoading) {
-            return const DaywellContentState(
-              status: DaywellContentStatus.loading,
-              loadingLabel: 'Loading calendar events...',
-              statePadding: EdgeInsets.all(SharedDesignTokens.spacingLg),
-            );
-          }
-          final errorMessage = calendarState.errorMessage;
-          if (errorMessage != null && errorMessage.trim().isNotEmpty) {
-            return Center(
-              child: DaywellContentState(
-                status: DaywellContentStatus.error,
-                errorTitle: 'Unable to load calendar events',
-                errorMessage: errorMessage,
-                retryLabel: 'Retry',
-                onRetry: () => unawaited(widget.calendarController.loadAll()),
-                statePadding:
-                    const EdgeInsets.all(SharedDesignTokens.spacingLg),
-              ),
-            );
-          }
+    return ListenableBuilder(
+      listenable: mergeListenable,
+      builder: (BuildContext context, Widget? _) {
+        final calendarState = widget.calendarController.state;
+        final errorMessage = calendarState.errorMessage;
+        final isLoaded = !calendarState.isLoading &&
+            (errorMessage == null || errorMessage.trim().isEmpty);
 
-          final tasksCtrl = widget.tasksController;
-          final rhythmCtrl = widget.dailyRhythmController;
-          return CalendarWorkspaceContent(
-            calendarState: calendarState,
-            viewMode: _currentViewMode,
-            displayedMonth: _displayedMonth,
-            agendaAnchorDate: _agendaAnchorDate,
-            tickerWindowStartDate: _tickerWindowStartDate,
-            agendaScrollToDateNonce: _agendaScrollNonce,
-            categoryFilter: _categoryFilter,
-            isSearchExpanded: _isSearchExpanded,
-            searchController: _searchController,
-            searchFocusNode: _searchFocusNode,
-            searchQuery: _searchQuery,
-            allTasks: tasksCtrl?.state.tasks ?? const <TaskEntity>[],
-            notes: widget.notesController?.state.notes,
-            rhythmState: rhythmCtrl?.state,
-            onOpenMonthYearJump: () => unawaited(_openMonthYearJumpDialog()),
-            onOpenToday: _jumpToToday,
-            onToggleSearch: _toggleSearch,
-            onOpenOptions: () => unawaited(_openOptionsSheet()),
-            onClearCategoryFilter: () {
-              setState(() => _categoryFilter = 'all');
-              if (_searchQuery.trim().isNotEmpty) {
-                setState(() {
-                  _isSearchLoading = true;
-                  _searchErrorMessage = null;
-                });
-                unawaited(_runRepositorySearch(_searchQuery));
-              }
-            },
-            onNavigateMonth: _navigateMonth,
-            onRequestNotificationPermission: () => unawaited(
-              widget.calendarController.requestNotificationPermission(),
-            ),
-            onClearReminderNotice:
-                widget.calendarController.clearReminderNotice,
-            onSelectViewMode: _setViewMode,
-            onSelectDensityMode: widget.calendarController.setMonthDensityMode,
-            onSelectDate: widget.calendarController.setSelectedCalendarDate,
-            onTickerSelectDate: _handleTickerSelectDate,
-            onStepTickerWindow: _handleStepTickerWindow,
-            onAgendaVisibleDateChanged: _handleAgendaVisibleDateChanged,
-            onStepWeek: _stepWeek,
-            onStepDay: _stepDay,
-            onSearchChanged: _handleSearchChanged,
-            onClearSearch: _clearSearch,
-            onCancelSearch: _cancelSearch,
-            onAgendaAnchorChanged: (anchor) =>
-                setState(() => _agendaAnchorDate = anchor),
-            onEditEvent: (ev) => unawaited(_openEventForm(existing: ev)),
-            onAddEvent: ({CalendarDate? initialDate}) =>
-                unawaited(_openEventForm(initialDate: initialDate)),
-            onOpenTasks: widget.onOpenTasks,
-            onOpenTask: widget.onOpenTask,
-            searchEventResults: _searchEventResults,
-            isSearchLoading: _isSearchLoading,
-            searchErrorMessage: _searchErrorMessage,
-            onRetrySearch: _retrySearch,
-            onSelectSearchEvent: _handleSelectSearchEvent,
-            onSelectSearchTask:
-                widget.onOpenTask != null ? _handleSelectSearchTask : null,
-            onToggleTask: tasksCtrl != null
-                ? (TaskEntity task) => unawaited(
-                      toggleCalendarTaskWithUndo(
-                        context: context,
-                        task: task,
-                        tasksController: tasksCtrl,
-                        projectsController: widget.projectsController,
-                        isMounted: () => mounted,
+        return Scaffold(
+          appBar: isLoaded
+              ? null
+              : AppBar(
+                  toolbarHeight: 52,
+                  title: const Text('Calendar'),
+                  actions: [
+                    if (widget.onOpenQuickCapture != null)
+                      DaywellIconButton(
+                        icon: DaywellIcons.quickCapture,
+                        tooltip: 'Quick Capture',
+                        semanticLabel: 'Open Quick Capture',
+                        foregroundColor: Theme.of(context).colorScheme.primary,
+                        onPressed: widget.onOpenQuickCapture,
                       ),
-                    )
-                : null,
-            onRetryRhythm: rhythmCtrl != null
-                ? () => unawaited(rhythmCtrl.loadAll())
-                : null,
-          );
-        },
-      ),
+                    if (widget.onOpenMore != null)
+                      DaywellIconButton(
+                        icon: DaywellIcons.navMoreSelected,
+                        tooltip: 'More & Settings',
+                        semanticLabel: 'Open More and Settings',
+                        onPressed: widget.onOpenMore,
+                      ),
+                  ],
+                ),
+          body: Builder(
+            builder: (BuildContext context) {
+              if (calendarState.isLoading) {
+                return const DaywellContentState(
+                  status: DaywellContentStatus.loading,
+                  loadingLabel: 'Loading calendar events...',
+                  statePadding: EdgeInsets.all(SharedDesignTokens.spacingLg),
+                );
+              }
+              if (errorMessage != null && errorMessage.trim().isNotEmpty) {
+                return Center(
+                  child: DaywellContentState(
+                    status: DaywellContentStatus.error,
+                    errorTitle: 'Unable to load calendar events',
+                    errorMessage: errorMessage,
+                    retryLabel: 'Retry',
+                    onRetry: () =>
+                        unawaited(widget.calendarController.loadAll()),
+                    statePadding:
+                        const EdgeInsets.all(SharedDesignTokens.spacingLg),
+                  ),
+                );
+              }
+
+              final tasksCtrl = widget.tasksController;
+              final rhythmCtrl = widget.dailyRhythmController;
+              return LayoutBuilder(
+                builder: (BuildContext context, BoxConstraints constraints) {
+                  final showInlineWorkspaceActions = constraints.maxWidth >=
+                      CalendarMonthHeaderBar.wideViewportBreakpoint;
+                  return CalendarWorkspaceContent(
+                    calendarState: calendarState,
+                    viewMode: _currentViewMode,
+                    displayedMonth: _displayedMonth,
+                    agendaAnchorDate: _agendaAnchorDate,
+                    tickerWindowStartDate: _tickerWindowStartDate,
+                    agendaScrollToDateNonce: _agendaScrollNonce,
+                    categoryFilter: _categoryFilter,
+                    isSearchExpanded: _isSearchExpanded,
+                    searchController: _searchController,
+                    searchFocusNode: _searchFocusNode,
+                    searchQuery: _searchQuery,
+                    allTasks: tasksCtrl?.state.tasks ?? const <TaskEntity>[],
+                    notes: widget.notesController?.state.notes,
+                    rhythmState: rhythmCtrl?.state,
+                    showInlineWorkspaceActions: showInlineWorkspaceActions,
+                    onOpenMonthYearJump: () =>
+                        unawaited(_openMonthYearJumpDialog()),
+                    onOpenToday: _jumpToToday,
+                    onToggleSearch: _toggleSearch,
+                    onOpenOptions: () => unawaited(
+                      _openOptionsSheet(
+                        includeWorkspaceShortcuts: !showInlineWorkspaceActions,
+                      ),
+                    ),
+                    onOpenQuickCapture: widget.onOpenQuickCapture,
+                    onOpenMore: widget.onOpenMore,
+                    onClearCategoryFilter: () {
+                      setState(() => _categoryFilter = 'all');
+                      if (_searchQuery.trim().isNotEmpty) {
+                        setState(() {
+                          _isSearchLoading = true;
+                          _searchErrorMessage = null;
+                        });
+                        unawaited(_runRepositorySearch(_searchQuery));
+                      }
+                    },
+                    onNavigateMonth: _navigateMonth,
+                    onRequestNotificationPermission: () => unawaited(
+                      widget.calendarController.requestNotificationPermission(),
+                    ),
+                    onClearReminderNotice:
+                        widget.calendarController.clearReminderNotice,
+                    onSelectViewMode: _setViewMode,
+                    onSelectDensityMode:
+                        widget.calendarController.setMonthDensityMode,
+                    onSelectDate:
+                        widget.calendarController.setSelectedCalendarDate,
+                    onTickerSelectDate: _handleTickerSelectDate,
+                    onStepTickerWindow: _handleStepTickerWindow,
+                    onAgendaVisibleDateChanged: _handleAgendaVisibleDateChanged,
+                    onStepWeek: _stepWeek,
+                    onStepDay: _stepDay,
+                    onSearchChanged: _handleSearchChanged,
+                    onClearSearch: _clearSearch,
+                    onCancelSearch: _cancelSearch,
+                    onAgendaAnchorChanged: (anchor) =>
+                        setState(() => _agendaAnchorDate = anchor),
+                    onEditEvent: (ev) =>
+                        unawaited(_openEventForm(existing: ev)),
+                    onAddEvent: ({CalendarDate? initialDate}) =>
+                        unawaited(_openEventForm(initialDate: initialDate)),
+                    onOpenTasks: widget.onOpenTasks,
+                    onOpenTask: widget.onOpenTask,
+                    searchEventResults: _searchEventResults,
+                    isSearchLoading: _isSearchLoading,
+                    searchErrorMessage: _searchErrorMessage,
+                    onRetrySearch: _retrySearch,
+                    onSelectSearchEvent: _handleSelectSearchEvent,
+                    onSelectSearchTask: widget.onOpenTask != null
+                        ? _handleSelectSearchTask
+                        : null,
+                    onToggleTask: tasksCtrl != null
+                        ? (TaskEntity task) => unawaited(
+                              toggleCalendarTaskWithUndo(
+                                context: context,
+                                task: task,
+                                tasksController: tasksCtrl,
+                                projectsController: widget.projectsController,
+                                isMounted: () => mounted,
+                              ),
+                            )
+                        : null,
+                    onRetryRhythm: rhythmCtrl != null
+                        ? () => unawaited(rhythmCtrl.loadAll())
+                        : null,
+                  );
+                },
+              );
+            },
+          ),
+        );
+      },
     );
   }
 }

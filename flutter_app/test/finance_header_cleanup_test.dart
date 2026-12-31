@@ -21,6 +21,7 @@ import 'package:personal_management_app/ui/screens/more_view.dart';
 import 'package:personal_management_app/ui/screens/notes_view.dart';
 import 'package:personal_management_app/ui/screens/tasks_view.dart';
 import 'package:personal_management_app/ui/shell/daywell_shell_routes.dart';
+import 'package:personal_management_app/ui/widgets/calendar/calendar_header_controls.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_phone_navigation.dart';
 import 'package:personal_management_app/ui/widgets/finance/finance_workspace_nav_panel.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
@@ -604,22 +605,28 @@ void main() {
           findsOneWidget,
         );
 
-        // Calendar
+        // Calendar (Stage 3.1 single top bar consolidates Quick Capture and
+        // More & Settings inside Calendar Options on <600dp phones)
         await tapBottomTab('Calendar');
         expect(
           find.descendant(
             of: find.byType(CalendarView),
-            matching: find.byTooltip('Quick Capture'),
+            matching: find.byTooltip('Add Event'),
           ),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(CalendarMonthHeaderBar.optionsButtonKey));
+        await _settle(tester);
+        expect(
+          find.byKey(const ValueKey<String>('calendar_options_quick_capture')),
           findsOneWidget,
         );
         expect(
-          find.descendant(
-            of: find.byType(CalendarView),
-            matching: find.byTooltip('More & Settings'),
-          ),
+          find.byKey(const ValueKey<String>('calendar_options_more_settings')),
           findsOneWidget,
         );
+        await tester.tap(find.byTooltip('Close options'));
+        await _settle(tester);
 
         // Notes
         await tapBottomTab('Notes');

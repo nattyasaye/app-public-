@@ -230,11 +230,9 @@ class CalendarStackedMonthCell extends StatelessWidget {
       fontWeight: FontWeight.w700,
       height: 1.1,
     );
-    final secondaryTextStyle = textTheme.labelSmall?.copyWith(
-      fontSize: 9.5,
-      height: 1.1,
+    final secondaryTextStyle = DaywellTypography.caption2(
       color: isSelected ? fgColor.withValues(alpha: 0.85) : semantic.textMuted,
-    );
+    ).copyWith(height: 1.1);
     final dayFontSize = dayTextStyle?.fontSize ?? 11.0;
     final dayTracking = dayTextStyle?.letterSpacing ?? 0.2;
     final minRowWidth = (dayFontSize + dayTracking) * 2.1 * textScale +
@@ -382,13 +380,13 @@ class CalendarStackedMonthCell extends StatelessWidget {
                     '+${slice.overflowCount}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: textTheme.labelSmall?.copyWith(
-                      fontSize: 9.5,
-                      height: 1.05,
-                      fontWeight: FontWeight.w700,
+                    style: DaywellTypography.caption2(
                       color: isSelected
                           ? colorScheme.onPrimary
                           : colorScheme.primary,
+                    ).copyWith(
+                      height: 1.05,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
@@ -415,7 +413,6 @@ class _StackedItemPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final semantic = context.daywellColors;
     final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
     final accent = item.isEvent
         ? calendarCategoryAccentColor(
             context,
@@ -452,11 +449,9 @@ class _StackedItemPill extends StatelessWidget {
             item.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: textTheme.labelSmall?.copyWith(
-              fontSize: isWideLayout ? 10.5 : 9.5,
+            style: DaywellTypography.caption2(color: pillFg).copyWith(
               height: 1.1,
               fontWeight: FontWeight.w600,
-              color: pillFg,
               decoration:
                   item.isCompletedTask ? TextDecoration.lineThrough : null,
             ),
@@ -658,13 +653,15 @@ class _MonthListDayRow extends StatelessWidget {
                     children: [
                       Text(
                         cell.date.shortEnglishWeekdayName.toUpperCase(),
-                        style: textTheme.labelSmall?.copyWith(
-                          fontSize: 9.5,
-                          height: 1.05,
-                          fontWeight: FontWeight.w700,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: DaywellTypography.caption2(
                           color: isSelected
                               ? dateBadgeFg.withValues(alpha: 0.9)
                               : semantic.textMuted,
+                        ).copyWith(
+                          height: 1.05,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                       Text(

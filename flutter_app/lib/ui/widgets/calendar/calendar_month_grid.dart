@@ -334,8 +334,7 @@ class CalendarMonthGridCard extends StatelessWidget {
                                           secondaryLabel,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: textTheme.labelSmall?.copyWith(
-                                            fontSize: 10,
+                                          style: DaywellTypography.caption2(
                                             color: isSelected
                                                 ? fgColor
                                                 : semantic.textMuted,

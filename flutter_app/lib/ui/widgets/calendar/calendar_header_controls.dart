@@ -6,27 +6,40 @@ import '../../../core/theme/daywell_theme.dart';
 import '../../../domain/calendar/calendar_view_helpers.dart';
 import '../shared_ui_widgets.dart';
 
-/// Compact Stage C1.2 Calendar header featuring a tappable Month/Year jump
-/// title, active calendar-system cue, Today shortcut, Search toggle, and
-/// discreet Options/Filter button.
+/// Unified Stage 3.1 Calendar top bar featuring a tappable Month/Year jump
+/// title, active calendar-system cue, Today shortcut, Search toggle, Add Event
+/// action, distinct Options trigger, and wide-layout-only workspace shortcuts.
 class CalendarMonthHeaderBar extends StatelessWidget {
+  static const double wideViewportBreakpoint = 600.0;
+  static const double compactTodayInnerWidth = 328.0;
+
   static const ValueKey<String> monthJumpButtonKey =
       ValueKey<String>('calendar_header_month_jump_button');
   static const ValueKey<String> todayButtonKey =
       ValueKey<String>('calendar_header_today_button');
   static const ValueKey<String> searchButtonKey =
       ValueKey<String>('calendar_header_search_button');
+  static const ValueKey<String> addEventButtonKey =
+      ValueKey<String>('calendar_header_add_event_button');
   static const ValueKey<String> optionsButtonKey =
       ValueKey<String>('calendar_header_options_button');
+  static const ValueKey<String> quickCaptureButtonKey =
+      ValueKey<String>('calendar_header_quick_capture_button');
+  static const ValueKey<String> moreButtonKey =
+      ValueKey<String>('calendar_header_more_button');
 
   final CalendarMonthGrid monthGrid;
   final CalendarSystem primarySystem;
   final bool isSearchActive;
   final bool hasActiveCategoryFilter;
+  final bool showInlineWorkspaceActions;
   final VoidCallback onOpenMonthYearJump;
   final VoidCallback onOpenToday;
   final VoidCallback onToggleSearch;
+  final VoidCallback? onAddEvent;
   final VoidCallback onOpenOptions;
+  final VoidCallback? onOpenQuickCapture;
+  final VoidCallback? onOpenMore;
 
   const CalendarMonthHeaderBar({
     super.key,
@@ -34,10 +47,14 @@ class CalendarMonthHeaderBar extends StatelessWidget {
     required this.primarySystem,
     this.isSearchActive = false,
     this.hasActiveCategoryFilter = false,
+    this.showInlineWorkspaceActions = false,
     required this.onOpenMonthYearJump,
     required this.onOpenToday,
     required this.onToggleSearch,
+    this.onAddEvent,
     required this.onOpenOptions,
+    this.onOpenQuickCapture,
+    this.onOpenMore,
   });
 
   @override
@@ -53,10 +70,11 @@ class CalendarMonthHeaderBar extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        // CalendarWorkspaceContent applies spacingMd (16dp) horizontal padding
-        // on each side, so a 340dp viewport yields 308dp inner maxWidth.
+        // CalendarWorkspaceContent applies 12dp left / 4dp right padding,
+        // so 320dp viewport yields 304dp inner width (compact Today icon) and
+        // 360dp viewport yields 344dp inner width (text Today button at 1.0x).
         final useCompactTodayIcon =
-            constraints.maxWidth < 308.0 || textScale >= 1.4;
+            constraints.maxWidth < compactTodayInnerWidth || textScale >= 1.4;
         final monthTitle = CalendarViewHelpers.formatMonthHeaderPrimary(
           monthGrid,
         );
@@ -159,13 +177,22 @@ class CalendarMonthHeaderBar extends StatelessWidget {
                   isSearchActive ? colorScheme.primary : semantic.textSecondary,
               onPressed: onToggleSearch,
             ),
+            if (onAddEvent != null)
+              DaywellIconButton(
+                key: addEventButtonKey,
+                icon: DaywellIcons.add,
+                tooltip: 'Add Event',
+                semanticLabel: 'Add Calendar Event',
+                foregroundColor: colorScheme.primary,
+                onPressed: onAddEvent,
+              ),
             Stack(
               clipBehavior: Clip.none,
               alignment: Alignment.center,
               children: [
                 DaywellIconButton(
                   key: optionsButtonKey,
-                  icon: DaywellIcons.tune,
+                  icon: DaywellIcons.moreActions,
                   tooltip: 'Calendar options & filters',
                   semanticLabel: hasActiveCategoryFilter
                       ? 'Calendar options and filters (filter active)'
@@ -192,6 +219,23 @@ class CalendarMonthHeaderBar extends StatelessWidget {
                   ),
               ],
             ),
+            if (showInlineWorkspaceActions && onOpenQuickCapture != null)
+              DaywellIconButton(
+                key: quickCaptureButtonKey,
+                icon: DaywellIcons.quickCapture,
+                tooltip: 'Quick Capture',
+                semanticLabel: 'Open Quick Capture',
+                foregroundColor: colorScheme.primary,
+                onPressed: onOpenQuickCapture,
+              ),
+            if (showInlineWorkspaceActions && onOpenMore != null)
+              DaywellIconButton(
+                key: moreButtonKey,
+                icon: DaywellIcons.navMoreSelected,
+                tooltip: 'More & Settings',
+                semanticLabel: 'Open More and Settings',
+                onPressed: onOpenMore,
+              ),
           ],
         );
       },

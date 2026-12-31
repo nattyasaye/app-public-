@@ -101,11 +101,9 @@ class CalendarEventCard extends StatelessWidget {
                               : '→ ${multiDay.endDate.gregorianShortMonthName} ${multiDay.endDate.day}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: textTheme.labelSmall?.copyWith(
-                            fontSize: 10,
+                          style: DaywellTypography.caption2(
                             color: colorScheme.primary,
-                            fontWeight: FontWeight.w700,
-                          ),
+                          ).copyWith(fontWeight: FontWeight.w700),
                         ),
                     ],
                   ),

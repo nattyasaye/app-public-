@@ -642,7 +642,17 @@ void main() {
 
         final today = CalendarDate.today();
         final overdueDate = today.addDays(-2);
+        final currentHorizon =
+            fixture.controller.state.effectivePlanningPeriodEnd;
+        // On the last day of the Gregorian month effectivePlanningPeriodEnd
+        // equals today, which would tie Later Rent Reserve with due-today items
+        // and displace Electricity via the amount tie-breaker.
+        final laterDueDate =
+            currentHorizon > today ? currentHorizon : today.addDays(1);
         await tester.runAsync(() async {
+          if (laterDueDate > currentHorizon) {
+            await fixture.controller.setPlanningPeriodEnd(laterDueDate);
+          }
           await fixture.controller.addCommitment(
             CommitmentModel(
               id: 'c-overdue',
@@ -684,7 +694,7 @@ void main() {
               id: 'c-later',
               title: 'Later Rent Reserve',
               amountCents: 500000,
-              dueDate: fixture.controller.state.effectivePlanningPeriodEnd,
+              dueDate: laterDueDate,
               linkedAccountId: 'acc-cbe',
             ),
           );

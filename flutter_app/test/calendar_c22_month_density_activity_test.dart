@@ -607,20 +607,32 @@ void main() {
         await tester.pumpAndSettle();
 
         // Compact is default: Month card, activity legend, rhythm legend,
-        // and no event title pills inside grid cells.
+        // no event title pills inside grid cells, and density control is
+        // consolidated inside Calendar Options (not duplicated inline).
         expect(find.byType(CalendarMonthGridCard), findsOneWidget);
         expect(find.byType(CalendarActivityIntensityLegend), findsOneWidget);
         expect(find.byType(DailyRhythmCalendarLegend), findsOneWidget);
         expect(find.byType(CalendarStackedMonthCell), findsNothing);
         expect(find.byType(CalendarMonthListView), findsNothing);
+        expect(
+          find.byKey(CalendarMonthDensitySelector.controlKey),
+          findsNothing,
+        );
 
-        // Switch to Stacked via inline density selector.
+        // Switch to Stacked via consolidated Options sheet density selector.
+        await tester.tap(find.byKey(CalendarMonthHeaderBar.optionsButtonKey));
+        await tester.pumpAndSettle();
+        final stackedDensityControl = find.byKey(
+          const ValueKey<String>('calendar_options_density_control'),
+        );
         await tester.tap(
           find.descendant(
-            of: find.byKey(CalendarMonthDensitySelector.controlKey),
+            of: stackedDensityControl,
             matching: find.text('Stacked'),
           ),
         );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Close options'));
         await tester.pumpAndSettle();
 
         expect(
@@ -644,12 +656,19 @@ void main() {
         );
 
         // Switch to List mode inside Month view (must NOT switch to Agenda).
+        await tester.tap(find.byKey(CalendarMonthHeaderBar.optionsButtonKey));
+        await tester.pumpAndSettle();
+        final listDensityControl = find.byKey(
+          const ValueKey<String>('calendar_options_density_control'),
+        );
         await tester.tap(
           find.descendant(
-            of: find.byKey(CalendarMonthDensitySelector.controlKey),
+            of: listDensityControl,
             matching: find.text('List'),
           ),
         );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Close options'));
         await tester.pumpAndSettle();
 
         expect(calCtrl.state.monthDensityMode, CalendarMonthDensityMode.list);

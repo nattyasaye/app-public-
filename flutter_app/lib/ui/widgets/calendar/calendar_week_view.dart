@@ -508,9 +508,7 @@ class CalendarWeekView extends StatelessWidget {
                                               secondaryCue,
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
-                                              style: textTheme.labelSmall
-                                                  ?.copyWith(
-                                                fontSize: 10,
+                                              style: DaywellTypography.caption2(
                                                 color: semantic.textMuted,
                                               ),
                                             ),
@@ -518,12 +516,14 @@ class CalendarWeekView extends StatelessWidget {
                                               const SizedBox(height: 2),
                                               Text(
                                                 'TODAY',
-                                                style: textTheme.labelSmall
-                                                    ?.copyWith(
-                                                  fontSize: 9,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style:
+                                                    DaywellTypography.caption2(
+                                                  color: colorScheme.primary,
+                                                ).copyWith(
                                                   letterSpacing: 0.4,
                                                   fontWeight: FontWeight.w800,
-                                                  color: colorScheme.primary,
                                                 ),
                                               ),
                                             ],
@@ -716,15 +716,13 @@ class CalendarWeekView extends StatelessWidget {
                               child: Text(
                                 day.shortEnglishWeekdayName.toUpperCase(),
                                 maxLines: 1,
-                                style: textTheme.labelSmall?.copyWith(
-                                  fontSize: 10,
+                                style: DaywellTypography.caption2(
                                   color: isSelected
                                       ? fgColor.withValues(alpha: 0.85)
                                       : isToday
                                           ? colorScheme.primary
                                           : semantic.textMuted,
-                                  fontWeight: FontWeight.w700,
-                                ),
+                                ).copyWith(fontWeight: FontWeight.w700),
                               ),
                             ),
                             const SizedBox(height: 2),
@@ -754,8 +752,7 @@ class CalendarWeekView extends StatelessWidget {
                               child: Text(
                                 '$secondaryDay',
                                 maxLines: 1,
-                                style: textTheme.labelSmall?.copyWith(
-                                  fontSize: 10,
+                                style: DaywellTypography.caption2(
                                   color: isSelected
                                       ? fgColor.withValues(alpha: 0.85)
                                       : semantic.textMuted,
@@ -1216,8 +1213,7 @@ class CalendarWeekView extends StatelessWidget {
                         : (ev.startTime ?? 'All Day'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: textTheme.labelSmall?.copyWith(
-                      fontSize: 10,
+                    style: DaywellTypography.caption2(
                       color: semantic.textMuted,
                     ),
                   ),
@@ -1235,7 +1231,6 @@ class CalendarWeekView extends StatelessWidget {
     TaskCalendarOccurrence occ,
   ) {
     final semantic = context.daywellColors;
-    final textTheme = Theme.of(context).textTheme;
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: InkWell(
@@ -1275,13 +1270,13 @@ class CalendarWeekView extends StatelessWidget {
                     occ.task.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: textTheme.labelSmall?.copyWith(
-                      fontSize: 10,
-                      decoration:
-                          occ.completed ? TextDecoration.lineThrough : null,
+                    style: DaywellTypography.caption2(
                       color: occ.completed
                           ? semantic.textDisabled
                           : semantic.onInfoContainer,
+                    ).copyWith(
+                      decoration:
+                          occ.completed ? TextDecoration.lineThrough : null,
                     ),
                   ),
                 ),
