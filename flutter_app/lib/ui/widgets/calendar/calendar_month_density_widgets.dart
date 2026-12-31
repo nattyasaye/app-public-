@@ -547,31 +547,35 @@ class CalendarStackedMonthCell extends StatelessWidget {
                           ),
                         ),
                       if (activity.hasLinkedNotes)
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.note_alt_outlined,
-                              size: DaywellIconSize.xs,
-                              color: isSelected
-                                  ? colorScheme.onPrimary
-                                  : semantic.textSecondary,
-                            ),
-                            const SizedBox(width: 1),
-                            Text(
-                              '${activity.linkedNoteCount}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: DaywellTypography.caption2(
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.note_alt_outlined,
+                                size: DaywellIconSize.xs,
                                 color: isSelected
                                     ? colorScheme.onPrimary
                                     : semantic.textSecondary,
-                              ).copyWith(
-                                height: 1.05,
-                                fontWeight: FontWeight.w600,
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 1),
+                              Text(
+                                '${activity.linkedNoteCount}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: DaywellTypography.caption2(
+                                  color: isSelected
+                                      ? colorScheme.onPrimary
+                                      : semantic.textSecondary,
+                                ).copyWith(
+                                  height: 1.05,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                     ],
                   ),

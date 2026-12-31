@@ -298,12 +298,15 @@ void main() {
         expect(find.text('Field Workshop'), findsOneWidget);
         expect(find.text('Day 1 of 3'), findsOneWidget);
 
-        // Switch to Agenda view (C2.1 continuous scrolling agenda with -30d..+60d initial range)
+        // Switch to Agenda view (Stage 4.2 lazy continuous agenda expands
+        // multi-day spans across each active day inside -30d..+60d).
         await tester.tap(find.text('Agenda'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Field Workshop'), findsOneWidget);
+        expect(find.text('Field Workshop'), findsNWidgets(3));
         expect(find.text('Day 1 of 3'), findsOneWidget);
+        expect(find.text('Day 2 of 3'), findsOneWidget);
+        expect(find.text('Day 3 of 3'), findsOneWidget);
         expect(find.text('Old Archived Meeting'), findsNothing);
         expect(find.text('Load earlier (1 earlier)'), findsOneWidget);
 

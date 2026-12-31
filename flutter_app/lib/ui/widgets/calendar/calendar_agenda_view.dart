@@ -128,6 +128,7 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
   late CalendarDate _centerAnchorDate;
   bool _isProgrammaticScroll = false;
   bool _isExpandingBoundary = false;
+  bool _visibleDateSyncScheduled = false;
   int _scrollCommandToken = 0;
   CalendarDate? _lastScrollEmittedDate;
   DateTime? _lastBoundaryLoadAt;
@@ -908,23 +909,42 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
       }
 
       if (!_isSearching && widget.onVisibleDateChanged != null) {
-        final prominent = _resolveProminentVisibleDate(sections);
-        if (prominent != null &&
-            prominent != _lastScrollEmittedDate &&
-            prominent != widget.selectedDate) {
-          _lastScrollEmittedDate = prominent;
-          widget.onVisibleDateChanged!(prominent);
-        }
+        _scheduleVisibleDateSync();
       }
     }
     return false;
+  }
+
+  void _scheduleVisibleDateSync() {
+    if (_visibleDateSyncScheduled) return;
+    _visibleDateSyncScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _visibleDateSyncScheduled = false;
+      if (!mounted ||
+          _isProgrammaticScroll ||
+          _isSearching ||
+          widget.onVisibleDateChanged == null) {
+        return;
+      }
+      final sections =
+          _cachedBuildResult?.sections ?? const <AgendaDaySection>[];
+      final prominent = _resolveProminentVisibleDate(sections);
+      if (prominent != null &&
+          prominent != _lastScrollEmittedDate &&
+          prominent != widget.selectedDate) {
+        _lastScrollEmittedDate = prominent;
+        widget.onVisibleDateChanged!(prominent);
+      }
+    });
   }
 
   CalendarDate? _resolveProminentVisibleDate(List<AgendaDaySection> sections) {
     if (sections.isEmpty) return null;
     final viewportBox =
         _viewportKey.currentContext?.findRenderObject() as RenderBox?;
-    if (viewportBox == null || !viewportBox.hasSize) return null;
+    if (viewportBox == null || !viewportBox.attached || !viewportBox.hasSize) {
+      return null;
+    }
     final viewportTopY = viewportBox.localToGlobal(Offset.zero).dy;
     final anchorY = viewportTopY + _activeHeadingAnchorOffsetPx;
 
@@ -935,7 +955,7 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
       final box = _sectionKeys[section.dateIso]
           ?.currentContext
           ?.findRenderObject() as RenderBox?;
-      if (box == null || !box.hasSize) continue;
+      if (box == null || !box.attached || !box.hasSize) continue;
       final topY = box.localToGlobal(Offset.zero).dy;
       if (topY <= anchorY) {
         lastAboveAnchor = section.date;

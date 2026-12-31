@@ -329,7 +329,14 @@ void main() {
       expect(shell.currentTab, DaywellTabId.calendar);
 
       // 3. Visit More & Settings -> Appearance dialog -> Back dismisses dialog -> BackupView -> Back unwinds secondary stack
-      await tester.tap(find.byTooltip('More & Settings'));
+      await tester.tap(find.byTooltip('Calendar options & filters'));
+      await settle(tester);
+      final moreRow = find.byKey(
+        const ValueKey<String>('calendar_options_more_settings'),
+      );
+      await tester.ensureVisible(moreRow);
+      await settle(tester);
+      await tester.tap(moreRow);
       await settle(tester);
       expect(shell.activeSecondaryRoute, DaywellSecondaryRoute.more);
 

@@ -488,13 +488,18 @@ void main() {
         expect(ctrl.state.viewMode, 'agenda');
 
         // Active search dismissal preempts Calendar history pop.
+        // Agenda keeps its inline CalendarSearchBar visible, so dismissal is
+        // verified via the header toggle reverting from Close search.
         await tester.tap(find.byKey(CalendarMonthHeaderBar.searchButtonKey));
         await tester.pumpAndSettle();
         expect(find.byType(CalendarSearchBar), findsOneWidget);
+        expect(find.byTooltip('Close search'), findsOneWidget);
         final searchBack = await shell.handleSystemBack();
         await tester.pumpAndSettle();
         expect(searchBack, DaywellShellBackOutcome.handledByModule);
-        expect(find.byType(CalendarSearchBar), findsNothing);
+        expect(find.byTooltip('Close search'), findsNothing);
+        expect(find.byTooltip('Search Calendar'), findsOneWidget);
+        expect(find.byType(CalendarSearchBar), findsOneWidget);
         expect(ctrl.state.viewMode, 'agenda');
 
         // Unwind Agenda(Jul 22) -> Week(Jul 22) -> Week(Jul 15) -> Month(Jul 15) -> Month(Jun 15).
