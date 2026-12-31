@@ -479,8 +479,7 @@ class CalendarWorkspaceContent extends StatelessWidget {
                                 dayTasks: dayTasks,
                                 notes: notes,
                                 eventNoteIndex: effectiveEventNoteIndex,
-                                isRhythmLoading:
-                                    rhythmState?.isLoading == true,
+                                isRhythmLoading: rhythmState?.isLoading == true,
                                 rhythmErrorMessage: rhythmState?.errorMessage,
                                 selectedRhythmInspection:
                                     selectedRhythmInspection,

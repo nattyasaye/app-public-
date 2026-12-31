@@ -78,7 +78,8 @@ class _CalendarDayHourGridState extends State<CalendarDayHourGrid> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.currentTimeOverride != widget.currentTimeOverride) {
       _now = widget.currentTimeOverride ?? LocalDateTime.now();
-    } else if (_isViewingToday && oldWidget.selectedDate != widget.selectedDate) {
+    } else if (_isViewingToday &&
+        oldWidget.selectedDate != widget.selectedDate) {
       _now = LocalDateTime.now();
     }
     _syncTimer();
@@ -327,8 +328,9 @@ class _CalendarDayHourGridState extends State<CalendarDayHourGrid> {
       if (gridBlock.block.multiDay.isMultiDay &&
           gridBlock.block.multiDay.dayProgressLabel != null)
         gridBlock.block.multiDay.dayProgressLabel!,
-      if (gridBlock.overlaps) 'Overlaps with ${gridBlock.laneCount - 1} other '
-          '${gridBlock.laneCount - 1 == 1 ? 'event' : 'events'}',
+      if (gridBlock.overlaps)
+        'Overlaps with ${gridBlock.laneCount - 1} other '
+            '${gridBlock.laneCount - 1 == 1 ? 'event' : 'events'}',
       if (hasLocation) 'Location ${event.location!.trim()}',
       if (hasRecurrence) 'Repeats ${event.recurrence!.trim()}',
       if (event.hasReminder) 'Reminder enabled',
@@ -428,14 +430,13 @@ class _DayHourGridEventVisual extends StatelessWidget {
     final clampedScale = textScale.clamp(1.0, 2.0);
     final showSecondLine =
         gridBlock.height >= (32.0 * clampedScale) + 8.0 && laneWidth >= 60.0;
-    final showMetaLine =
-        gridBlock.height >= (54.0 * clampedScale) + 10.0 &&
-            laneWidth >= 104.0 &&
-            (hasLocation ||
-                hasRecurrence ||
-                event.hasReminder ||
-                linkedNotesCount > 0 ||
-                multiDay.isMultiDay);
+    final showMetaLine = gridBlock.height >= (54.0 * clampedScale) + 10.0 &&
+        laneWidth >= 104.0 &&
+        (hasLocation ||
+            hasRecurrence ||
+            event.hasReminder ||
+            linkedNotesCount > 0 ||
+            multiDay.isMultiDay);
 
     final bgColor = accent.withValues(alpha: isDark ? 0.24 : 0.13);
     final borderColor = gridBlock.overlaps

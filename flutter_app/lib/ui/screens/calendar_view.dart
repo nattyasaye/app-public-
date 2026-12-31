@@ -331,9 +331,7 @@ class _CalendarViewState extends State<CalendarView> {
         selectedCoords.year != displayedCoords.year ||
         selectedCoords.month != displayedCoords.month;
     final needsAgendaAnchorUpdate = controllerSwapped || hasExternalFocus;
-    if ((needsMonthUpdate ||
-            tickerWindowChanged ||
-            needsAgendaAnchorUpdate) &&
+    if ((needsMonthUpdate || tickerWindowChanged || needsAgendaAnchorUpdate) &&
         mounted) {
       setState(() {
         if (needsMonthUpdate) {

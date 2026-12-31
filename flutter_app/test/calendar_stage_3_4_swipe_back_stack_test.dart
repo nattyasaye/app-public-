@@ -400,7 +400,8 @@ void main() {
           900,
         );
         await tester.pumpAndSettle();
-        final ethNonLeapDate = ethNonLeap.state.selectedCalendarDate.toEthiopian();
+        final ethNonLeapDate =
+            ethNonLeap.state.selectedCalendarDate.toEthiopian();
         expect(ethNonLeapDate.year, 2018);
         expect(ethNonLeapDate.month, 13);
         expect(ethNonLeapDate.day, 5);

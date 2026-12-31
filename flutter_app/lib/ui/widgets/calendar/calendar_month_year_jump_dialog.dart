@@ -90,9 +90,8 @@ Future<void> showCalendarMonthYearJumpDialog({
     system,
     currentYear,
   );
-  final activeMonthName = activeMonthOptions
-      .firstWhere((opt) => opt.month == currentMonth)
-      .name;
+  final activeMonthName =
+      activeMonthOptions.firstWhere((opt) => opt.month == currentMonth).name;
   final currentSummary = isEth
       ? 'Current: $activeMonthName $currentYear E.C.'
       : 'Current: $activeMonthName $currentYear';

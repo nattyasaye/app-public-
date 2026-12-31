@@ -125,7 +125,8 @@ void main() {
           date: day,
         );
         final layout = CalendarDayHourGridLayout.fromTimeline(timeline);
-        expect(layout.totalHeight, 24 * CalendarDayHourGridLayout.defaultHourHeight);
+        expect(layout.totalHeight,
+            24 * CalendarDayHourGridLayout.defaultHourHeight);
         expect(layout.blocks.length, 4);
 
         final onHour = layout.blocks[0];
@@ -150,7 +151,8 @@ void main() {
 
         final late = layout.blocks[3];
         expect(late.top + late.height, lessThanOrEqualTo(layout.totalHeight));
-        expect(late.hitTop + late.hitHeight, lessThanOrEqualTo(layout.totalHeight));
+        expect(late.hitTop + late.hitHeight,
+            lessThanOrEqualTo(layout.totalHeight));
       },
     );
 
@@ -240,7 +242,8 @@ void main() {
             currentTimeMinutes: 20 * 60,
           ),
           closeTo(
-            CalendarDayHourGridLayout.defaultFocusHour * emptyLayout.hourHeight -
+            CalendarDayHourGridLayout.defaultFocusHour *
+                    emptyLayout.hourHeight -
                 36.0,
             0.001,
           ),
@@ -386,7 +389,8 @@ void main() {
           ...weekly.occurrencesOn(selected),
           ...multiDaily.occurrencesOn(selected),
         ];
-        final timeline = CalendarDayTimelineHelper.buildDayTimelineForOccurrences(
+        final timeline =
+            CalendarDayTimelineHelper.buildDayTimelineForOccurrences(
           dayOccurrences: occurrences,
           date: selected,
         );
@@ -405,7 +409,9 @@ void main() {
     );
   });
 
-  group('Stage 4.1 — Group D & E: Widget, interaction, current time & accessibility', () {
+  group(
+      'Stage 4.1 — Group D & E: Widget, interaction, current time & accessibility',
+      () {
     testWidgets(
       '5. Renders current-time line on today only, handles event taps, and supports vertical scroll without accidental swipe paging',
       (WidgetTester tester) async {
@@ -603,7 +609,8 @@ void main() {
 
             expect(tester.takeException(), isNull);
             for (final b in layout.blocks) {
-              final occKey = b.block.occurrence?.occurrenceKey ?? b.block.event.id;
+              final occKey =
+                  b.block.occurrence?.occurrenceKey ?? b.block.event.id;
               final blockSize = tester.getSize(
                 find.byKey(CalendarDayHourGrid.eventBlockKey(occKey)),
               );

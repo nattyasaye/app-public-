@@ -245,7 +245,8 @@ abstract final class CalendarNotesHelper {
       final noteIds = eventNoteIndex.noteIdsForEvent(cleanId);
       if (noteIds.isEmpty) continue;
       for (final occ in ev.occurrencesInRange(range)) {
-        final startJdn = occ.startDate.jdn < minJdn ? minJdn : occ.startDate.jdn;
+        final startJdn =
+            occ.startDate.jdn < minJdn ? minJdn : occ.startDate.jdn;
         final endJdn = occ.endDate.jdn > maxJdn ? maxJdn : occ.endDate.jdn;
         for (var jdn = startJdn; jdn <= endJdn; jdn++) {
           final bucket = idsByJdn.putIfAbsent(jdn, () => <String>{});

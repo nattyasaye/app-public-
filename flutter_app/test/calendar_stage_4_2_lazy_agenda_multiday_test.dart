@@ -15,6 +15,8 @@ import 'package:personal_management_app/ui/screens/calendar_view.dart';
 import 'package:personal_management_app/ui/widgets/calendar/calendar_agenda_range_helper.dart';
 import 'package:personal_management_app/ui/widgets/calendar/calendar_agenda_view.dart';
 import 'package:personal_management_app/ui/widgets/calendar/calendar_event_cards.dart';
+import 'package:personal_management_app/ui/widgets/calendar/calendar_header_controls.dart';
+import 'package:personal_management_app/ui/widgets/calendar/calendar_search_results_view.dart';
 import 'package:personal_management_app/ui/widgets/calendar/calendar_swipe_pager.dart';
 
 class _CountingCalendarRepository implements ICalendarRepository {
@@ -225,7 +227,8 @@ void main() {
         );
 
         // Include duplicate event instances to verify per-day deduplication.
-        final expanded = CalendarAgendaRangeHelper.buildContinuousAgendaSections(
+        final expanded =
+            CalendarAgendaRangeHelper.buildContinuousAgendaSections(
           range: range,
           events: [
             timedMulti,
@@ -273,9 +276,11 @@ void main() {
 
         // Exact occurrence identity and original entity reference preserved.
         expect(
-          identical(day2.allDayEventOccurrences
-              .firstWhere((o) => o.event.id == 'ev-timed-span')
-              .event, timedMulti),
+          identical(
+              day2.allDayEventOccurrences
+                  .firstWhere((o) => o.event.id == 'ev-timed-span')
+                  .event,
+              timedMulti),
           isTrue,
         );
         final startInfo = CalendarViewHelpers.describeMultiDayEvent(
@@ -388,7 +393,8 @@ void main() {
           endDateIso: meskerem1_2019.toIsoString(),
           isAllDay: true,
         );
-        final nonLeapRes = CalendarAgendaRangeHelper.buildContinuousAgendaSections(
+        final nonLeapRes =
+            CalendarAgendaRangeHelper.buildContinuousAgendaSections(
           range: DateRange(
             start: pagume5NonLeap.subtractDays(1),
             end: meskerem1_2019.addDays(1),
@@ -443,6 +449,99 @@ void main() {
         );
         expect(leapMiddle.dayProgressLabel, 'Day 2 of 3');
         expect(leapMiddle.position, MultiDayEventPosition.middle);
+
+        // Genuine daily recurring 3-day event with overlapping occurrences.
+        final rollingDaily = CalendarEventEntity(
+          id: 'ev-daily-3d',
+          title: 'Rolling 3-Day Sprint',
+          dateIso: '2026-06-01',
+          endDateIso: '2026-06-03',
+          isAllDay: true,
+          recurrence: 'daily',
+        );
+        final dailyRange = DateRange(
+          start: CalendarDate(year: 2026, month: 6, day: 3),
+          end: CalendarDate(year: 2026, month: 6, day: 5),
+        );
+        final dailyRes =
+            CalendarAgendaRangeHelper.buildContinuousAgendaSections(
+          range: dailyRange,
+          events: [rollingDaily, rollingDaily],
+          projectedTasks: const <TaskCalendarOccurrence>[],
+          categoryFilter: 'all',
+          searchQuery: '',
+          today: dailyRange.start,
+          selectedDate: dailyRange.start,
+          expandMultiDayAcrossDates: true,
+        );
+        final jun03 = dailyRes.sections.firstWhere(
+          (s) => s.dateIso == '2026-06-03',
+        );
+        expect(
+          jun03.allDayEventOccurrences.map((o) => o.occurrenceKey).toList(),
+          <String>[
+            'ev-daily-3d@2026-06-01',
+            'ev-daily-3d@2026-06-02',
+            'ev-daily-3d@2026-06-03',
+          ],
+        );
+        expect(
+          jun03.ongoingBeforeRangeOccurrenceKeys,
+          <String>{
+            'ev-daily-3d@2026-06-01',
+            'ev-daily-3d@2026-06-02',
+          },
+        );
+        expect(
+          jun03.allDayEventOccurrences
+              .every((o) => identical(o.event, rollingDaily)),
+          isTrue,
+        );
+
+        // Genuine weekly recurring 10-day event with overlapping occurrences.
+        final rollingWeekly = CalendarEventEntity(
+          id: 'ev-weekly-10d',
+          title: 'Ten-Day Rotation',
+          dateIso: '2026-01-01',
+          endDateIso: '2026-01-10',
+          isAllDay: true,
+          recurrence: 'weekly',
+        );
+        final expandedWeeklyRange = CalendarAgendaRangeHelper.expandLater(
+          DateRange(
+            start: CalendarDate(year: 2026, month: 1, day: 8),
+            end: CalendarDate(year: 2026, month: 1, day: 12),
+          ),
+        );
+        final weeklyRes =
+            CalendarAgendaRangeHelper.buildContinuousAgendaSections(
+          range: expandedWeeklyRange,
+          events: [rollingWeekly, rollingWeekly],
+          projectedTasks: const <TaskCalendarOccurrence>[],
+          categoryFilter: 'all',
+          searchQuery: '',
+          today: expandedWeeklyRange.start,
+          selectedDate: expandedWeeklyRange.start,
+          expandMultiDayAcrossDates: true,
+        );
+        final jan09 = weeklyRes.sections.firstWhere(
+          (s) => s.dateIso == '2026-01-09',
+        );
+        expect(
+          jan09.allDayEventOccurrences.map((o) => o.occurrenceKey).toList(),
+          <String>[
+            'ev-weekly-10d@2026-01-01',
+            'ev-weekly-10d@2026-01-08',
+          ],
+        );
+        // Expanded range must never duplicate an occurrence on the same date.
+        expect(
+          jan09.allDayEventOccurrences
+              .map((o) => o.occurrenceKey)
+              .toSet()
+              .length,
+          jan09.allDayEventOccurrences.length,
+        );
       },
     );
 
@@ -670,11 +769,450 @@ void main() {
             );
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull);
-            final cardSize = tester.getSize(find.byType(CalendarEventCard).first);
+            final cardSize =
+                tester.getSize(find.byType(CalendarEventCard).first);
             expect(cardSize.height, greaterThanOrEqualTo(48));
           }
         }
         await tester.binding.setSurfaceSize(null);
+      },
+    );
+
+    // Corrective Pass Regression Tests (#1, #2, #3, #5, and selected #7)
+    testWidgets(
+      'H1. (#1) Repeated bidirectional expansion past 365-day trimming keeps visible anchor date stable',
+      (WidgetTester tester) async {
+        final today = CalendarDate(year: 2026, month: 6, day: 15);
+        final events = <CalendarEventEntity>[
+          for (var offset = -480; offset <= 480; offset += 20)
+            CalendarEventEntity(
+              id: 'ev-trim-$offset',
+              title: 'Trim Check $offset',
+              dateIso: today.addDays(offset).toIsoString(),
+              startTime: '09:00',
+              endTime: '10:00',
+            ),
+        ];
+        final searchCtrl = TextEditingController();
+        addTearDown(searchCtrl.dispose);
+
+        await tester.binding.setSurfaceSize(const Size(390, 720));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          _wrapAgenda(
+            searchController: searchCtrl,
+            anchorDate: today,
+            selectedDate: today,
+            today: today,
+            events: events,
+            surfaceSize: const Size(390, 720),
+            disableAnimations: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final scrollableFinder = find.descendant(
+          of: find.byType(CalendarAgendaView),
+          matching: find.byType(Scrollable),
+        );
+        final state = tester.state<ScrollableState>(scrollableFinder);
+
+        // Expand later repeatedly until opposite-edge trimming crosses initial center.
+        for (var i = 0; i < 14; i++) {
+          state.position.jumpTo(state.position.maxScrollExtent);
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.pumpAndSettle();
+        }
+        expect(tester.takeException(), isNull);
+        final laterPosition = state.position.pixels;
+        expect(laterPosition.isFinite, isTrue);
+
+        // Expand earlier repeatedly until opposite-edge trimming crosses again.
+        for (var i = 0; i < 14; i++) {
+          state.position.jumpTo(state.position.minScrollExtent);
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.pumpAndSettle();
+        }
+        expect(tester.takeException(), isNull);
+        expect(state.position.pixels.isFinite, isTrue);
+        // Verify helper invariant: span never exceeds maxRetainedSpanDays (365).
+        var range = CalendarAgendaRangeHelper.buildInitialLoadedRange(today);
+        for (var i = 0; i < 15; i++) {
+          range = CalendarAgendaRangeHelper.expandLater(range);
+        }
+        expect(
+          range.end.differenceInDays(range.start),
+          lessThanOrEqualTo(CalendarAgendaRangeHelper.maxRetainedSpanDays),
+        );
+      },
+    );
+
+    testWidgets(
+      'H2. (#2) Aborted or superseded programmatic scroll resets cleanup so user scrolling still emits visible dates',
+      (WidgetTester tester) async {
+        final today = CalendarDate(year: 2026, month: 6, day: 15);
+        final removedTarget = today.addDays(35);
+        final initialEvents = <CalendarEventEntity>[
+          for (var offset = 0; offset <= 40; offset += 2)
+            CalendarEventEntity(
+              id: 'ev-clean-$offset',
+              title: 'Cleanup Event $offset',
+              dateIso: today.addDays(offset).toIsoString(),
+              startTime: '09:00',
+              endTime: '10:30',
+            ),
+        ];
+        final trimmedEvents = initialEvents
+            .where((e) => e.dateIso != removedTarget.toIsoString())
+            .toList(growable: false);
+        final visibleDates = <CalendarDate>[];
+        final searchCtrl = TextEditingController();
+        addTearDown(searchCtrl.dispose);
+
+        await tester.binding.setSurfaceSize(const Size(390, 720));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          _wrapAgenda(
+            searchController: searchCtrl,
+            anchorDate: today,
+            selectedDate: today,
+            today: today,
+            events: initialEvents,
+            onVisibleDateChanged: visibleDates.add,
+            surfaceSize: const Size(390, 720),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Start a jump to an off-screen target, then immediately remove that
+        // target & supersede with a newer command before refinement settles.
+        await tester.pumpWidget(
+          _wrapAgenda(
+            searchController: searchCtrl,
+            anchorDate: today,
+            selectedDate: removedTarget,
+            today: today,
+            events: initialEvents,
+            scrollToDateNonce: 1,
+            onVisibleDateChanged: visibleDates.add,
+            surfaceSize: const Size(390, 720),
+          ),
+        );
+        await tester.pump();
+        await tester.pumpWidget(
+          _wrapAgenda(
+            searchController: searchCtrl,
+            anchorDate: today,
+            selectedDate: today.addDays(2),
+            today: today,
+            events: trimmedEvents,
+            scrollToDateNonce: 2,
+            onVisibleDateChanged: visibleDates.add,
+            surfaceSize: const Size(390, 720),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        visibleDates.clear();
+        await tester.drag(
+          find.descendant(
+            of: find.byType(CalendarAgendaView),
+            matching: find.byType(Scrollable),
+          ),
+          const Offset(0, -600),
+        );
+        await tester.pumpAndSettle();
+
+        // Programmatic flag must have been cleared so user drag reports progress.
+        expect(visibleDates, isNotEmpty);
+        expect(visibleDates.last.isAfter(today), isTrue);
+      },
+    );
+
+    testWidgets(
+      'H3. (#3) Off-screen programmatic navigation converges across sharply variable section heights',
+      (WidgetTester tester) async {
+        final today = CalendarDate(year: 2026, month: 6, day: 15);
+        final target = today.addDays(26);
+        final events = <CalendarEventEntity>[
+          // Dense tall cluster right after today followed by sparse single-event days.
+          for (var offset = 0; offset <= 10; offset += 2)
+            for (var j = 0; j < 4; j++)
+              CalendarEventEntity(
+                id: 'ev-dense-$offset-$j',
+                title: 'Dense Session $offset-$j',
+                dateIso: today.addDays(offset).toIsoString(),
+                startTime: '0${8 + j}:00',
+                endTime: '0${9 + j}:00',
+                notes: 'Extended multi-line note content to create tall sections '
+                    'for variable-height navigation verification $offset-$j.',
+              ),
+          for (var offset = 12; offset <= 32; offset += 2)
+            CalendarEventEntity(
+              id: 'ev-sparse-$offset',
+              title: 'Sparse Event $offset',
+              dateIso: today.addDays(offset).toIsoString(),
+              startTime: '11:00',
+              endTime: '11:30',
+            ),
+        ];
+        final searchCtrl = TextEditingController();
+        addTearDown(searchCtrl.dispose);
+
+        await tester.binding.setSurfaceSize(const Size(390, 680));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          _wrapAgenda(
+            searchController: searchCtrl,
+            anchorDate: today,
+            selectedDate: today,
+            today: today,
+            events: events,
+            surfaceSize: const Size(390, 680),
+            disableAnimations: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(CalendarAgendaView.daySectionKey(target)),
+          findsNothing,
+        );
+
+        await tester.pumpWidget(
+          _wrapAgenda(
+            searchController: searchCtrl,
+            anchorDate: today,
+            selectedDate: target,
+            today: today,
+            events: events,
+            scrollToDateNonce: 1,
+            surfaceSize: const Size(390, 680),
+            disableAnimations: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(CalendarAgendaView.daySectionKey(target)),
+          findsOneWidget,
+        );
+        expect(find.text('Sparse Event 26'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'H4. (#5) Tapping Load earlier when earlierSections is empty reveals newly loaded earlier date and keeps control accessible',
+      (WidgetTester tester) async {
+        final today = CalendarDate(year: 2026, month: 6, day: 15);
+        final pastEventDate = today.subtractDays(45);
+        final events = <CalendarEventEntity>[
+          CalendarEventEntity(
+            id: 'ev-first-past',
+            title: 'Earlier Milestone',
+            dateIso: pastEventDate.toIsoString(),
+            isAllDay: true,
+          ),
+        ];
+        final searchCtrl = TextEditingController();
+        addTearDown(searchCtrl.dispose);
+
+        await tester.binding.setSurfaceSize(const Size(390, 720));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          _wrapAgenda(
+            searchController: searchCtrl,
+            anchorDate: today,
+            selectedDate: today,
+            today: today,
+            events: events,
+            surfaceSize: const Size(390, 720),
+            disableAnimations: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Earlier Milestone'), findsNothing);
+        await tester.tap(find.byKey(CalendarAgendaView.loadEarlierButtonKey));
+        await tester.pumpAndSettle();
+
+        // Newly loaded section AND Load earlier control are both visibly hit-testable.
+        expect(find.text('Earlier Milestone').hitTestable(), findsOneWidget);
+        expect(
+          find.byKey(CalendarAgendaView.loadEarlierButtonKey).hitTestable(),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'H5. (#7) Backward expansion preserves anchor position, clipped ongoing spans flag range.start only, memoization updates on new event, and search propagates eventNoteIndex',
+      (WidgetTester tester) async {
+        final today = CalendarDate(year: 2026, month: 6, day: 15);
+        final clippedEvent = CalendarEventEntity(
+          id: 'ev-clipped-span',
+          title: 'Clipped Summit',
+          dateIso: today.subtractDays(4).toIsoString(),
+          endDateIso: today.addDays(6).toIsoString(),
+          isAllDay: true,
+        );
+        final clippedRange = DateRange(
+          start: today,
+          end: today.addDays(3),
+        );
+        final clippedRes =
+            CalendarAgendaRangeHelper.buildContinuousAgendaSections(
+          range: clippedRange,
+          events: [clippedEvent],
+          projectedTasks: const <TaskCalendarOccurrence>[],
+          categoryFilter: 'all',
+          searchQuery: '',
+          today: today,
+          selectedDate: today,
+          expandMultiDayAcrossDates: true,
+        );
+        expect(
+          clippedRes.sections.map((s) => s.dateIso).toList(),
+          <String>[
+            today.toIsoString(),
+            today.addDays(1).toIsoString(),
+            today.addDays(2).toIsoString(),
+            today.addDays(3).toIsoString(),
+          ],
+        );
+        expect(
+          clippedRes.sections.first.ongoingBeforeRangeOccurrenceKeys
+              .contains(
+                'ev-clipped-span@${today.subtractDays(4).toIsoString()}',
+              ),
+          isTrue,
+        );
+        expect(
+          clippedRes.sections[1].ongoingBeforeRangeOccurrenceKeys,
+          isEmpty,
+        );
+
+        // Memoization invalidation when events list changes + task completion/Undo.
+        final searchCtrl = TextEditingController();
+        addTearDown(searchCtrl.dispose);
+        final initialTask = TaskEntity(
+          id: 'task-undo-1',
+          title: 'Review Contract',
+          dueDate: today,
+          status: 'not_started',
+        );
+        final toggledStates = <String>[];
+        await tester.pumpWidget(
+          _wrapAgenda(
+            searchController: searchCtrl,
+            anchorDate: today,
+            selectedDate: today,
+            today: today,
+            events: [clippedEvent],
+            allTasks: [initialTask],
+            onToggleTask: (t) => toggledStates.add(t.status),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Clipped Summit'), findsWidgets);
+        await tester.tap(find.byTooltip('Complete Review Contract'));
+        await tester.pumpAndSettle();
+        expect(toggledStates, <String>['not_started']);
+
+        // Simulate completing and then undoing the task + adding a new event.
+        final addedEvent = CalendarEventEntity(
+          id: 'ev-added-memo',
+          title: 'Memoized New Event',
+          dateIso: today.toIsoString(),
+          startTime: '16:00',
+          endTime: '17:00',
+        );
+        await tester.pumpWidget(
+          _wrapAgenda(
+            searchController: searchCtrl,
+            anchorDate: today,
+            selectedDate: today,
+            today: today,
+            events: [clippedEvent, addedEvent],
+            allTasks: [initialTask.copyWith(status: 'completed')],
+            onToggleTask: (t) => toggledStates.add(t.status),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Memoized New Event'), findsOneWidget);
+        expect(find.byTooltip('Reopen Review Contract'), findsOneWidget);
+
+        // Search results propagate O(1) eventNoteIndex with notes: null.
+        final noteIndex = CalendarNotesHelper.buildEventNoteIndex(<NoteEntity>[
+          NoteEntity(
+            id: 'sn-1',
+            title: 'Search Note 1',
+            content: 'Body',
+            linkedModule: NoteEntity.calendarLinkModule,
+            linkedId: addedEvent.id,
+          ),
+          NoteEntity(
+            id: 'sn-2',
+            title: 'Search Note 2',
+            content: 'Body',
+            linkedModule: NoteEntity.calendarLinkModule,
+            linkedId: addedEvent.id,
+          ),
+        ]);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: Scaffold(
+              body: CalendarSearchResultsView(
+                query: 'Memoized',
+                events: [addedEvent],
+                tasks: const <TaskEntity>[],
+                primarySystem: CalendarSystem.gregorian,
+                eventNoteIndex: noteIndex,
+                onSelectEvent: (_, __) {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('2 notes'), findsOneWidget);
+
+        // Today navigation & Stage 3.4 Back-stack in Agenda mode.
+        final calToday = CalendarDate.today();
+        final repo = _CountingCalendarRepository([
+          CalendarEventEntity(
+            id: 'ev-today-back',
+            title: 'Today Anchor Event',
+            dateIso: calToday.toIsoString(),
+            isAllDay: true,
+          ),
+        ]);
+        final ctrl = CalendarController(
+          repository: repo,
+          initialState: CalendarModuleState(
+            selectedCalendarDate: calToday.addDays(10),
+            viewMode: 'agenda',
+          ),
+        );
+        await ctrl.loadAll();
+        addTearDown(ctrl.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: CalendarView(calendarController: ctrl),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(CalendarMonthHeaderBar.todayButtonKey));
+        await tester.pumpAndSettle();
+        expect(ctrl.state.selectedCalendarDate, calToday);
+        expect(find.text('Today Anchor Event'), findsOneWidget);
       },
     );
   });

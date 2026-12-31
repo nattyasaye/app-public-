@@ -117,11 +117,12 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
   static const double _boundaryLoadThresholdPx = 180.0;
   static const double _activeHeadingAnchorOffsetPx = 32.0;
   static const double _fallbackSectionHeightPx = 148.0;
-  static const int _maxScrollRefinementAttempts = 3;
+  static const int _maxScrollRefinementSteps = 12;
 
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _viewportKey = GlobalKey();
   final Map<String, GlobalKey> _sectionKeys = <String, GlobalKey>{};
+  final Map<String, double> _measuredSectionHeights = <String, double>{};
 
   late DateRange _loadedRange;
   late CalendarDate _centerAnchorDate;
@@ -210,8 +211,15 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
 
   @override
   void dispose() {
+    _scrollCommandToken += 1;
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _releaseProgrammaticScroll(int token) {
+    if (mounted && token == _scrollCommandToken) {
+      _isProgrammaticScroll = false;
+    }
   }
 
   GlobalKey _keyForDateIso(String dateIso) {
@@ -220,6 +228,7 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
 
   void _pruneUnusedSectionKeys(Set<String> activeIsos) {
     _sectionKeys.removeWhere((iso, _) => !activeIsos.contains(iso));
+    _measuredSectionHeights.removeWhere((iso, _) => !activeIsos.contains(iso));
   }
 
   CalendarEventNoteIndex _resolveEventNoteIndex() {
@@ -360,9 +369,7 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
     });
     if (_isSearching) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && token == _scrollCommandToken) {
-          _isProgrammaticScroll = false;
-        }
+        _releaseProgrammaticScroll(token);
       });
       return;
     }
@@ -377,9 +384,7 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
         _scrollController.jumpTo(target);
       }
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && token == _scrollCommandToken) {
-          _isProgrammaticScroll = false;
-        }
+        _releaseProgrammaticScroll(token);
       });
     });
   }
@@ -400,18 +405,102 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
     });
   }
 
-  double _estimateSectionHeightPx() {
-    var total = 0.0;
-    var count = 0;
-    for (final key in _sectionKeys.values) {
-      final box = key.currentContext?.findRenderObject() as RenderBox?;
+  void _recordMountedSectionHeights() {
+    for (final entry in _sectionKeys.entries) {
+      final box = entry.value.currentContext?.findRenderObject() as RenderBox?;
       if (box != null && box.hasSize && box.size.height > 0) {
-        total += box.size.height;
-        count += 1;
+        _measuredSectionHeights[entry.key] = box.size.height;
       }
     }
-    if (count == 0) return _fallbackSectionHeightPx;
-    return (total / count).clamp(64.0, 480.0);
+  }
+
+  double _estimateMeanSectionHeightPx() {
+    if (_measuredSectionHeights.isEmpty) return _fallbackSectionHeightPx;
+    var total = 0.0;
+    for (final height in _measuredSectionHeights.values) {
+      total += height;
+    }
+    return (total / _measuredSectionHeights.length).clamp(48.0, 1200.0);
+  }
+
+  double _estimateSpanOffsetPx(
+    List<AgendaDaySection> sections,
+    int fromIndex,
+    int toIndex,
+  ) {
+    if (fromIndex == toIndex) return 0.0;
+    final meanHeight = _estimateMeanSectionHeightPx();
+    final step = toIndex > fromIndex ? 1 : -1;
+    var sum = 0.0;
+    var idx = fromIndex;
+    while (idx != toIndex) {
+      final section = sections[idx];
+      final h = _measuredSectionHeights[section.dateIso] ?? meanHeight;
+      sum += step > 0 ? h : -h;
+      idx += step;
+    }
+    return sum;
+  }
+
+  ({CalendarDate date, double topOffsetPx})? _captureVisibleAnchor() {
+    final sections = _cachedBuildResult?.sections;
+    if (sections == null || sections.isEmpty) return null;
+    final viewportBox =
+        _viewportKey.currentContext?.findRenderObject() as RenderBox?;
+    if (viewportBox == null || !viewportBox.hasSize) return null;
+    final viewportTopY = viewportBox.localToGlobal(Offset.zero).dy;
+
+    for (final section in sections) {
+      final box = _sectionKeys[section.dateIso]
+          ?.currentContext
+          ?.findRenderObject() as RenderBox?;
+      if (box == null || !box.hasSize) continue;
+      final topY = box.localToGlobal(Offset.zero).dy;
+      if (topY + box.size.height > viewportTopY + 0.5) {
+        return (date: section.date, topOffsetPx: topY - viewportTopY);
+      }
+    }
+    return null;
+  }
+
+  void _restoreVisibleAnchor(
+    ({CalendarDate date, double topOffsetPx}) anchor,
+    int token,
+  ) {
+    if (!mounted ||
+        token != _scrollCommandToken ||
+        !_scrollController.hasClients) {
+      _releaseProgrammaticScroll(token);
+      return;
+    }
+    final position = _scrollController.position;
+    final key = _sectionKeys[anchor.date.toIsoString()];
+    final targetContext = key?.currentContext;
+    final double targetOffset;
+    if (targetContext != null) {
+      final renderObject = targetContext.findRenderObject();
+      final viewport = renderObject != null
+          ? RenderAbstractViewport.maybeOf(renderObject)
+          : null;
+      if (viewport != null && renderObject != null) {
+        targetOffset = (viewport.getOffsetToReveal(renderObject, 0.0).offset -
+                anchor.topOffsetPx)
+            .clamp(position.minScrollExtent, position.maxScrollExtent);
+      } else {
+        targetOffset = (-anchor.topOffsetPx)
+            .clamp(position.minScrollExtent, position.maxScrollExtent);
+      }
+    } else {
+      targetOffset = (-anchor.topOffsetPx)
+          .clamp(position.minScrollExtent, position.maxScrollExtent);
+    }
+
+    if ((targetOffset - position.pixels).abs() > 0.5) {
+      _scrollController.jumpTo(targetOffset);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _releaseProgrammaticScroll(token);
+    });
   }
 
   void _scrollToDate(
@@ -419,10 +508,19 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
     required bool animate,
     int attempt = 0,
     int? commandToken,
+    double? lowOffset,
+    double? highOffset,
+    double? previousPixels,
+    int stagnantSteps = 0,
   }) {
-    if (!_scrollController.hasClients) return;
     final token = commandToken ?? ++_scrollCommandToken;
     if (token != _scrollCommandToken) return;
+    if (!_scrollController.hasClients) {
+      _releaseProgrammaticScroll(token);
+      return;
+    }
+
+    _recordMountedSectionHeights();
 
     final targetIso = targetDate.toIsoString();
     final key = _sectionKeys[targetIso];
@@ -431,9 +529,15 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
 
     if (targetContext != null) {
       final renderObject = targetContext.findRenderObject();
-      if (renderObject == null) return;
+      if (renderObject == null) {
+        _releaseProgrammaticScroll(token);
+        return;
+      }
       final viewport = RenderAbstractViewport.maybeOf(renderObject);
-      if (viewport == null) return;
+      if (viewport == null) {
+        _releaseProgrammaticScroll(token);
+        return;
+      }
 
       final rawOffset = viewport.getOffsetToReveal(renderObject, 0.0).offset;
       final targetOffset = rawOffset.clamp(
@@ -442,9 +546,7 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
       );
 
       if ((targetOffset - position.pixels).abs() < 1.0) {
-        if (mounted && token == _scrollCommandToken) {
-          _isProgrammaticScroll = false;
-        }
+        _releaseProgrammaticScroll(token);
         return;
       }
 
@@ -456,9 +558,7 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
       if (!shouldAnimate) {
         _scrollController.jumpTo(targetOffset);
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && token == _scrollCommandToken) {
-            _isProgrammaticScroll = false;
-          }
+          _releaseProgrammaticScroll(token);
         });
         return;
       }
@@ -470,27 +570,27 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
           duration: const Duration(milliseconds: 240),
           curve: Curves.easeOutCubic,
         )
+            .catchError((_) {})
             .whenComplete(() {
-          if (mounted && token == _scrollCommandToken) {
-            _isProgrammaticScroll = false;
-          }
+          _releaseProgrammaticScroll(token);
         }),
       );
       return;
     }
 
-    // Off-screen target inside a lazy SliverList: jump toward an estimated
-    // offset derived from index delta and refine once the target section mounts.
-    if (attempt >= _maxScrollRefinementAttempts) {
-      if (mounted && token == _scrollCommandToken) {
-        _isProgrammaticScroll = false;
-      }
+    // Bounded termination: avoid unbounded post-frame loops if geometry fails
+    // to converge or target is removed mid-navigation.
+    if (attempt >= _maxScrollRefinementSteps || stagnantSteps >= 2) {
+      _releaseProgrammaticScroll(token);
       return;
     }
 
     final targetIndex = _cachedSectionIndexByIso[targetIso];
     final sections = _cachedBuildResult?.sections ?? const <AgendaDaySection>[];
-    if (targetIndex == null || sections.isEmpty) return;
+    if (targetIndex == null || sections.isEmpty) {
+      _releaseProgrammaticScroll(token);
+      return;
+    }
 
     int? nearestMountedIndex;
     double nearestMountedTopOffset = 0.0;
@@ -513,23 +613,55 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
       }
     }
 
-    final estHeight = _estimateSectionHeightPx();
-    final double estimatedDelta;
+    var nextLow = lowOffset;
+    var nextHigh = highOffset;
+    final double rawEstimate;
     if (nearestMountedIndex != null) {
-      estimatedDelta =
-          nearestMountedTopOffset + ((targetIndex - nearestMountedIndex) * estHeight);
+      if (nearestMountedIndex < targetIndex) {
+        if (nextLow == null || position.pixels > nextLow) {
+          nextLow = position.pixels;
+        }
+      } else if (nearestMountedIndex > targetIndex) {
+        if (nextHigh == null || position.pixels < nextHigh) {
+          nextHigh = position.pixels;
+        }
+      }
+      final spanDelta =
+          _estimateSpanOffsetPx(sections, nearestMountedIndex, targetIndex);
+      if (nextLow != null && nextHigh != null && nextHigh > nextLow + 1.0) {
+        // Bracketed after an overshoot: bisect to guarantee convergence even
+        // under extreme section-height variance.
+        rawEstimate = (nextLow + nextHigh) / 2.0;
+      } else {
+        rawEstimate = position.pixels + nearestMountedTopOffset + spanDelta;
+      }
     } else {
-      final anchorIndex = _cachedSectionIndexByIso[_centerAnchorDate.toIsoString()] ?? 0;
-      estimatedDelta = ((targetIndex - anchorIndex) * estHeight) - position.pixels;
+      final anchorIndex =
+          _cachedSectionIndexByIso[_centerAnchorDate.toIsoString()] ?? 0;
+      rawEstimate = _estimateSpanOffsetPx(sections, anchorIndex, targetIndex);
     }
 
-    final estimatedOffset = (position.pixels + estimatedDelta).clamp(
+    final estimatedOffset = rawEstimate.clamp(
       position.minScrollExtent,
       position.maxScrollExtent,
     );
 
+    final movedPx = previousPixels != null
+        ? (position.pixels - previousPixels).abs()
+        : double.infinity;
+    final nextStagnant =
+        movedPx < 0.5 && (estimatedOffset - position.pixels).abs() < 0.5
+            ? stagnantSteps + 1
+            : 0;
+
+    if (nextStagnant >= 2) {
+      _releaseProgrammaticScroll(token);
+      return;
+    }
+
     _isProgrammaticScroll = true;
     _lastScrollEmittedDate = targetDate;
+    final currentPixels = position.pixels;
     _scrollController.jumpTo(estimatedOffset);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -539,26 +671,165 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
         animate: false,
         attempt: attempt + 1,
         commandToken: token,
+        lowOffset: nextLow,
+        highOffset: nextHigh,
+        previousPixels: currentPixels,
+        stagnantSteps: nextStagnant,
       );
     });
   }
 
-  void _expandEarlier() {
+  void _expandEarlier({bool fromUserTap = false}) {
     if (_isExpandingBoundary) return;
     _isExpandingBoundary = true;
     _lastBoundaryLoadAt = DateTime.now();
 
-    final nextRange = CalendarAgendaRangeHelper.expandEarlier(_loadedRange);
+    final wasEmptyEarlier = _cachedEarlierSections.isEmpty;
+    final prevRange = _loadedRange;
+    final nextRange = CalendarAgendaRangeHelper.expandEarlier(prevRange);
+    final willReanchor = nextRange.end.isBefore(_centerAnchorDate);
+    final visibleAnchor = willReanchor ? _captureVisibleAnchor() : null;
+    final token = (willReanchor || (fromUserTap && wasEmptyEarlier))
+        ? ++_scrollCommandToken
+        : null;
+
+    if (token != null) {
+      _isProgrammaticScroll = true;
+    }
+
     setState(() {
       _loadedRange = nextRange;
-      if (nextRange.end.isBefore(_centerAnchorDate)) {
-        _centerAnchorDate = nextRange.end;
+      if (willReanchor) {
+        if (visibleAnchor != null && nextRange.contains(visibleAnchor.date)) {
+          _centerAnchorDate = visibleAnchor.date;
+        } else {
+          _centerAnchorDate = nextRange.end;
+        }
       }
     });
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _isExpandingBoundary = false;
+      try {
+        if (!mounted) return;
+        if (willReanchor && visibleAnchor != null && token != null) {
+          _restoreVisibleAnchor(visibleAnchor, token);
+          return;
+        }
+        if (fromUserTap && wasEmptyEarlier && token != null) {
+          _handleFirstEarlierExpansionFeedback(nextRange, token);
+          return;
+        }
+        if (token != null) {
+          _releaseProgrammaticScroll(token);
+        }
+      } finally {
+        _isExpandingBoundary = false;
+      }
     });
+  }
+
+  void _handleFirstEarlierExpansionFeedback(DateRange nextRange, int token) {
+    if (!mounted || token != _scrollCommandToken) return;
+    final earlier = _cachedEarlierSections;
+    if (earlier.isEmpty) {
+      _releaseProgrammaticScroll(token);
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      if (messenger != null) {
+        final rangeText = CalendarAgendaRangeHelper.formatTickerRangeLabel(
+          <CalendarDate>[nextRange.start, nextRange.end],
+          widget.primarySystem,
+        );
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text('Loaded earlier dates ($rangeText) — no events yet'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+      return;
+    }
+
+    if (!_scrollController.hasClients) {
+      _releaseProgrammaticScroll(token);
+      return;
+    }
+
+    final position = _scrollController.position;
+    final viewportHeight = position.viewportDimension;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+
+    // If the newly loaded earlier content fits comfortably within the viewport,
+    // reveal minScrollExtent so both the new dates and Load earlier stay visible.
+    if (position.minScrollExtent < 0 &&
+        -position.minScrollExtent <= viewportHeight) {
+      if (disableAnimations) {
+        _scrollController.jumpTo(position.minScrollExtent);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _releaseProgrammaticScroll(token);
+        });
+      } else {
+        unawaited(
+          _scrollController
+              .animateTo(
+            position.minScrollExtent,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+          )
+              .catchError((_) {})
+              .whenComplete(() {
+            _releaseProgrammaticScroll(token);
+          }),
+        );
+      }
+      return;
+    }
+
+    // For taller earlier loads, peek the newest newly loaded earlier date and
+    // offer an explicit jump to reach the Load earlier bar immediately.
+    _scrollToDate(
+      earlier.first.date,
+      animate: !disableAnimations,
+      commandToken: token,
+    );
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger != null) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Loaded ${earlier.length} earlier ${earlier.length == 1 ? 'date' : 'dates'} above',
+          ),
+          action: SnackBarAction(
+            label: 'Top',
+            onPressed: () {
+              if (!mounted || !_scrollController.hasClients) return;
+              final topToken = ++_scrollCommandToken;
+              _isProgrammaticScroll = true;
+              final minExt = _scrollController.position.minScrollExtent;
+              if (MediaQuery.disableAnimationsOf(context)) {
+                _scrollController.jumpTo(minExt);
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  _releaseProgrammaticScroll(topToken);
+                });
+              } else {
+                unawaited(
+                  _scrollController
+                      .animateTo(
+                    minExt,
+                    duration: const Duration(milliseconds: 240),
+                    curve: Curves.easeOutCubic,
+                  )
+                      .catchError((_) {})
+                      .whenComplete(() {
+                    _releaseProgrammaticScroll(topToken);
+                  }),
+                );
+              }
+            },
+          ),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
   }
 
   void _expandLater() {
@@ -567,15 +838,38 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
     _lastBoundaryLoadAt = DateTime.now();
 
     final nextRange = CalendarAgendaRangeHelper.expandLater(_loadedRange);
+    final willReanchor = nextRange.start.isAfter(_centerAnchorDate);
+    final visibleAnchor = willReanchor ? _captureVisibleAnchor() : null;
+    final token = willReanchor ? ++_scrollCommandToken : null;
+
+    if (token != null) {
+      _isProgrammaticScroll = true;
+    }
+
     setState(() {
       _loadedRange = nextRange;
-      if (nextRange.start.isAfter(_centerAnchorDate)) {
-        _centerAnchorDate = nextRange.start;
+      if (willReanchor) {
+        if (visibleAnchor != null && nextRange.contains(visibleAnchor.date)) {
+          _centerAnchorDate = visibleAnchor.date;
+        } else {
+          _centerAnchorDate = nextRange.start;
+        }
       }
     });
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _isExpandingBoundary = false;
+      try {
+        if (!mounted) return;
+        if (willReanchor && visibleAnchor != null && token != null) {
+          _restoreVisibleAnchor(visibleAnchor, token);
+          return;
+        }
+        if (token != null) {
+          _releaseProgrammaticScroll(token);
+        }
+      } finally {
+        _isExpandingBoundary = false;
+      }
     });
   }
 
@@ -749,7 +1043,7 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
         if (_isSearching && buildResult.latestEarlierEventDate != null) {
           _jumpToDateAndExpand(buildResult.latestEarlierEventDate!);
         } else {
-          _expandEarlier();
+          _expandEarlier(fromUserTap: true);
         }
       },
     );
@@ -1053,8 +1347,7 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
                                     return centerLeadingSlots +
                                         laterSections.length;
                                   }
-                                  final raw =
-                                      _cachedLaterKeyToIndex[key.value];
+                                  final raw = _cachedLaterKeyToIndex[key.value];
                                   if (raw != null) {
                                     return raw + centerLeadingSlots;
                                   }

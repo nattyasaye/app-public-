@@ -298,8 +298,10 @@ void main() {
         final day1 = CalendarDate(year: 2026, month: 5, day: 10);
         final day2 = CalendarDate(year: 2026, month: 5, day: 12);
         final events = <CalendarEventEntity>[
-          _event(id: 'evt-1', title: 'Design Review', dateIso: day1.toIsoString()),
-          _event(id: 'evt-2', title: 'Budget Sync', dateIso: day1.toIsoString()),
+          _event(
+              id: 'evt-1', title: 'Design Review', dateIso: day1.toIsoString()),
+          _event(
+              id: 'evt-2', title: 'Budget Sync', dateIso: day1.toIsoString()),
           _event(id: 'evt-3', title: 'Site Visit', dateIso: day2.toIsoString()),
         ];
 
@@ -409,11 +411,15 @@ void main() {
       () {
         // 2018 E.C. Pagume 5 (non-leap) and 2019 E.C. Pagume 6 (leap)
         final pagume5Eth = CalendarDate.fromEthiopian(2018, 13, 5);
-        final pagume5Greg =
-            CalendarDate(year: pagume5Eth.year, month: pagume5Eth.month, day: pagume5Eth.day);
+        final pagume5Greg = CalendarDate(
+            year: pagume5Eth.year,
+            month: pagume5Eth.month,
+            day: pagume5Eth.day);
         final pagume6Eth = CalendarDate.fromEthiopian(2019, 13, 6);
-        final pagume6Greg =
-            CalendarDate(year: pagume6Eth.year, month: pagume6Eth.month, day: pagume6Eth.day);
+        final pagume6Greg = CalendarDate(
+            year: pagume6Eth.year,
+            month: pagume6Eth.month,
+            day: pagume6Eth.day);
 
         expect(pagume5Eth.jdn, equals(pagume5Greg.jdn));
         expect(pagume6Eth.jdn, equals(pagume6Greg.jdn));
@@ -567,7 +573,8 @@ void main() {
         );
         expect(empty.level, CalendarDayActivityLevel.none);
         expect(empty.hasLinkedNotes, isFalse);
-        expect(empty.describeAccessibleActivity(), 'No scheduled events or tasks');
+        expect(
+            empty.describeAccessibleActivity(), 'No scheduled events or tasks');
 
         final noteOnly = CalendarMonthActivityHelper.buildDayActivity(
           date: date,
@@ -797,7 +804,8 @@ void main() {
             monthDensityMode: CalendarMonthDensityMode.compact,
           ),
         );
-        final notesCtrl = NotesController(repository: _Stage33NotesRepository());
+        final notesCtrl =
+            NotesController(repository: _Stage33NotesRepository());
         await calCtrl.loadAll();
         await notesCtrl.loadNotes();
         await notesCtrl.createNote(
