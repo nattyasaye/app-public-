@@ -540,83 +540,85 @@ void main() {
       '6. Renders 3 overlapping events cleanly at 320dp & 360dp with 1.8x textScale across Light and Dark themes with >=48dp targets',
       (WidgetTester tester) async {
         final handle = tester.ensureSemantics();
-        addTearDown(handle.dispose);
         addTearDown(() => tester.binding.setSurfaceSize(null));
+        try {
+          final day = CalendarDate(year: 2026, month: 6, day: 15);
+          final iso = day.toIsoString();
+          final events = [
+            _evt(
+              id: 'e1',
+              title: 'Sprint Planning',
+              dateIso: iso,
+              startTime: '09:00',
+              endTime: '10:30',
+            ),
+            _evt(
+              id: 'e2',
+              title: 'Design Critique',
+              dateIso: iso,
+              startTime: '09:15',
+              endTime: '10:15',
+              category: 'personal',
+            ),
+            _evt(
+              id: 'e3',
+              title: 'Quick Sync',
+              dateIso: iso,
+              startTime: '09:30',
+              endTime: '09:45',
+              category: 'finance',
+            ),
+          ];
+          final layout = CalendarDayHourGridLayout.fromTimeline(
+            CalendarDayTimelineHelper.buildDayTimeline(
+              dayEvents: events,
+              date: day,
+            ),
+          );
 
-        final day = CalendarDate(year: 2026, month: 6, day: 15);
-        final iso = day.toIsoString();
-        final events = [
-          _evt(
-            id: 'e1',
-            title: 'Sprint Planning',
-            dateIso: iso,
-            startTime: '09:00',
-            endTime: '10:30',
-          ),
-          _evt(
-            id: 'e2',
-            title: 'Design Critique',
-            dateIso: iso,
-            startTime: '09:15',
-            endTime: '10:15',
-            category: 'personal',
-          ),
-          _evt(
-            id: 'e3',
-            title: 'Quick Sync',
-            dateIso: iso,
-            startTime: '09:30',
-            endTime: '09:45',
-            category: 'finance',
-          ),
-        ];
-        final layout = CalendarDayHourGridLayout.fromTimeline(
-          CalendarDayTimelineHelper.buildDayTimeline(
-            dayEvents: events,
-            date: day,
-          ),
-        );
-
-        for (final width in <double>[320.0, 360.0]) {
-          for (final theme in <ThemeData>[
-            DaywellTheme.light,
-            DaywellTheme.dark,
-          ]) {
-            await tester.binding.setSurfaceSize(Size(width, 820));
-            await tester.pumpWidget(
-              MaterialApp(
-                theme: theme,
-                home: MediaQuery(
-                  data: MediaQueryData(
-                    size: Size(width, 820),
-                    textScaler: const TextScaler.linear(1.8),
-                  ),
-                  child: Scaffold(
-                    body: SingleChildScrollView(
-                      padding: const EdgeInsets.all(16),
-                      child: CalendarDayHourGrid(
-                        selectedDate: day,
-                        today: day.addDays(2),
-                        layout: layout,
-                        onEditEvent: (_) {},
+          for (final width in <double>[320.0, 360.0]) {
+            for (final theme in <ThemeData>[
+              DaywellTheme.light,
+              DaywellTheme.dark,
+            ]) {
+              await tester.binding.setSurfaceSize(Size(width, 820));
+              await tester.pumpWidget(
+                MaterialApp(
+                  theme: theme,
+                  home: MediaQuery(
+                    data: MediaQueryData(
+                      size: Size(width, 820),
+                      textScaler: const TextScaler.linear(1.8),
+                    ),
+                    child: Scaffold(
+                      body: SingleChildScrollView(
+                        padding: const EdgeInsets.all(16),
+                        child: CalendarDayHourGrid(
+                          selectedDate: day,
+                          today: day.addDays(2),
+                          layout: layout,
+                          onEditEvent: (_) {},
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            );
-            await tester.pumpAndSettle();
-
-            expect(tester.takeException(), isNull);
-            for (final b in layout.blocks) {
-              final occKey =
-                  b.block.occurrence?.occurrenceKey ?? b.block.event.id;
-              final blockSize = tester.getSize(
-                find.byKey(CalendarDayHourGrid.eventBlockKey(occKey)),
               );
-              expect(blockSize.height, greaterThanOrEqualTo(48.0));
+              await tester.pumpAndSettle();
+
+              expect(tester.takeException(), isNull);
+              for (final b in layout.blocks) {
+                final occKey =
+                    b.block.occurrence?.occurrenceKey ?? b.block.event.id;
+                final blockSize = tester.getSize(
+                  find.byKey(CalendarDayHourGrid.eventBlockKey(occKey)),
+                );
+                expect(blockSize.height, greaterThanOrEqualTo(48.0));
+              }
             }
           }
+        } finally {
+          handle.dispose();
         }
       },
     );

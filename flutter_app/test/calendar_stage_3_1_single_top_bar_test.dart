@@ -490,113 +490,116 @@ void main() {
       '6. Unified top bar meets >=48dp touch targets, semantic labels, and renders cleanly at 320dp + 2.0x text scale across Light and Dark themes',
       (WidgetTester tester) async {
         final handle = tester.ensureSemantics();
-        addTearDown(handle.dispose);
         addTearDown(() => tester.binding.setSurfaceSize(null));
-        for (final theme in <ThemeData>[
-          DaywellTheme.light,
-          DaywellTheme.dark,
-        ]) {
-          await tester.binding.setSurfaceSize(const Size(320, 760));
+        try {
+          for (final theme in <ThemeData>[
+            DaywellTheme.light,
+            DaywellTheme.dark,
+          ]) {
+            await tester.binding.setSurfaceSize(const Size(320, 760));
 
-          final ctrl = CalendarController(
-            repository: _InMemoryCalendarRepository([
-              CalendarEventEntity(
-                id: 'evt-sem',
-                title: 'Review',
-                dateIso: CalendarDate.today().toIsoString(),
-                category: 'work',
+            final ctrl = CalendarController(
+              repository: _InMemoryCalendarRepository([
+                CalendarEventEntity(
+                  id: 'evt-sem',
+                  title: 'Review',
+                  dateIso: CalendarDate.today().toIsoString(),
+                  category: 'work',
+                ),
+              ]),
+              initialState: CalendarModuleState(
+                selectedCalendarDate: CalendarDate.today(),
               ),
-            ]),
+            );
+            await ctrl.loadAll();
+            addTearDown(ctrl.dispose);
+
+            await tester.pumpWidget(
+              MaterialApp(
+                theme: theme,
+                home: MediaQuery(
+                  data: const MediaQueryData(
+                    size: Size(320, 760),
+                    textScaler: TextScaler.linear(2.0),
+                  ),
+                  child: CalendarView(
+                    calendarController: ctrl,
+                    onOpenQuickCapture: () {},
+                    onOpenMore: () {},
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+
+            expect(tester.takeException(), isNull);
+            expect(find.byIcon(Icons.today_outlined), findsOneWidget);
+
+            for (final key in <Key>[
+              CalendarMonthHeaderBar.monthJumpButtonKey,
+              CalendarMonthHeaderBar.todayButtonKey,
+              CalendarMonthHeaderBar.searchButtonKey,
+              CalendarMonthHeaderBar.addEventButtonKey,
+              CalendarMonthHeaderBar.optionsButtonKey,
+            ]) {
+              final size = tester.getSize(find.byKey(key));
+              expect(
+                size.height,
+                greaterThanOrEqualTo(48.0),
+                reason: '$key height (${size.height}) must be >= 48dp',
+              );
+              expect(
+                size.width,
+                greaterThanOrEqualTo(48.0),
+                reason: '$key width (${size.width}) must be >= 48dp',
+              );
+            }
+
+            expect(
+              tester
+                  .getSemantics(
+                    find.byKey(CalendarMonthHeaderBar.addEventButtonKey),
+                  )
+                  .label,
+              contains('Add Calendar Event'),
+            );
+            expect(
+              tester
+                  .getSemantics(
+                    find.byKey(CalendarMonthHeaderBar.optionsButtonKey),
+                  )
+                  .label,
+              contains('Calendar options and filters'),
+            );
+          }
+
+          // Standard 360dp width at 1.0x text scale renders text Today button.
+          await tester.binding.setSurfaceSize(const Size(360, 780));
+          final ctrl360 = CalendarController(
+            repository: _InMemoryCalendarRepository(),
             initialState: CalendarModuleState(
-              selectedCalendarDate: CalendarDate.today(),
+              selectedCalendarDate: CalendarDate(year: 2026, month: 6, day: 15),
             ),
           );
-          await ctrl.loadAll();
-          addTearDown(ctrl.dispose);
-
+          addTearDown(ctrl360.dispose);
           await tester.pumpWidget(
             MaterialApp(
-              theme: theme,
+              theme: DaywellTheme.light,
               home: MediaQuery(
                 data: const MediaQueryData(
-                  size: Size(320, 760),
-                  textScaler: TextScaler.linear(2.0),
+                  size: Size(360, 780),
+                  textScaler: TextScaler.linear(1.0),
                 ),
-                child: CalendarView(
-                  calendarController: ctrl,
-                  onOpenQuickCapture: () {},
-                  onOpenMore: () {},
-                ),
+                child: CalendarView(calendarController: ctrl360),
               ),
             ),
           );
           await tester.pumpAndSettle();
-
           expect(tester.takeException(), isNull);
-          expect(find.byIcon(Icons.today_outlined), findsOneWidget);
-
-          for (final key in <Key>[
-            CalendarMonthHeaderBar.monthJumpButtonKey,
-            CalendarMonthHeaderBar.todayButtonKey,
-            CalendarMonthHeaderBar.searchButtonKey,
-            CalendarMonthHeaderBar.addEventButtonKey,
-            CalendarMonthHeaderBar.optionsButtonKey,
-          ]) {
-            final size = tester.getSize(find.byKey(key));
-            expect(
-              size.height,
-              greaterThanOrEqualTo(48.0),
-              reason: '$key height (${size.height}) must be >= 48dp',
-            );
-            expect(
-              size.width,
-              greaterThanOrEqualTo(48.0),
-              reason: '$key width (${size.width}) must be >= 48dp',
-            );
-          }
-
-          expect(
-            tester
-                .getSemantics(
-                  find.byKey(CalendarMonthHeaderBar.addEventButtonKey),
-                )
-                .label,
-            contains('Add Calendar Event'),
-          );
-          expect(
-            tester
-                .getSemantics(
-                  find.byKey(CalendarMonthHeaderBar.optionsButtonKey),
-                )
-                .label,
-            contains('Calendar options and filters'),
-          );
+          expect(find.text('Today'), findsOneWidget);
+        } finally {
+          handle.dispose();
         }
-
-        // Standard 360dp width at 1.0x text scale renders text Today button.
-        await tester.binding.setSurfaceSize(const Size(360, 780));
-        final ctrl360 = CalendarController(
-          repository: _InMemoryCalendarRepository(),
-          initialState: CalendarModuleState(
-            selectedCalendarDate: CalendarDate(year: 2026, month: 6, day: 15),
-          ),
-        );
-        addTearDown(ctrl360.dispose);
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: DaywellTheme.light,
-            home: MediaQuery(
-              data: const MediaQueryData(
-                size: Size(360, 780),
-                textScaler: TextScaler.linear(1.0),
-              ),
-              child: CalendarView(calendarController: ctrl360),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        expect(find.text('Today'), findsOneWidget);
       },
     );
 

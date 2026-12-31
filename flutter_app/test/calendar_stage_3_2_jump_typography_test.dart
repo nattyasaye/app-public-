@@ -245,72 +245,74 @@ void main() {
       'Today, visible range hint, and clear accessibility semantics',
       (WidgetTester tester) async {
         final handle = tester.ensureSemantics();
-        addTearDown(handle.dispose);
-
-        await tester.binding.setSurfaceSize(const Size(360, 800));
         addTearDown(() => tester.binding.setSurfaceSize(null));
+        try {
+          await tester.binding.setSurfaceSize(const Size(360, 800));
 
-        final minDate = CalendarDate.fromEthiopian(2019, 13, 1);
-        final maxDate = CalendarDate.fromEthiopian(2020, 1, 10);
-        CalendarDate? selected;
+          final minDate = CalendarDate.fromEthiopian(2019, 13, 1);
+          final maxDate = CalendarDate.fromEthiopian(2020, 1, 10);
+          CalendarDate? selected;
 
-        await tester.pumpWidget(
-          _buildJumpDialogHost(
-            displayedMonth: minDate,
-            selectedDate: minDate,
-            system: CalendarSystem.ethiopian,
-            minDate: minDate,
-            maxDate: maxDate,
-            onJumpToToday: () {},
-            onSelectDate: (d) => selected = d,
-          ),
-        );
-        await tester.tap(find.text('Open Jump Dialog'));
-        await tester.pumpAndSettle();
-
-        expect(find.byKey(calendarJumpDialogBoundsHintKey), findsOneWidget);
-        expect(find.textContaining('Range:'), findsOneWidget);
-
-        final prevBtn = tester.widget<IconButton>(
-          find.ancestor(
-            of: find.byIcon(Icons.chevron_left),
-            matching: find.byType(IconButton),
-          ),
-        );
-        expect(prevBtn.onPressed, isNull);
-
-        final todayBtn = tester.widget<DaywellButton>(
-          find.byKey(calendarJumpDialogTodayKey),
-        );
-        expect(todayBtn.onPressed, isNull);
-
-        expect(
-          find.bySemanticsLabel(RegExp(r'Nehase 2019 E\.C\., out of range')),
-          findsOneWidget,
-        );
-        expect(
-          find.bySemanticsLabel(
-            RegExp(
-              r'Pagume 2019 E\.C\., 13th month, 6 days, current selection',
+          await tester.pumpWidget(
+            _buildJumpDialogHost(
+              displayedMonth: minDate,
+              selectedDate: minDate,
+              system: CalendarSystem.ethiopian,
+              minDate: minDate,
+              maxDate: maxDate,
+              onJumpToToday: () {},
+              onSelectDate: (d) => selected = d,
             ),
-          ),
-          findsOneWidget,
-        );
+          );
+          await tester.tap(find.text('Open Jump Dialog'));
+          await tester.pumpAndSettle();
 
-        await tester.tap(find.byTooltip('Next Year'));
-        await tester.pumpAndSettle();
+          expect(find.byKey(calendarJumpDialogBoundsHintKey), findsOneWidget);
+          expect(find.textContaining('Range:'), findsOneWidget);
 
-        final nextBtn = tester.widget<IconButton>(
-          find.ancestor(
-            of: find.byIcon(Icons.chevron_right),
-            matching: find.byType(IconButton),
-          ),
-        );
-        expect(nextBtn.onPressed, isNull);
+          final prevBtn = tester.widget<IconButton>(
+            find.ancestor(
+              of: find.byIcon(Icons.chevron_left),
+              matching: find.byType(IconButton),
+            ),
+          );
+          expect(prevBtn.onPressed, isNull);
 
-        await tester.tap(find.byKey(calendarJumpDialogMonthTileKey(1)));
-        await tester.pumpAndSettle();
-        expect(selected, CalendarDate.fromEthiopian(2020, 1, 1));
+          final todayBtn = tester.widget<DaywellButton>(
+            find.byKey(calendarJumpDialogTodayKey),
+          );
+          expect(todayBtn.onPressed, isNull);
+
+          expect(
+            find.bySemanticsLabel(RegExp(r'Nehase 2019 E\.C\., out of range')),
+            findsOneWidget,
+          );
+          expect(
+            find.bySemanticsLabel(
+              RegExp(
+                r'Pagume 2019 E\.C\., 13th month, 6 days, current selection',
+              ),
+            ),
+            findsOneWidget,
+          );
+
+          await tester.tap(find.byTooltip('Next Year'));
+          await tester.pumpAndSettle();
+
+          final nextBtn = tester.widget<IconButton>(
+            find.ancestor(
+              of: find.byIcon(Icons.chevron_right),
+              matching: find.byType(IconButton),
+            ),
+          );
+          expect(nextBtn.onPressed, isNull);
+
+          await tester.tap(find.byKey(calendarJumpDialogMonthTileKey(1)));
+          await tester.pumpAndSettle();
+          expect(selected, CalendarDate.fromEthiopian(2020, 1, 1));
+        } finally {
+          handle.dispose();
+        }
       },
     );
 

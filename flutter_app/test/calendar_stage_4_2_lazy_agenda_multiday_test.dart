@@ -334,46 +334,51 @@ void main() {
         );
 
         final semanticsHandle = tester.ensureSemantics();
-        addTearDown(semanticsHandle.dispose);
-
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: DaywellTheme.light,
-            home: Scaffold(
-              body: Column(
-                children: [
-                  CalendarEventCard(
-                    event: event,
-                    forDate: evStart,
-                    onTap: () {},
-                  ),
-                  CalendarEventCard(
-                    event: event,
-                    forDate: midDate,
-                    isOngoingBeforeWindow: true,
-                    onTap: () {},
-                  ),
-                  CalendarEventCard(
-                    event: event,
-                    forDate: evEnd,
-                    onTap: () {},
-                  ),
-                ],
+        try {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: DaywellTheme.light,
+              home: Scaffold(
+                body: Column(
+                  children: [
+                    CalendarEventCard(
+                      event: event,
+                      forDate: evStart,
+                      onTap: () {},
+                    ),
+                    CalendarEventCard(
+                      event: event,
+                      forDate: midDate,
+                      isOngoingBeforeWindow: true,
+                      onTap: () {},
+                    ),
+                    CalendarEventCard(
+                      event: event,
+                      forDate: evEnd,
+                      onTap: () {},
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-        );
-        await tester.pumpAndSettle();
+          );
+          await tester.pumpAndSettle();
 
-        expect(find.text('Day 1 of 5'), findsOneWidget);
-        expect(find.text('Ongoing · Day 3 of 5'), findsOneWidget);
-        expect(find.text('Day 5 of 5'), findsOneWidget);
-        expect(find.bySemanticsLabel('Multi-day event starts'), findsOneWidget);
-        expect(
-          find.bySemanticsLabel('Multi-day event continues'),
-          findsOneWidget,
-        );
-        expect(find.bySemanticsLabel('Multi-day event ends'), findsOneWidget);
+          expect(find.text('Day 1 of 5'), findsOneWidget);
+          expect(find.text('Ongoing · Day 3 of 5'), findsOneWidget);
+          expect(find.text('Day 5 of 5'), findsOneWidget);
+          expect(
+            find.bySemanticsLabel('Multi-day event starts'),
+            findsOneWidget,
+          );
+          expect(
+            find.bySemanticsLabel('Multi-day event continues'),
+            findsOneWidget,
+          );
+          expect(find.bySemanticsLabel('Multi-day event ends'), findsOneWidget);
+        } finally {
+          semanticsHandle.dispose();
+        }
       },
     );
 
