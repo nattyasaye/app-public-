@@ -651,8 +651,7 @@ class FinanceSmsDraftModel {
           reviewedFeeCategoryId!.trim().isNotEmpty) ||
       (reviewedOccurrenceDateIso != null &&
           reviewedOccurrenceDateIso!.trim().isNotEmpty) ||
-      (reviewedDescription != null &&
-          reviewedDescription!.trim().isNotEmpty) ||
+      (reviewedDescription != null && reviewedDescription!.trim().isNotEmpty) ||
       (reviewedPayee != null && reviewedPayee!.trim().isNotEmpty) ||
       (reviewedSplitAllocations != null &&
           reviewedSplitAllocations!.isNotEmpty) ||

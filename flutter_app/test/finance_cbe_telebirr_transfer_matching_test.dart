@@ -820,7 +820,8 @@ void main() {
       expect(tb.isNonLedgerNotice, isFalse);
       expect(tb.principalCents, 50000);
       expect(tb.transactionReference, 'SYN4F394A8');
-      expect(tb.transactionTimestampUtc, DateTime.utc(2026, 12, 31, 11, 16, 54));
+      expect(
+          tb.transactionTimestampUtc, DateTime.utc(2026, 12, 31, 11, 16, 54));
       expect(tb.transactionDateIso, '2026-12-31');
       expect(tb.counterpartyName, 'Commercial Bank of Ethiopia');
       expect(tb.accountHint, '****0160');
@@ -910,7 +911,8 @@ void main() {
       );
       expect(forwardPartition.matchedPairs.pairs.length, 1);
       expect(forwardPartition.needsReviewCount, 1);
-      expect(forwardPartition.matchedPairs.pairs.single.primaryDraft.id, cbe.id);
+      expect(
+          forwardPartition.matchedPairs.pairs.single.primaryDraft.id, cbe.id);
       expect(
         forwardPartition.matchedPairs.pairs.single.counterpartDraft.id,
         tb.id,
@@ -924,7 +926,8 @@ void main() {
       );
       expect(reversePartition.matchedPairs.pairs.length, 1);
       expect(reversePartition.needsReviewCount, 1);
-      expect(reversePartition.matchedPairs.pairs.single.primaryDraft.id, cbe.id);
+      expect(
+          reversePartition.matchedPairs.pairs.single.primaryDraft.id, cbe.id);
       expect(
         reversePartition.matchedPairs.pairs.single.counterpartDraft.id,
         tb.id,
@@ -1136,8 +1139,7 @@ void main() {
         final repo2 = DriftFinanceRepository(db2);
         final ctrl2 = FinanceController(repository: repo2);
         await ctrl2.loadAll();
-        final baselineIds =
-            ctrl2.state.journalEntries.map((e) => e.id).toSet();
+        final baselineIds = ctrl2.state.journalEntries.map((e) => e.id).toSet();
 
         expect(ctrl2.state.smsDrafts.length, 2);
         final repairedCbe =
@@ -1189,9 +1191,8 @@ void main() {
         expect(entry, isNotNull);
         expect(entry!.entryType, EntryType.transfer);
 
-        final entryPostings = ctrl2.state.postings
-            .where((p) => p.entryId == entry.id)
-            .toList();
+        final entryPostings =
+            ctrl2.state.postings.where((p) => p.entryId == entry.id).toList();
         final feePosting = entryPostings
             .where((p) => p.accountId == SystemControlAccounts.expense)
             .single;
@@ -1697,8 +1698,7 @@ void main() {
         await ctrl1.loadAll();
         await ctrl1.completeSetup(accounts);
         await ctrl1.loadAll();
-        final baselineIds =
-            ctrl1.state.journalEntries.map((e) => e.id).toSet();
+        final baselineIds = ctrl1.state.journalEntries.map((e) => e.id).toSet();
 
         await ctrl1.importSmsMessages(
           rawMessages: const [cbeOutgoingToTb],

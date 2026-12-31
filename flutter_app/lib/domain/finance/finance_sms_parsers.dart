@@ -2373,8 +2373,8 @@ class FinanceSmsParsers {
     caseSensitive: false,
   );
 
-  static bool hasSmsFeeInclusiveCue(String rawSmsText) =>
-      _feeInclusiveCueRe.hasMatch(_decodeHtmlEntitiesForParsing(rawSmsText.trim()));
+  static bool hasSmsFeeInclusiveCue(String rawSmsText) => _feeInclusiveCueRe
+      .hasMatch(_decodeHtmlEntitiesForParsing(rawSmsText.trim()));
 
   static int? extractExplicitSmsReportedTotalCents(String rawSmsText) {
     final raw = _explicitTotalRe
