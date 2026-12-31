@@ -1553,7 +1553,7 @@ void main() {
     test(
         'Finding 4A: Distinguishes display-name years from real account suffixes without weakening ownership checks',
         () {
-      final recvUtc = DateTime.utc(2026, 12, 31, 12, 15, 0);
+      final recvUtc = DateTime.utc(2026, 12, 31, 11, 17, 0);
       const tbIncoming0160 =
           'Dear Sample, You have received ETB 500.00 by transaction number SYN4F394A8 '
           'on 2026-12-31 14:16:54 from Commercial Bank of Ethiopia to your telebirr Account 251900000160 - Sample User. '
