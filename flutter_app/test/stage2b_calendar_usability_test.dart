@@ -13,6 +13,7 @@ import 'package:personal_management_app/data/repositories/tasks_repository.dart'
 import 'package:personal_management_app/domain/calendar/calendar_view_helpers.dart';
 import 'package:personal_management_app/ui/screens/calendar_view.dart';
 import 'package:personal_management_app/ui/screens/tasks_view.dart';
+import 'package:personal_management_app/ui/widgets/calendar/calendar_agenda_view.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -307,13 +308,32 @@ void main() {
         expect(find.text('Day 1 of 3'), findsOneWidget);
         expect(find.text('Day 2 of 3'), findsOneWidget);
         expect(find.text('Day 3 of 3'), findsOneWidget);
-        expect(find.text('Old Archived Meeting'), findsNothing);
-        expect(find.text('Load earlier (1 earlier)'), findsOneWidget);
+        expect(
+          find.text('Old Archived Meeting', skipOffstage: false),
+          findsNothing,
+        );
+        // Stage 4.2 anchors selectedDate (spanStart) at center offset 0, so
+        // today and the Load earlier bar sit in the leading reverse sliver
+        // above the viewport (built in cache, initially offstage).
+        expect(
+          find.text('Load earlier (1 earlier)', skipOffstage: false),
+          findsOneWidget,
+        );
 
-        // Expand earlier range to verify historical event remains reachable
-        await tester.tap(find.text('Load earlier (1 earlier)'));
+        // Scroll upward into the earlier sliver; auto-boundary expansion
+        // (or tapping Load earlier if still visible) reveals the historical event.
+        final agendaScroll = find.byKey(CalendarAgendaView.scrollViewKey);
+        await tester.drag(agendaScroll, const Offset(0, 260));
         await tester.pumpAndSettle();
-        expect(find.text('Old Archived Meeting'), findsOneWidget);
+        final visibleLoadEarlier = find.text('Load earlier (1 earlier)');
+        if (visibleLoadEarlier.evaluate().isNotEmpty) {
+          await tester.tap(visibleLoadEarlier);
+          await tester.pumpAndSettle();
+        }
+        expect(
+          find.text('Old Archived Meeting', skipOffstage: false),
+          findsOneWidget,
+        );
 
         // openDateFromNavigation switches out of Agenda back to Month on target date
         harness.calendarCtrl.openDateFromNavigation(today);
