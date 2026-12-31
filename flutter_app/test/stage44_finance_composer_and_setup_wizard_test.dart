@@ -407,7 +407,12 @@ void main() {
         await tester.binding.handlePopRoute();
         await _settle(tester);
         expect(find.byType(DaywellUnsavedChangesDialog), findsOneWidget);
-        await tester.tap(find.text('Cancel'));
+        await tester.tap(
+          find.descendant(
+            of: find.byType(DaywellUnsavedChangesDialog),
+            matching: find.text('Cancel'),
+          ),
+        );
         await _settle(tester);
         expect(find.byType(FinanceComposerSheet), findsOneWidget);
 
