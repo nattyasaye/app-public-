@@ -258,10 +258,12 @@ class CalendarEventCard extends StatelessWidget {
                                 const SizedBox(
                                   width: SharedDesignTokens.spacingXs,
                                 ),
-                                Text(
-                                  multiDay.contextTimeLabel,
-                                  style: textTheme.labelSmall?.copyWith(
-                                    color: semantic.textMuted,
+                                Flexible(
+                                  child: Text(
+                                    multiDay.contextTimeLabel,
+                                    style: textTheme.labelSmall?.copyWith(
+                                      color: semantic.textMuted,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -278,11 +280,13 @@ class CalendarEventCard extends StatelessWidget {
                                 const SizedBox(
                                   width: SharedDesignTokens.spacingXs,
                                 ),
-                                Text(
-                                  multiDay.dateSpanLabel,
-                                  style: textTheme.labelSmall?.copyWith(
-                                    color: colorScheme.primary,
-                                    fontWeight: FontWeight.w600,
+                                Flexible(
+                                  child: Text(
+                                    multiDay.dateSpanLabel,
+                                    style: textTheme.labelSmall?.copyWith(
+                                      color: colorScheme.primary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -326,10 +330,12 @@ class CalendarEventCard extends StatelessWidget {
                                 const SizedBox(
                                   width: SharedDesignTokens.spacingXs,
                                 ),
-                                Text(
-                                  event.recurrence!.trim(),
-                                  style: textTheme.labelSmall?.copyWith(
-                                    color: semantic.success,
+                                Flexible(
+                                  child: Text(
+                                    event.recurrence!.trim(),
+                                    style: textTheme.labelSmall?.copyWith(
+                                      color: semantic.success,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -346,11 +352,13 @@ class CalendarEventCard extends StatelessWidget {
                                 const SizedBox(
                                   width: SharedDesignTokens.spacingXs,
                                 ),
-                                Text(
-                                  'Reminder',
-                                  style: textTheme.labelSmall?.copyWith(
-                                    color: colorScheme.primary,
-                                    fontWeight: FontWeight.w600,
+                                Flexible(
+                                  child: Text(
+                                    'Reminder',
+                                    style: textTheme.labelSmall?.copyWith(
+                                      color: colorScheme.primary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -367,11 +375,13 @@ class CalendarEventCard extends StatelessWidget {
                                 const SizedBox(
                                   width: SharedDesignTokens.spacingXs,
                                 ),
-                                Text(
-                                  '$linkedNotesCount ${linkedNotesCount == 1 ? 'note' : 'notes'}',
-                                  style: textTheme.labelSmall?.copyWith(
-                                    color: colorScheme.primary,
-                                    fontWeight: FontWeight.w600,
+                                Flexible(
+                                  child: Text(
+                                    '$linkedNotesCount ${linkedNotesCount == 1 ? 'note' : 'notes'}',
+                                    style: textTheme.labelSmall?.copyWith(
+                                      color: colorScheme.primary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ),
                               ],

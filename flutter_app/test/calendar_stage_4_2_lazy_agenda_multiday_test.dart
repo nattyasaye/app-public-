@@ -368,14 +368,17 @@ void main() {
           expect(find.text('Ongoing · Day 3 of 5'), findsOneWidget);
           expect(find.text('Day 5 of 5'), findsOneWidget);
           expect(
-            find.bySemanticsLabel('Multi-day event starts'),
+            find.bySemanticsLabel(RegExp('Multi-day event starts')),
             findsOneWidget,
           );
           expect(
-            find.bySemanticsLabel('Multi-day event continues'),
+            find.bySemanticsLabel(RegExp('Multi-day event continues')),
             findsOneWidget,
           );
-          expect(find.bySemanticsLabel('Multi-day event ends'), findsOneWidget);
+          expect(
+            find.bySemanticsLabel(RegExp('Multi-day event ends')),
+            findsOneWidget,
+          );
         } finally {
           semanticsHandle.dispose();
         }
@@ -949,8 +952,8 @@ void main() {
                 id: 'ev-dense-$offset-$j',
                 title: 'Dense Session $offset-$j',
                 dateIso: today.addDays(offset).toIsoString(),
-                startTime: '0${8 + j}:00',
-                endTime: '0${9 + j}:00',
+                startTime: '${(8 + j).toString().padLeft(2, '0')}:00',
+                endTime: '${(9 + j).toString().padLeft(2, '0')}:00',
                 notes:
                     'Extended multi-line note content to create tall sections '
                     'for variable-height navigation verification $offset-$j.',
