@@ -566,10 +566,10 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
       unawaited(
         _scrollController
             .animateTo(
-          targetOffset,
-          duration: const Duration(milliseconds: 240),
-          curve: Curves.easeOutCubic,
-        )
+              targetOffset,
+              duration: const Duration(milliseconds: 240),
+              curve: Curves.easeOutCubic,
+            )
             .catchError((_) {})
             .whenComplete(() {
           _releaseProgrammaticScroll(token);
@@ -771,10 +771,10 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
         unawaited(
           _scrollController
               .animateTo(
-            position.minScrollExtent,
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-          )
+                position.minScrollExtent,
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+              )
               .catchError((_) {})
               .whenComplete(() {
             _releaseProgrammaticScroll(token);
@@ -814,10 +814,10 @@ class _CalendarAgendaViewState extends State<CalendarAgendaView> {
                 unawaited(
                   _scrollController
                       .animateTo(
-                    minExt,
-                    duration: const Duration(milliseconds: 240),
-                    curve: Curves.easeOutCubic,
-                  )
+                        minExt,
+                        duration: const Duration(milliseconds: 240),
+                        curve: Curves.easeOutCubic,
+                      )
                       .catchError((_) {})
                       .whenComplete(() {
                     _releaseProgrammaticScroll(topToken);

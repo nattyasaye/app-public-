@@ -946,7 +946,8 @@ void main() {
                 dateIso: today.addDays(offset).toIsoString(),
                 startTime: '0${8 + j}:00',
                 endTime: '0${9 + j}:00',
-                notes: 'Extended multi-line note content to create tall sections '
+                notes:
+                    'Extended multi-line note content to create tall sections '
                     'for variable-height navigation verification $offset-$j.',
               ),
           for (var offset = 12; offset <= 32; offset += 2)
@@ -1086,10 +1087,9 @@ void main() {
           ],
         );
         expect(
-          clippedRes.sections.first.ongoingBeforeRangeOccurrenceKeys
-              .contains(
-                'ev-clipped-span@${today.subtractDays(4).toIsoString()}',
-              ),
+          clippedRes.sections.first.ongoingBeforeRangeOccurrenceKeys.contains(
+            'ev-clipped-span@${today.subtractDays(4).toIsoString()}',
+          ),
           isTrue,
         );
         expect(
