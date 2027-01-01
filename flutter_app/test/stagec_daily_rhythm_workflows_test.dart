@@ -664,7 +664,7 @@ void main() {
           id: 'acc-etb-2',
           name: 'Telebirr',
           type: AccountType.asset,
-          subType: AccountSubType.mobileWallet,
+          subType: AccountSubType.mobileMoney,
           currencyCode: 'ETB',
           openingBalanceCents: 200000,
           openingBalanceDate: '2026-11-01',
@@ -743,7 +743,17 @@ void main() {
         expect(snooze, isNotNull);
 
         // Non-ETB edit must NOT reopen or clear snooze.
-        final editedUsd = usdEntry.copyWith(description: 'USD expense updated');
+        final editedUsd = JournalEntryModel(
+          id: usdEntry.id,
+          entryType: usdEntry.entryType,
+          description: 'USD expense updated',
+          occurrenceDate: usdEntry.occurrenceDate,
+          isVoided: usdEntry.isVoided,
+          voidReason: usdEntry.voidReason,
+          legacySourceTxId: usdEntry.legacySourceTxId,
+          correctedFromEntryId: usdEntry.correctedFromEntryId,
+          createdAt: usdEntry.createdAt,
+        );
         final nonEtbMutation = await ctrl.handleFinanceLedgerMutation(
           prevEntries: [usdEntry],
           prevPostings: usdPostings,

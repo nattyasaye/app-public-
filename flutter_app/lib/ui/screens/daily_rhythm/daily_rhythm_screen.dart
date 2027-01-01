@@ -179,10 +179,13 @@ class _DailyRhythmScreenState extends State<DailyRhythmScreen> {
         if (!mounted) return;
         final detailContext = _calendarDetailKey.currentContext;
         if (detailContext == null || !detailContext.mounted) return;
+        final reduceMotion = MediaQuery.disableAnimationsOf(context);
         unawaited(
           Scrollable.ensureVisible(
             detailContext,
-            duration: const Duration(milliseconds: 220),
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 220),
             curve: Curves.easeOutCubic,
             alignment: 0.15,
           ),
@@ -336,7 +339,12 @@ class _DailyRhythmScreenState extends State<DailyRhythmScreen> {
     ]);
 
     return Scaffold(
+      backgroundColor: semantic.groupedBackground,
       appBar: AppBar(
+        backgroundColor: semantic.groupedBackground,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
+        titleSpacing: 4,
         toolbarHeight: adaptiveToolbarHeight,
         leading: DaywellIconButton(
           key: const ValueKey<String>('daily_rhythm_back_button'),
@@ -392,8 +400,18 @@ class _DailyRhythmScreenState extends State<DailyRhythmScreen> {
           final todayIso = summary.todayIso;
 
           if (rhythmState.isLoading && summary.startDateIso == null) {
-            return const Center(
-              child: DaywellLoadingIndicator(label: 'Loading Daily Rhythm...'),
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: SharedDesignTokens.breakpointMaxContentWidth,
+                ),
+                child: const Padding(
+                  padding: EdgeInsets.all(SharedDesignTokens.spacingMd),
+                  child: DaywellLoadingIndicator(
+                    label: 'Loading Daily Rhythm...',
+                  ),
+                ),
+              ),
             );
           }
 
@@ -403,13 +421,19 @@ class _DailyRhythmScreenState extends State<DailyRhythmScreen> {
             return Padding(
               padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
               child: Center(
-                child: DaywellStatusBanner(
-                  tone: DaywellStatusTone.error,
-                  title: 'Unable to load Daily Rhythm',
-                  message: rhythmState.errorMessage!,
-                  actionLabel: 'Retry',
-                  onActionPressed: () =>
-                      unawaited(widget.state.dailyRhythmController.loadAll()),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: SharedDesignTokens.breakpointMaxContentWidth,
+                  ),
+                  child: DaywellStatusBanner(
+                    tone: DaywellStatusTone.error,
+                    liveRegion: true,
+                    title: 'Unable to load Daily Rhythm',
+                    message: rhythmState.errorMessage!,
+                    actionLabel: 'Retry',
+                    onActionPressed: () =>
+                        unawaited(widget.state.dailyRhythmController.loadAll()),
+                  ),
                 ),
               ),
             );
@@ -433,14 +457,17 @@ class _DailyRhythmScreenState extends State<DailyRhythmScreen> {
             financeSummary: financeSummary,
           );
 
+          final bottomInset = MediaQuery.paddingOf(context).bottom;
           return RefreshIndicator(
             onRefresh: _handleRefresh,
             child: ListView(
               key: const PageStorageKey<String>('daywell_daily_rhythm_scroll'),
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.symmetric(
-                horizontal: SharedDesignTokens.spacingMd,
-                vertical: SharedDesignTokens.spacingMd,
+              padding: EdgeInsets.fromLTRB(
+                SharedDesignTokens.spacingMd,
+                SharedDesignTokens.spacingMd,
+                SharedDesignTokens.spacingMd,
+                SharedDesignTokens.spacingMd + bottomInset,
               ),
               children: [
                 Center(

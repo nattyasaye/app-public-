@@ -30,6 +30,13 @@ class _DailyRhythmFreezeDisclosureState
   Widget build(BuildContext context) {
     final semantic = context.daywellColors;
     final textTheme = Theme.of(context).textTheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hairline = context.daywellHairline;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final rotationDuration =
+        reduceMotion ? Duration.zero : const Duration(milliseconds: 180);
+    final sizeDuration =
+        reduceMotion ? Duration.zero : const Duration(milliseconds: 200);
     final overview = widget.overview;
 
     final bool atCap = overview.availableFreezes >= overview.maxFreezes;
@@ -42,37 +49,30 @@ class _DailyRhythmFreezeDisclosureState
         : '${overview.daysTowardNextFreeze}/'
             '${overview.qualifyingDaysPerFreeze} days';
 
+    final String countsLabel = '${overview.availableFreezes} available · '
+        '${overview.finalizedFreezesUsed} used';
+
     return DaywellGroupedSection(
       title: 'STREAK FREEZES',
+      backgroundColor: semantic.groupedSecondaryBackground,
+      borderColor: semantic.separator.withValues(alpha: isDark ? 0.85 : 0.7),
+      borderWidth: hairline,
+      separatorColor: semantic.separator,
       children: [
         Padding(
           padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Icon(
-                    Icons.ac_unit_rounded,
-                    size: DaywellIconSize.md,
-                    color: semantic.info,
-                  ),
-                  const SizedBox(width: SharedDesignTokens.spacingCompact),
-                  Expanded(
-                    child: Text(
-                      'Automatic protection',
-                      style: textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: semantic.textPrimary,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    '${overview.availableFreezes} available · '
-                    '${overview.finalizedFreezesUsed} used',
-                    key: const ValueKey<String>(
-                      'daily_rhythm_freeze_counts',
-                    ),
+              LayoutBuilder(
+                builder: (BuildContext context, BoxConstraints constraints) {
+                  final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+                  final stackCounts =
+                      constraints.maxWidth < 310 || textScale >= 1.35;
+
+                  final countsText = Text(
+                    countsLabel,
+                    key: const ValueKey<String>('daily_rhythm_freeze_counts'),
                     style: DaywellTypography.withTabularFigures(
                       textTheme.bodySmall?.copyWith(
                             color: semantic.textSecondary,
@@ -82,8 +82,52 @@ class _DailyRhythmFreezeDisclosureState
                             color: semantic.textSecondary,
                           ),
                     ),
-                  ),
-                ],
+                  );
+
+                  final headingRow = Row(
+                    children: [
+                      Icon(
+                        Icons.ac_unit_rounded,
+                        size: DaywellIconSize.md,
+                        color: semantic.info,
+                      ),
+                      const SizedBox(width: SharedDesignTokens.spacingCompact),
+                      Expanded(
+                        child: Text(
+                          'Automatic protection',
+                          style: textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: semantic.textPrimary,
+                          ),
+                        ),
+                      ),
+                      if (!stackCounts) ...[
+                        const SizedBox(width: SharedDesignTokens.spacingSm),
+                        countsText,
+                      ],
+                    ],
+                  );
+
+                  if (stackCounts) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        headingRow,
+                        Padding(
+                          padding: const EdgeInsets.only(
+                            left: DaywellIconSize.md +
+                                SharedDesignTokens.spacingCompact,
+                            top: 2,
+                          ),
+                          child: countsText,
+                        ),
+                      ],
+                    );
+                  }
+
+                  return headingRow;
+                },
               ),
               const SizedBox(height: SharedDesignTokens.spacingCompact),
               DaywellProgressBar(
@@ -100,7 +144,12 @@ class _DailyRhythmFreezeDisclosureState
                         'automatic protection.'
                     : overview.freezeStatusSummary,
                 style: textTheme.bodySmall?.copyWith(
-                  color: semantic.textMuted,
+                  color: overview.provisionalFreezeActive
+                      ? semantic.info
+                      : semantic.textMuted,
+                  fontWeight: overview.provisionalFreezeActive
+                      ? FontWeight.w500
+                      : FontWeight.w400,
                 ),
               ),
             ],
@@ -136,25 +185,28 @@ class _DailyRhythmFreezeDisclosureState
                               ),
                             ),
                           ),
+                          const SizedBox(width: SharedDesignTokens.spacingSm),
                           AnimatedRotation(
                             turns: _expanded ? 0.5 : 0.0,
-                            duration: const Duration(milliseconds: 180),
-                            child: Icon(
-                              Icons.expand_more_rounded,
-                              size: DaywellIconSize.md,
-                              color: semantic.textMuted,
+                            duration: rotationDuration,
+                            child: ExcludeSemantics(
+                              child: Icon(
+                                Icons.expand_more_rounded,
+                                size: DaywellIconSize.md,
+                                color: semantic.textMuted,
+                              ),
                             ),
                           ),
                         ],
                       ),
                       AnimatedSize(
-                        duration: const Duration(milliseconds: 200),
+                        duration: sizeDuration,
                         curve: Curves.easeOutCubic,
                         alignment: Alignment.topCenter,
                         child: _expanded
                             ? Padding(
                                 padding: const EdgeInsets.only(
-                                  top: SharedDesignTokens.spacingSm,
+                                  top: SharedDesignTokens.spacingCompact,
                                 ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -167,11 +219,13 @@ class _DailyRhythmFreezeDisclosureState
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                            Text(
-                                              '• ',
-                                              style:
-                                                  textTheme.bodySmall?.copyWith(
-                                                color: semantic.textSecondary,
+                                            ExcludeSemantics(
+                                              child: Text(
+                                                '• ',
+                                                style: textTheme.bodySmall
+                                                    ?.copyWith(
+                                                  color: semantic.textSecondary,
+                                                ),
                                               ),
                                             ),
                                             Expanded(
@@ -180,12 +234,14 @@ class _DailyRhythmFreezeDisclosureState
                                                 style: textTheme.bodySmall
                                                     ?.copyWith(
                                                   color: semantic.textSecondary,
+                                                  height: 1.35,
                                                 ),
                                               ),
                                             ),
                                           ],
                                         ),
                                       ),
+                                    const SizedBox(height: 2),
                                     Text(
                                       'Freezes apply automatically. They '
                                       'cannot be activated manually.',

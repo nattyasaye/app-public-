@@ -837,13 +837,18 @@ class DailyRhythmCalendarCellMarker extends StatelessWidget {
 
     return Tooltip(
       message: inspection.accessibleLabel,
-      child: Text(
-        inspection.shortMarkerGlyph,
-        style: textTheme.labelSmall?.copyWith(
-          fontSize: 10,
-          height: 1.0,
-          fontWeight: FontWeight.w800,
-          color: color,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          inspection.shortMarkerGlyph,
+          maxLines: 1,
+          softWrap: false,
+          style: textTheme.labelSmall?.copyWith(
+            fontSize: 10,
+            height: 1.0,
+            fontWeight: FontWeight.w800,
+            color: color,
+          ),
         ),
       ),
     );
@@ -860,26 +865,30 @@ class DailyRhythmCalendarLegend extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
 
     Widget item(String glyph, Color color, String label) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            glyph,
-            style: textTheme.labelSmall?.copyWith(
-              color: color,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(
-              label,
+      return Semantics(
+        label: label,
+        excludeSemantics: true,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              glyph,
               style: textTheme.labelSmall?.copyWith(
-                color: semantic.textMuted,
+                color: color,
+                fontWeight: FontWeight.w800,
               ),
             ),
-          ),
-        ],
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                label,
+                style: textTheme.labelSmall?.copyWith(
+                  color: semantic.textMuted,
+                ),
+              ),
+            ),
+          ],
+        ),
       );
     }
 
@@ -939,150 +948,178 @@ class DailyRhythmCalendarDetailCard extends StatelessWidget {
     final financeTime = _formatEthiopiaTime(inspection.financeClosedAt);
     final ev = inspection.taskReviewEvidence;
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hairline = context.daywellHairline;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+
     return DaywellCard(
+      color: semantic.groupedSecondaryBackground,
+      borderColor: semantic.separator.withValues(alpha: isDark ? 0.85 : 0.7),
+      borderWidth: hairline,
       borderRadius: SharedDesignTokens.radiusLg,
-      padding: const EdgeInsets.all(SharedDesignTokens.spacingCompact),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: SharedDesignTokens.spacingSm,
-            runSpacing: SharedDesignTokens.spacingXs,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.verified_outlined,
-                        size: DaywellIconSize.sm,
-                        color: colorScheme.primary,
-                      ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          'Daily Rhythm history',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: semantic.textPrimary,
+      padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
+      child: AnimatedSwitcher(
+        duration: reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 180),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        child: Column(
+          key: ValueKey<String>(inspection.dateIso),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: SharedDesignTokens.spacingSm,
+              runSpacing: SharedDesignTokens.spacingXs,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.verified_outlined,
+                          size: DaywellIconSize.sm,
+                          color: colorScheme.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            'Daily Rhythm history',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: semantic.textPrimary,
+                            ),
                           ),
                         ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      inspection.ethiopianDateIso.isNotEmpty
+                          ? '${inspection.dateIso} · Eth ${inspection.ethiopianDateIso}'
+                          : inspection.dateIso,
+                      style: textTheme.labelSmall?.copyWith(
+                        color: semantic.textMuted,
                       ),
-                    ],
+                    ),
+                  ],
+                ),
+                DaywellStatusBadge(
+                  label: inspection.shortMarkerGlyph.isNotEmpty
+                      ? '${inspection.shortMarkerGlyph} ${inspection.statusLabel}'
+                      : inspection.statusLabel,
+                  tone: badgeTone,
+                  showIcon: false,
+                ),
+              ],
+            ),
+            const SizedBox(height: SharedDesignTokens.spacingSm),
+            Text(
+              inspection.detailSummary,
+              style: textTheme.bodySmall?.copyWith(
+                color: semantic.textSecondary,
+              ),
+            ),
+            if (inspection.freezeExplanation != null) ...[
+              const SizedBox(height: SharedDesignTokens.spacingSm),
+              DaywellStatusBanner(
+                tone: inspection.isProvisionalFreeze
+                    ? DaywellStatusTone.warning
+                    : DaywellStatusTone.info,
+                icon: Icons.ac_unit,
+                message: inspection.freezeExplanation!,
+              ),
+            ],
+            if (inspection.hasRecordedHistory) ...[
+              const SizedBox(height: SharedDesignTokens.spacingSm),
+              Divider(
+                height: hairline,
+                thickness: hairline,
+                color: semantic.separator,
+              ),
+              _HistoryRow(
+                icon: Icons.menu_book_outlined,
+                label: 'Faith',
+                status:
+                    inspection.faithComplete ? 'Complete (2/2)' : 'Incomplete',
+                tone: inspection.faithComplete
+                    ? semantic.success
+                    : semantic.textMuted,
+                detail:
+                    'Bible study: ${inspection.bibleStudyDone ? (bibleTime != null ? 'Done ($bibleTime)' : 'Done') : 'Not done'} · '
+                    'Prayer: ${inspection.prayerDone ? (prayerTime != null ? 'Done ($prayerTime)' : 'Done') : 'Not done'}',
+              ),
+              Divider(
+                height: hairline,
+                thickness: hairline,
+                color: semantic.separator,
+              ),
+              _HistoryRow(
+                icon: Icons.fact_check_outlined,
+                label: 'Tasks',
+                status: inspection.taskReviewConfirmed
+                    ? 'Reviewed'
+                    : 'Not confirmed',
+                tone: inspection.taskReviewConfirmed
+                    ? semantic.success
+                    : semantic.textMuted,
+                detail: [
+                  if (taskTime != null) 'Reviewed at $taskTime',
+                  if (ev != null)
+                    'Overdue ${ev.overdueCount}, Today ${ev.todayCount}, My Day ${ev.plannedCount}',
+                  if (taskTime == null && ev == null)
+                    'No daily task review recorded.',
+                ].join(' · '),
+              ),
+              Divider(
+                height: hairline,
+                thickness: hairline,
+                color: semantic.separator,
+              ),
+              _HistoryRow(
+                icon: Icons.account_balance_wallet_outlined,
+                label: 'Finance',
+                status: inspection.financeStatusLabel,
+                tone: inspection.financeComplete
+                    ? semantic.success
+                    : inspection.financeCloseStatus ==
+                            DailyRhythmFinanceCloseStatuses.needsReconfirmation
+                        ? semantic.warning
+                        : semantic.textMuted,
+                detail: financeTime != null
+                    ? 'Confirmed at $financeTime'
+                    : 'No closing confirmation recorded.',
+              ),
+            ],
+            if (inspection.lockNotice != null) ...[
+              const SizedBox(height: SharedDesignTokens.spacingSm),
+              Row(
+                children: [
+                  Icon(
+                    Icons.lock_outline,
+                    size: DaywellIconSize.xs,
+                    color: semantic.textMuted,
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    inspection.ethiopianDateIso.isNotEmpty
-                        ? '${inspection.dateIso} · Eth ${inspection.ethiopianDateIso}'
-                        : inspection.dateIso,
-                    style: textTheme.labelSmall?.copyWith(
-                      color: semantic.textMuted,
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      inspection.lockNotice!,
+                      style: textTheme.labelSmall?.copyWith(
+                        color: semantic.textMuted,
+                      ),
                     ),
                   ),
                 ],
               ),
-              DaywellStatusBadge(
-                label: inspection.shortMarkerGlyph.isNotEmpty
-                    ? '${inspection.shortMarkerGlyph} ${inspection.statusLabel}'
-                    : inspection.statusLabel,
-                tone: badgeTone,
-                showIcon: false,
-              ),
             ],
-          ),
-          const SizedBox(height: SharedDesignTokens.spacingSm),
-          Text(
-            inspection.detailSummary,
-            style: textTheme.bodySmall?.copyWith(
-              color: semantic.textSecondary,
-            ),
-          ),
-          if (inspection.freezeExplanation != null) ...[
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-            DaywellStatusBanner(
-              tone: inspection.isProvisionalFreeze
-                  ? DaywellStatusTone.warning
-                  : DaywellStatusTone.info,
-              icon: Icons.ac_unit,
-              message: inspection.freezeExplanation!,
-            ),
           ],
-          if (inspection.hasRecordedHistory) ...[
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-            Divider(height: 1, color: semantic.divider),
-            _HistoryRow(
-              icon: Icons.menu_book_outlined,
-              label: 'Faith',
-              status:
-                  inspection.faithComplete ? 'Complete (2/2)' : 'Incomplete',
-              tone: inspection.faithComplete
-                  ? semantic.success
-                  : semantic.textMuted,
-              detail:
-                  'Bible study: ${inspection.bibleStudyDone ? (bibleTime != null ? 'Done ($bibleTime)' : 'Done') : 'Not done'} · '
-                  'Prayer: ${inspection.prayerDone ? (prayerTime != null ? 'Done ($prayerTime)' : 'Done') : 'Not done'}',
-            ),
-            Divider(height: 1, color: semantic.divider),
-            _HistoryRow(
-              icon: Icons.fact_check_outlined,
-              label: 'Tasks',
-              status:
-                  inspection.taskReviewConfirmed ? 'Reviewed' : 'Not confirmed',
-              tone: inspection.taskReviewConfirmed
-                  ? semantic.success
-                  : semantic.textMuted,
-              detail: [
-                if (taskTime != null) 'Reviewed at $taskTime',
-                if (ev != null)
-                  'Overdue ${ev.overdueCount}, Today ${ev.todayCount}, My Day ${ev.plannedCount}',
-                if (taskTime == null && ev == null)
-                  'No daily task review recorded.',
-              ].join(' · '),
-            ),
-            Divider(height: 1, color: semantic.divider),
-            _HistoryRow(
-              icon: Icons.account_balance_wallet_outlined,
-              label: 'Finance',
-              status: inspection.financeStatusLabel,
-              tone: inspection.financeComplete
-                  ? semantic.success
-                  : inspection.financeCloseStatus ==
-                          DailyRhythmFinanceCloseStatuses.needsReconfirmation
-                      ? semantic.warning
-                      : semantic.textMuted,
-              detail: financeTime != null
-                  ? 'Confirmed at $financeTime'
-                  : 'No closing confirmation recorded.',
-            ),
-          ],
-          if (inspection.lockNotice != null) ...[
-            const SizedBox(height: SharedDesignTokens.spacingSm),
-            Row(
-              children: [
-                Icon(
-                  Icons.lock_outline,
-                  size: DaywellIconSize.xs,
-                  color: semantic.textMuted,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    inspection.lockNotice!,
-                    style: textTheme.labelSmall?.copyWith(
-                      color: semantic.textMuted,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }

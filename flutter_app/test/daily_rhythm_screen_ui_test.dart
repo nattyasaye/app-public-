@@ -680,7 +680,7 @@ void main() {
         final state = _DailyRhythmTestState(db: db);
         addTearDown(() => _disposeHarness(tester, state, db));
         await state.loadAllControllers();
-        await state.calendarController.setPrimaryCalendarSystem(
+        state.calendarController.setPrimaryCalendarSystem(
           CalendarSystem.ethiopian,
         );
 
@@ -852,7 +852,7 @@ void main() {
 
         expect(selectedTab, DaywellTabId.calendar);
         expect(
-          state.calendarController.state.selectedDate,
+          state.calendarController.state.selectedCalendarDate,
           equals(historicalDate),
         );
         // Also confirm standalone Dashboard fallback without onOpenCalendarDate keeps the date.
@@ -868,7 +868,7 @@ void main() {
                 onOpenFinanceReview: () {},
                 onOpenCalendarHistory: () {
                   fallbackSelected =
-                      state.calendarController.state.selectedDate;
+                      state.calendarController.state.selectedCalendarDate;
                 },
               ),
             ),
@@ -1299,6 +1299,297 @@ void main() {
         );
         expect(find.textContaining('Activate freeze'), findsNothing);
         expect(find.textContaining('Use freeze'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      '13. Stage 3 — 320dp width with 1.6x text scale renders cleanly in light and dark themes with reduced motion and >=48dp targets',
+      (WidgetTester tester) async {
+        final fixedToday = CalendarDate(year: 2026, month: 11, day: 23);
+        EthiopiaClock.setClockForTesting(
+          () => DateTime.utc(2026, 11, 23, 6, 30),
+        );
+        final db = AppDatabase(NativeDatabase.memory());
+        await db.ensureInitialized();
+        final state = _DailyRhythmTestState(db: db);
+        addTearDown(() => _disposeHarness(tester, state, db));
+
+        final repo = DriftDailyRhythmRepository(db);
+        for (var offset = -16; offset <= -2; offset += 1) {
+          await repo.upsertDay(
+            _qualifyingDay(fixedToday.addDays(offset).toIsoString()),
+          );
+        }
+        await state.loadAllControllers();
+        await state.dailyRhythmController.updateFaith(
+          dateIso: fixedToday.toIsoString(),
+          bibleStudyDone: true,
+        );
+
+        for (final brightness in <Brightness>[
+          Brightness.light,
+          Brightness.dark,
+        ]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: brightness == Brightness.light
+                  ? DaywellTheme.light
+                  : DaywellTheme.dark,
+              home: MediaQuery(
+                data: const MediaQueryData(
+                  size: Size(320, 800),
+                  textScaler: TextScaler.linear(1.6),
+                  disableAnimations: true,
+                ),
+                child: DailyRhythmScreen(state: state),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+
+          // Touch targets remain >= 48dp at 320dp × 1.6x.
+          final backBtn = find.byKey(
+            const ValueKey<String>('daily_rhythm_back_button'),
+          );
+          expect(tester.getSize(backBtn).height, greaterThanOrEqualTo(48));
+
+          final bibleToggle = find.byKey(
+            const ValueKey<String>('daily_rhythm_toggle_bible_study'),
+          );
+          await tester.ensureVisible(bibleToggle);
+          await tester.pumpAndSettle();
+          expect(tester.getSize(bibleToggle).height, greaterThanOrEqualTo(48));
+
+          final freezeToggle = find.byKey(
+            const ValueKey<String>('daily_rhythm_freeze_rules_toggle'),
+          );
+          await tester.ensureVisible(freezeToggle);
+          await tester.pumpAndSettle();
+          expect(tester.getSize(freezeToggle).height, greaterThanOrEqualTo(48));
+          await tester.tap(freezeToggle);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+
+          // Calendar markers remain visible without overflow.
+          final qualifiedIso = fixedToday.addDays(-3).toIsoString();
+          final qualifiedCell = find.byKey(
+            ValueKey<String>('daily_rhythm_month_cell_$qualifiedIso'),
+          );
+          await tester.ensureVisible(qualifiedCell);
+          await tester.pumpAndSettle();
+          expect(
+            find.descendant(of: qualifiedCell, matching: find.text('✓')),
+            findsOneWidget,
+          );
+          final yesterdayIso = fixedToday.addDays(-1).toIsoString();
+          final yesterdayCell = find.byKey(
+            ValueKey<String>('daily_rhythm_month_cell_$yesterdayIso'),
+          );
+          expect(
+            find.descendant(of: yesterdayCell, matching: find.text('❄?')),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+
+    testWidgets(
+      '14. Stage 3 — accessible semantics group hero/strip/weekdays/legend and keep cached error Retry independently focusable',
+      (WidgetTester tester) async {
+        final fixedToday = CalendarDate(year: 2026, month: 11, day: 23);
+        EthiopiaClock.setClockForTesting(
+          () => DateTime.utc(2026, 11, 23, 6, 30),
+        );
+        final db = AppDatabase(NativeDatabase.memory());
+        await db.ensureInitialized();
+        final state = _DailyRhythmTestState(db: db);
+        addTearDown(() => _disposeHarness(tester, state, db));
+
+        final repo = DriftDailyRhythmRepository(db);
+        for (var offset = -16; offset <= -2; offset += 1) {
+          await repo.upsertDay(
+            _qualifyingDay(fixedToday.addDays(offset).toIsoString()),
+          );
+        }
+        await state.loadAllControllers();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: DailyRhythmScreen(state: state),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Hero groups streak, progress, best streak, and freeze reserve.
+        final heroSemantics = find.byWidgetPredicate(
+          (Widget w) =>
+              w is Semantics &&
+              (w.properties.label?.contains('Current streak: 15 days') ??
+                  false),
+        );
+        expect(heroSemantics, findsOneWidget);
+
+        // Monthly weekday headers expose full names for TalkBack.
+        for (final weekday in const <String>[
+          'Monday',
+          'Tuesday',
+          'Wednesday',
+          'Thursday',
+          'Friday',
+          'Saturday',
+          'Sunday',
+        ]) {
+          expect(
+            find.byWidgetPredicate(
+              (Widget w) => w is Semantics && w.properties.label == weekday,
+            ),
+            findsOneWidget,
+          );
+        }
+
+        // Calendar legend labels expose non-glyph text semantics.
+        for (final label in const <String>[
+          'Complete',
+          'In progress',
+          'Provisional freeze',
+          'Freeze protected',
+          'Missed',
+        ]) {
+          expect(
+            find.byWidgetPredicate(
+              (Widget w) => w is Semantics && w.properties.label == label,
+            ),
+            findsOneWidget,
+          );
+        }
+
+        // Dashboard summary card with long error keeps Retry readable & tappable.
+        final todayIso = state.dailyRhythmController.state.summary.todayIso;
+        final overview = DailyRhythmWorkflows.buildDashboardOverview(
+          timelineSummary: state.dailyRhythmController.state.summary,
+          taskSnapshot: DailyRhythmWorkflows.buildTaskReviewSnapshot(
+            tasks: state.tasksController.state.tasks,
+            planningEntries: state.tasksController.state.dailyPlanningEntries,
+            targetDateIso: todayIso,
+            todayIso: todayIso,
+          ),
+          financeSummary: DailyRhythmWorkflows.inspectFinanceDay(
+            entries: state.financeController.state.journalEntries,
+            classificationsByEntryId:
+                state.financeController.state.classificationsByEntryId,
+            targetDateIso: todayIso,
+            todayIso: todayIso,
+          ),
+        );
+        var retried = false;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.dark,
+            home: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(320, 720),
+                textScaler: TextScaler.linear(1.6),
+              ),
+              child: Scaffold(
+                body: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: DailyRhythmDashboardSummaryCard(
+                    overview: overview,
+                    errorMessage:
+                        'Unable to refresh local rhythm summary right now. '
+                        'Cached progress is still shown.',
+                    onRetry: () => retried = true,
+                    onOpenDailyRhythm: () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final retryFinder = find.widgetWithText(TextButton, 'Retry');
+        expect(retryFinder, findsOneWidget);
+        expect(tester.getSize(retryFinder).height, greaterThanOrEqualTo(48));
+        await tester.tap(retryFinder);
+        await tester.pumpAndSettle();
+        expect(retried, isTrue);
+      },
+    );
+
+    testWidgets(
+      '15. Stage 3 — typical/large phone widths render distinct selected vs today calendar decoration and qualified hero state',
+      (WidgetTester tester) async {
+        final fixedToday = CalendarDate(year: 2026, month: 11, day: 23);
+        EthiopiaClock.setClockForTesting(
+          () => DateTime.utc(2026, 11, 23, 6, 30),
+        );
+        final db = AppDatabase(NativeDatabase.memory());
+        await db.ensureInitialized();
+        final state = _DailyRhythmTestState(db: db);
+        addTearDown(() => _disposeHarness(tester, state, db));
+
+        final repo = DriftDailyRhythmRepository(db);
+        await repo.upsertDay(_qualifyingDay(fixedToday.toIsoString()));
+        await repo.upsertDay(
+          _qualifyingDay(fixedToday.addDays(-1).toIsoString()),
+        );
+        await state.loadAllControllers();
+
+        for (final size in const <Size>[Size(390, 844), Size(430, 932)]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: DaywellTheme.light,
+              home: MediaQuery(
+                data: MediaQueryData(size: size),
+                child: DailyRhythmScreen(state: state),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(find.text('Today is qualified'), findsOneWidget);
+          expect(find.byIcon(Icons.verified_rounded), findsOneWidget);
+
+          // Select yesterday so today displays unselected ring vs selected fill.
+          final yesterdayIso = fixedToday.addDays(-1).toIsoString();
+          final yesterdayCell = find.byKey(
+            ValueKey<String>('daily_rhythm_month_cell_$yesterdayIso'),
+          );
+          await tester.ensureVisible(yesterdayCell);
+          await tester.pumpAndSettle();
+          await tester.tap(yesterdayCell);
+          await tester.pumpAndSettle();
+
+          final todayCell = find.byKey(
+            ValueKey<String>(
+              'daily_rhythm_month_cell_${fixedToday.toIsoString()}',
+            ),
+          );
+          final todayBox = tester.widget<AnimatedContainer>(
+            find.descendant(
+              of: todayCell,
+              matching: find.byType(AnimatedContainer),
+            ),
+          );
+          final selectedBox = tester.widget<AnimatedContainer>(
+            find.descendant(
+              of: yesterdayCell,
+              matching: find.byType(AnimatedContainer),
+            ),
+          );
+          final todayDec = todayBox.decoration as BoxDecoration;
+          final selectedDec = selectedBox.decoration as BoxDecoration;
+          expect(todayDec.border, isNotNull);
+          expect(
+            selectedDec.color,
+            equals(DaywellTheme.light.colorScheme.primary),
+          );
+          expect(tester.takeException(), isNull);
+        }
       },
     );
   });

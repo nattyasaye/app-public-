@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/date/shared_date.dart';
 import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
+import '../../../domain/daily_rhythm/daily_rhythm_models.dart';
 import '../../../domain/daily_rhythm/daily_rhythm_workflows.dart';
 import '../shared_ui_widgets.dart';
 
@@ -46,6 +47,8 @@ class DailyRhythmRequirementsSection extends StatelessWidget {
     final semantic = context.daywellColors;
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hairline = context.daywellHairline;
     final record = overview.todayRecord;
 
     final bibleTime = _formatEthiopiaTime(record.bibleStudyCompletedAt);
@@ -96,6 +99,7 @@ class DailyRhythmRequirementsSection extends StatelessWidget {
         if (errorMessage != null && errorMessage!.trim().isNotEmpty) ...[
           DaywellStatusBanner(
             tone: DaywellStatusTone.error,
+            liveRegion: true,
             message: errorMessage!,
           ),
           const SizedBox(height: SharedDesignTokens.spacingSm),
@@ -103,6 +107,15 @@ class DailyRhythmRequirementsSection extends StatelessWidget {
         DaywellGroupedSection(
           title: 'DAILY REQUIREMENTS',
           subtitle: 'All three are required to qualify today.',
+          backgroundColor: semantic.groupedSecondaryBackground,
+          borderColor: semantic.separator.withValues(
+            alpha: isDark ? 0.85 : 0.7,
+          ),
+          borderWidth: hairline,
+          separatorColor: semantic.separator,
+          separatorIndent: DaywellGroupedSection.leadingIconSeparatorIndent(
+            context,
+          ),
           children: [
             _FaithBlock(
               bibleStudyDone: overview.bibleStudyDone,
@@ -168,6 +181,7 @@ class DailyRhythmRequirementsSection extends StatelessWidget {
                 'daily_rhythm_view_in_finance',
               ),
               onSecondaryAction: onOpenFinance,
+              highlightWarning: overview.financeNeedsReconfirmation,
               semantic: semantic,
               colorScheme: colorScheme,
               textTheme: textTheme,
@@ -214,31 +228,19 @@ class _FaithBlock extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         SharedDesignTokens.spacingMd,
-        SharedDesignTokens.spacingCompact,
         SharedDesignTokens.spacingMd,
-        SharedDesignTokens.spacingXs,
+        SharedDesignTokens.spacingMd,
+        SharedDesignTokens.spacingSm,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Icon(
-                Icons.menu_book_outlined,
-                size: DaywellIconSize.md,
-                color: faithComplete ? semantic.success : colorScheme.primary,
-              ),
-              const SizedBox(width: SharedDesignTokens.spacingCompact),
-              Expanded(
-                child: Text(
-                  'Faith',
-                  style: textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: semantic.textPrimary,
-                  ),
-                ),
-              ),
-              DaywellStatusBadge(
+          LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+              final bool stackBadge =
+                  constraints.maxWidth < 290 || textScale >= 1.5;
+              final badge = DaywellStatusBadge(
                 label: faithComplete ? 'Complete' : faithProgressLabel,
                 tone: faithComplete
                     ? DaywellStatusTone.success
@@ -246,10 +248,46 @@ class _FaithBlock extends StatelessWidget {
                         ? DaywellStatusTone.warning
                         : DaywellStatusTone.info,
                 compact: true,
-              ),
-            ],
+              );
+              final titleRow = Row(
+                children: [
+                  Icon(
+                    Icons.menu_book_outlined,
+                    size: DaywellIconSize.md,
+                    color:
+                        faithComplete ? semantic.success : colorScheme.primary,
+                  ),
+                  const SizedBox(width: SharedDesignTokens.spacingCompact),
+                  Expanded(
+                    child: Text(
+                      'Faith',
+                      style: textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: semantic.textPrimary,
+                      ),
+                    ),
+                  ),
+                  if (!stackBadge) ...[
+                    const SizedBox(width: SharedDesignTokens.spacingSm),
+                    badge,
+                  ],
+                ],
+              );
+              if (stackBadge) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    titleRow,
+                    const SizedBox(height: SharedDesignTokens.spacingXs),
+                    badge,
+                  ],
+                );
+              }
+              return titleRow;
+            },
           ),
-          const SizedBox(height: SharedDesignTokens.spacingXs),
+          const SizedBox(height: SharedDesignTokens.spacingSm),
           _FaithCheckRow(
             toggleKey: const ValueKey<String>(
               'daily_rhythm_toggle_bible_study',
@@ -313,6 +351,10 @@ class _FaithCheckRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final transitionDuration =
+        reduceMotion ? Duration.zero : const Duration(milliseconds: 160);
+
     return Semantics(
       toggled: checked,
       enabled: enabled,
@@ -332,16 +374,19 @@ class _FaithCheckRow extends StatelessWidget {
                 vertical: SharedDesignTokens.spacingXs,
               ),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: Checkbox(
-                      value: checked,
-                      onChanged: enabled
-                          ? (bool? val) => onChanged(val ?? !checked)
-                          : null,
-                      activeColor: semantic.success,
+                  ExcludeSemantics(
+                    child: SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: Checkbox(
+                        value: checked,
+                        onChanged: enabled
+                            ? (bool? val) => onChanged(val ?? !checked)
+                            : null,
+                        activeColor: semantic.success,
+                      ),
                     ),
                   ),
                   const SizedBox(width: SharedDesignTokens.spacingCompact),
@@ -350,16 +395,24 @@ class _FaithCheckRow extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          label,
-                          style: textTheme.bodyMedium?.copyWith(
+                        AnimatedDefaultTextStyle(
+                          duration: transitionDuration,
+                          style: (textTheme.bodyMedium ??
+                                  DaywellTypography.body(
+                                    color: semantic.textPrimary,
+                                  ))
+                              .copyWith(
                             fontWeight: FontWeight.w600,
-                            color: semantic.textPrimary,
+                            color: checked
+                                ? semantic.textSecondary
+                                : semantic.textPrimary,
                             decoration:
                                 checked ? TextDecoration.lineThrough : null,
                             decorationColor: semantic.textMuted,
                           ),
+                          child: Text(label),
                         ),
+                        const SizedBox(height: 2),
                         Text(
                           subtitle,
                           style: textTheme.bodySmall?.copyWith(
@@ -394,6 +447,7 @@ class _ActionRequirementRow extends StatelessWidget {
   final String? secondaryActionLabel;
   final Key? secondaryActionKey;
   final VoidCallback? onSecondaryAction;
+  final bool highlightWarning;
   final DaywellSemanticColors semantic;
   final ColorScheme colorScheme;
   final TextTheme textTheme;
@@ -412,6 +466,7 @@ class _ActionRequirementRow extends StatelessWidget {
     this.secondaryActionLabel,
     this.secondaryActionKey,
     this.onSecondaryAction,
+    this.highlightWarning = false,
     required this.semantic,
     required this.colorScheme,
     required this.textTheme,
@@ -421,84 +476,120 @@ class _ActionRequirementRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final bool isComplete = statusTone == DaywellStatusTone.success;
     final bool isWarning = statusTone == DaywellStatusTone.warning;
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
 
-    return Padding(
+    return Container(
+      color: highlightWarning
+          ? semantic.warningContainer.withValues(alpha: isDark ? 0.25 : 0.35)
+          : Colors.transparent,
       padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final double contentIndent =
+              (constraints.maxWidth < 310 || textScale >= 1.5)
+                  ? 0.0
+                  : DaywellIconSize.md + SharedDesignTokens.spacingCompact;
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Icon(
-                icon,
-                size: DaywellIconSize.md,
-                color: isComplete
-                    ? semantic.success
-                    : isWarning
-                        ? semantic.warning
-                        : colorScheme.primary,
-              ),
-              const SizedBox(width: SharedDesignTokens.spacingCompact),
-              Expanded(
-                child: Text(
-                  title,
-                  style: textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: semantic.textPrimary,
-                  ),
-                ),
-              ),
-              DaywellStatusBadge(
-                label: statusLabel,
-                tone: statusTone,
-                compact: true,
-              ),
-            ],
-          ),
-          const SizedBox(height: SharedDesignTokens.spacingXs),
-          Padding(
-            padding: const EdgeInsets.only(
-              left: DaywellIconSize.md + SharedDesignTokens.spacingCompact,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  detail,
-                  style: textTheme.bodySmall?.copyWith(
-                    color:
-                        isWarning ? semantic.warning : semantic.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: SharedDesignTokens.spacingCompact),
-                Wrap(
-                  spacing: SharedDesignTokens.spacingSm,
-                  runSpacing: SharedDesignTokens.spacingSm,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    DaywellButton(
-                      key: primaryActionKey,
-                      label: primaryActionLabel,
-                      variant: primaryActionVariant,
-                      size: DaywellButtonSize.compact,
-                      isLoading: isSaving,
-                      onPressed: onPrimaryAction,
-                    ),
-                    if (secondaryActionLabel != null &&
-                        onSecondaryAction != null)
-                      DaywellButton(
-                        key: secondaryActionKey,
-                        label: secondaryActionLabel!,
-                        variant: DaywellButtonVariant.text,
-                        size: DaywellButtonSize.compact,
-                        onPressed: onSecondaryAction,
+              Builder(
+                builder: (BuildContext context) {
+                  final bool stackBadge =
+                      constraints.maxWidth < 290 || textScale >= 1.5;
+                  final badge = DaywellStatusBadge(
+                    label: statusLabel,
+                    tone: statusTone,
+                    compact: true,
+                  );
+                  final titleRow = Row(
+                    children: [
+                      Icon(
+                        icon,
+                        size: DaywellIconSize.md,
+                        color: isComplete
+                            ? semantic.success
+                            : isWarning
+                                ? semantic.warning
+                                : colorScheme.primary,
                       ),
+                      const SizedBox(width: SharedDesignTokens.spacingCompact),
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: semantic.textPrimary,
+                          ),
+                        ),
+                      ),
+                      if (!stackBadge) ...[
+                        const SizedBox(width: SharedDesignTokens.spacingSm),
+                        badge,
+                      ],
+                    ],
+                  );
+                  if (stackBadge) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        titleRow,
+                        const SizedBox(height: SharedDesignTokens.spacingXs),
+                        badge,
+                      ],
+                    );
+                  }
+                  return titleRow;
+                },
+              ),
+              const SizedBox(height: SharedDesignTokens.spacingXs),
+              Padding(
+                padding: EdgeInsets.only(left: contentIndent),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      detail,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: isWarning
+                            ? semantic.warning
+                            : semantic.textSecondary,
+                        height: 1.35,
+                      ),
+                    ),
+                    const SizedBox(height: SharedDesignTokens.spacingCompact),
+                    Wrap(
+                      spacing: SharedDesignTokens.spacingSm,
+                      runSpacing: SharedDesignTokens.spacingSm,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        DaywellButton(
+                          key: primaryActionKey,
+                          label: primaryActionLabel,
+                          variant: primaryActionVariant,
+                          size: DaywellButtonSize.compact,
+                          isLoading: isSaving,
+                          onPressed: onPrimaryAction,
+                        ),
+                        if (secondaryActionLabel != null &&
+                            onSecondaryAction != null)
+                          DaywellButton(
+                            key: secondaryActionKey,
+                            label: secondaryActionLabel!,
+                            variant: DaywellButtonVariant.text,
+                            size: DaywellButtonSize.compact,
+                            onPressed: onSecondaryAction,
+                          ),
+                      ],
+                    ),
                   ],
                 ),
-              ],
-            ),
-          ),
-        ],
+              ),
+            ],
+          );
+        },
       ),
     );
   }

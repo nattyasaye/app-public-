@@ -51,6 +51,16 @@ class DailyRhythmMonthlyHistorySection extends StatelessWidget {
     'S',
   ];
 
+  static const List<String> _weekdayFullNames = <String>[
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday',
+  ];
+
   bool _isSameVisibleMonth(CalendarDate a, CalendarDate b) {
     if (calendarSystem == CalendarSystem.ethiopian) {
       final ea = a.toEthiopian();
@@ -90,6 +100,8 @@ class DailyRhythmMonthlyHistorySection extends StatelessWidget {
     final semantic = context.daywellColors;
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hairline = context.daywellHairline;
 
     final today =
         CalendarDate.tryParse(timelineSummary.todayIso) ?? CalendarDate.today();
@@ -115,6 +127,12 @@ class DailyRhythmMonthlyHistorySection extends StatelessWidget {
             'daily_rhythm_open_in_calendar',
           ),
           onActionPressed: () => onOpenInCalendar(selectedDate),
+          backgroundColor: semantic.groupedSecondaryBackground,
+          borderColor: semantic.separator.withValues(
+            alpha: isDark ? 0.85 : 0.7,
+          ),
+          borderWidth: hairline,
+          separatorColor: semantic.separator,
           children: [
             Padding(
               padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
@@ -155,17 +173,21 @@ class DailyRhythmMonthlyHistorySection extends StatelessWidget {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              _monthTitle(),
-                              key: const ValueKey<String>(
-                                'daily_rhythm_month_title',
-                              ),
-                              textAlign: TextAlign.center,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                color: semantic.textPrimary,
+                            Semantics(
+                              header: true,
+                              liveRegion: true,
+                              child: Text(
+                                _monthTitle(),
+                                key: const ValueKey<String>(
+                                  'daily_rhythm_month_title',
+                                ),
+                                textAlign: TextAlign.center,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: semantic.textPrimary,
+                                ),
                               ),
                             ),
                             if (!isViewingTodayMonth)
@@ -197,14 +219,19 @@ class DailyRhythmMonthlyHistorySection extends StatelessWidget {
                   const SizedBox(height: SharedDesignTokens.spacingSm),
                   Row(
                     children: [
-                      for (final label in _weekdays)
+                      for (var i = 0; i < _weekdays.length; i++)
                         Expanded(
-                          child: Center(
-                            child: Text(
-                              label,
-                              style: textTheme.labelSmall?.copyWith(
-                                color: semantic.textMuted,
-                                fontWeight: FontWeight.w600,
+                          child: Semantics(
+                            label: _weekdayFullNames[i],
+                            excludeSemantics: true,
+                            child: Center(
+                              child: Text(
+                                _weekdays[i],
+                                maxLines: 1,
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: semantic.textMuted,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                           ),
@@ -219,6 +246,7 @@ class DailyRhythmMonthlyHistorySection extends StatelessWidget {
                         for (var col = 0; col < 7; col++)
                           Expanded(
                             child: _buildCell(
+                              context: context,
                               index: row * 7 + col,
                               leadingEmpty: leadingEmpty,
                               monthDays: monthDays,
@@ -230,6 +258,12 @@ class DailyRhythmMonthlyHistorySection extends StatelessWidget {
                       ],
                     ),
                   ],
+                  const SizedBox(height: SharedDesignTokens.spacingCompact),
+                  Divider(
+                    height: hairline,
+                    thickness: hairline,
+                    color: semantic.separator,
+                  ),
                   const SizedBox(height: SharedDesignTokens.spacingCompact),
                   const DailyRhythmCalendarLegend(),
                 ],
@@ -247,6 +281,7 @@ class DailyRhythmMonthlyHistorySection extends StatelessWidget {
   }
 
   Widget _buildCell({
+    required BuildContext context,
     required int index,
     required int leadingEmpty,
     required List<CalendarDate> monthDays,
@@ -269,12 +304,22 @@ class DailyRhythmMonthlyHistorySection extends StatelessWidget {
     final dayNumber = calendarSystem == CalendarSystem.ethiopian
         ? '${date.toEthiopian().day}'
         : '${date.day}';
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final transitionDuration =
+        reduceMotion ? Duration.zero : const Duration(milliseconds: 160);
 
     final Color bgColor = isSelected
         ? colorScheme.primary
         : inspection.isToday
             ? colorScheme.primaryContainer.withValues(alpha: 0.45)
             : Colors.transparent;
+
+    final Border? border = !isSelected && inspection.isToday
+        ? Border.all(
+            color: colorScheme.primary.withValues(alpha: 0.55),
+            width: 1.0,
+          )
+        : null;
 
     final Color numberColor = isSelected
         ? colorScheme.onPrimary
@@ -286,8 +331,9 @@ class DailyRhythmMonthlyHistorySection extends StatelessWidget {
       button: true,
       selected: isSelected,
       label: inspection.accessibleLabel,
+      excludeSemantics: true,
       child: Material(
-        color: bgColor,
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
         child: InkWell(
           key: ValueKey<String>('daily_rhythm_month_cell_$iso'),
@@ -295,14 +341,24 @@ class DailyRhythmMonthlyHistorySection extends StatelessWidget {
           borderRadius: BorderRadius.circular(SharedDesignTokens.radiusSm),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
+            child: AnimatedContainer(
+              duration: transitionDuration,
+              curve: Curves.easeOutCubic,
+              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 1),
+              decoration: BoxDecoration(
+                color: bgColor,
+                borderRadius:
+                    BorderRadius.circular(SharedDesignTokens.radiusSm),
+                border: border,
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Text(
                     dayNumber,
+                    maxLines: 1,
+                    softWrap: false,
                     style: DaywellTypography.withTabularFigures(
                       textTheme.labelMedium?.copyWith(
                             color: numberColor,

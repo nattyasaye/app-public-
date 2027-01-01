@@ -28,6 +28,8 @@ class DailyRhythmSevenDayStrip extends StatelessWidget {
     final semantic = context.daywellColors;
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hairline = context.daywellHairline;
 
     final today =
         CalendarDate.tryParse(timelineSummary.todayIso) ?? CalendarDate.today();
@@ -39,6 +41,10 @@ class DailyRhythmSevenDayStrip extends StatelessWidget {
 
     return DaywellGroupedSection(
       title: 'LAST 7 DAYS',
+      backgroundColor: semantic.groupedSecondaryBackground,
+      borderColor: semantic.separator.withValues(alpha: isDark ? 0.85 : 0.7),
+      borderWidth: hairline,
+      separatorColor: semantic.separator,
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(
@@ -68,6 +74,9 @@ class DailyRhythmSevenDayStrip extends StatelessWidget {
               ];
 
               if (useScroll) {
+                final double cellWidth = textScale >= 1.5
+                    ? (48.0 * textScale.clamp(1.0, 1.45))
+                    : 48.0;
                 return SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
@@ -75,7 +84,7 @@ class DailyRhythmSevenDayStrip extends StatelessWidget {
                       for (var i = 0; i < cells.length; i++) ...[
                         if (i > 0)
                           const SizedBox(width: SharedDesignTokens.spacingXs),
-                        SizedBox(width: 48, child: cells[i]),
+                        SizedBox(width: cellWidth, child: cells[i]),
                       ],
                     ],
                   ),
@@ -121,6 +130,11 @@ class _SevenDayCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final transitionDuration =
+        reduceMotion ? Duration.zero : const Duration(milliseconds: 180);
+
     final String dayLabel = calendarSystem == CalendarSystem.ethiopian
         ? '${date.toEthiopian().day}'
         : '${date.day}';
@@ -141,18 +155,37 @@ class _SevenDayCell extends StatelessWidget {
         semantic.textMuted,
     };
 
+    final bool hasStatusFill = inspection.calendarStatus !=
+            DailyRhythmCalendarDisplayStatus.unrecorded &&
+        inspection.calendarStatus != DailyRhythmCalendarDisplayStatus.untouched;
+
     final Color bgColor = isSelected
         ? colorScheme.primaryContainer
         : inspection.isToday
             ? semantic.surfaceSubtle
-            : indicatorColor.withValues(alpha: 0.08);
+            : hasStatusFill
+                ? indicatorColor.withValues(alpha: isDark ? 0.14 : 0.08)
+                : Colors.transparent;
+
+    final Border? cellBorder = isSelected
+        ? Border.all(
+            color: colorScheme.primary,
+            width: 1.5,
+          )
+        : inspection.isToday
+            ? Border.all(
+                color: colorScheme.primary.withValues(alpha: 0.45),
+                width: 1.0,
+              )
+            : null;
 
     return Semantics(
       button: true,
       selected: isSelected,
       label: inspection.accessibleLabel,
+      excludeSemantics: true,
       child: Material(
-        color: bgColor,
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(SharedDesignTokens.radiusMd),
         child: InkWell(
           key: ValueKey<String>(
@@ -162,18 +195,15 @@ class _SevenDayCell extends StatelessWidget {
           borderRadius: BorderRadius.circular(SharedDesignTokens.radiusMd),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 64),
-            child: Container(
+            child: AnimatedContainer(
+              duration: transitionDuration,
+              curve: Curves.easeOutCubic,
               padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
               decoration: BoxDecoration(
+                color: bgColor,
                 borderRadius:
                     BorderRadius.circular(SharedDesignTokens.radiusMd),
-                border: isSelected || inspection.isToday
-                    ? Border.all(
-                        color:
-                            isSelected ? colorScheme.primary : semantic.border,
-                        width: isSelected ? 1.5 : 1.0,
-                      )
-                    : null,
+                border: cellBorder,
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -207,13 +237,17 @@ class _SevenDayCell extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(
-                    glyph,
-                    maxLines: 1,
-                    style: textTheme.labelSmall?.copyWith(
-                      color: indicatorColor,
-                      fontWeight: FontWeight.w800,
-                      height: 1.0,
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      glyph,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: textTheme.labelSmall?.copyWith(
+                        color: indicatorColor,
+                        fontWeight: FontWeight.w800,
+                        height: 1.0,
+                      ),
                     ),
                   ),
                 ],

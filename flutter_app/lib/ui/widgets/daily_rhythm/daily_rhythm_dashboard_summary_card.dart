@@ -31,18 +31,28 @@ class DailyRhythmDashboardSummaryCard extends StatelessWidget {
     final semantic = context.daywellColors;
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hairline = context.daywellHairline;
     final current = overview;
+    final hasCachedError =
+        errorMessage != null && errorMessage!.trim().isNotEmpty;
 
     if (isLoading && current == null) {
-      return const DaywellCard(
+      return DaywellCard(
+        color: semantic.groupedSecondaryBackground,
+        borderColor: semantic.separator.withValues(alpha: isDark ? 0.85 : 0.7),
+        borderWidth: hairline,
         borderRadius: SharedDesignTokens.radiusLg,
-        padding: EdgeInsets.all(SharedDesignTokens.spacingMd),
-        child: DaywellLoadingIndicator(label: 'Loading Daily Rhythm...'),
+        padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
+        child: const DaywellLoadingIndicator(label: 'Loading Daily Rhythm...'),
       );
     }
 
     if (errorMessage != null && current == null) {
       return DaywellCard(
+        color: semantic.groupedSecondaryBackground,
+        borderColor: semantic.separator.withValues(alpha: isDark ? 0.85 : 0.7),
+        borderWidth: hairline,
         borderRadius: SharedDesignTokens.radiusLg,
         padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
         child: DaywellStatusBanner(
@@ -92,133 +102,200 @@ class DailyRhythmDashboardSummaryCard extends StatelessWidget {
       'Open Daily Rhythm details',
     ].join('. ');
 
+    final Color iconColor = current.isDayQualified
+        ? semantic.success
+        : current.financeNeedsReconfirmation
+            ? semantic.warning
+            : current.provisionalFreezeActive
+                ? semantic.info
+                : colorScheme.primary;
+
+    final IconData leadingIcon = current.isDayQualified
+        ? Icons.verified_rounded
+        : current.provisionalFreezeActive
+            ? Icons.ac_unit_rounded
+            : Icons.local_fire_department_outlined;
+
+    final Widget summaryBody = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: iconColor.withValues(alpha: isDark ? 0.16 : 0.1),
+                shape: BoxShape.circle,
+              ),
+              child: Center(
+                child: Icon(
+                  leadingIcon,
+                  size: DaywellIconSize.md,
+                  color: iconColor,
+                ),
+              ),
+            ),
+            const SizedBox(width: SharedDesignTokens.spacingCompact),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Daily Rhythm',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: semantic.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Wrap(
+                    spacing: SharedDesignTokens.spacingXs,
+                    runSpacing: 2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        streakText,
+                        style: DaywellTypography.withTabularFigures(
+                          textTheme.bodySmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: semantic.textSecondary,
+                              ) ??
+                              DaywellTypography.footnote(
+                                color: semantic.textSecondary,
+                              ),
+                        ),
+                      ),
+                      Text(
+                        '· $statusLabel',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: current.isDayQualified
+                              ? semantic.success
+                              : current.financeNeedsReconfirmation
+                                  ? semantic.warning
+                                  : semantic.textMuted,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      if (current.provisionalFreezeActive)
+                        Text(
+                          '· Freeze active',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: semantic.info,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: SharedDesignTokens.spacingSm),
+            Text(
+              '${current.completedResponsibilities}/'
+              '${current.totalResponsibilities}',
+              style: DaywellTypography.withTabularFigures(
+                textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: current.isDayQualified
+                          ? semantic.success
+                          : semantic.textPrimary,
+                    ) ??
+                    DaywellTypography.subhead(
+                      color: semantic.textPrimary,
+                    ),
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: DaywellIconSize.md,
+              color: semantic.textMuted,
+            ),
+          ],
+        ),
+        const SizedBox(height: SharedDesignTokens.spacingCompact),
+        DaywellProgressBar(
+          value: progress,
+          tone: tone,
+          minHeight: 5.0,
+          semanticLabel: '${current.completedResponsibilities} of '
+              '${current.totalResponsibilities} daily requirements done',
+        ),
+      ],
+    );
+
+    if (!hasCachedError) {
+      return DaywellCard(
+        key: const ValueKey<String>('daily_rhythm_dashboard_summary_card'),
+        color: semantic.groupedSecondaryBackground,
+        borderColor: semantic.separator.withValues(alpha: isDark ? 0.85 : 0.7),
+        borderWidth: hairline,
+        borderRadius: SharedDesignTokens.radiusLg,
+        padding: const EdgeInsets.symmetric(
+          horizontal: SharedDesignTokens.spacingMd,
+          vertical: SharedDesignTokens.spacingCompact,
+        ),
+        semanticLabel: semanticSummary,
+        onTap: onOpenDailyRhythm,
+        child: ExcludeSemantics(child: summaryBody),
+      );
+    }
+
     return DaywellCard(
       key: const ValueKey<String>('daily_rhythm_dashboard_summary_card'),
+      color: semantic.groupedSecondaryBackground,
+      borderColor: semantic.separator.withValues(alpha: isDark ? 0.85 : 0.7),
+      borderWidth: hairline,
       borderRadius: SharedDesignTokens.radiusLg,
-      padding: const EdgeInsets.symmetric(
-        horizontal: SharedDesignTokens.spacingMd,
-        vertical: SharedDesignTokens.spacingCompact,
-      ),
-      semanticLabel: semanticSummary,
       onTap: onOpenDailyRhythm,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Icon(
-                current.isDayQualified
-                    ? Icons.verified_rounded
-                    : Icons.local_fire_department_outlined,
-                size: DaywellIconSize.md,
-                color: current.isDayQualified
-                    ? semantic.success
-                    : colorScheme.primary,
+          Semantics(
+            button: true,
+            label: semanticSummary,
+            excludeSemantics: true,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                SharedDesignTokens.spacingMd,
+                SharedDesignTokens.spacingCompact,
+                SharedDesignTokens.spacingMd,
+                SharedDesignTokens.spacingSm,
               ),
-              const SizedBox(width: SharedDesignTokens.spacingCompact),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Daily Rhythm',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: semantic.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Wrap(
-                      spacing: SharedDesignTokens.spacingSm,
-                      runSpacing: 2,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          streakText,
-                          style: DaywellTypography.withTabularFigures(
-                            textTheme.bodySmall?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                  color: semantic.textSecondary,
-                                ) ??
-                                DaywellTypography.footnote(
-                                  color: semantic.textSecondary,
-                                ),
-                          ),
-                        ),
-                        Text(
-                          '· $statusLabel',
-                          style: textTheme.bodySmall?.copyWith(
-                            color: current.isDayQualified
-                                ? semantic.success
-                                : current.financeNeedsReconfirmation
-                                    ? semantic.warning
-                                    : semantic.textMuted,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        if (current.provisionalFreezeActive)
-                          Text(
-                            '· Freeze active',
-                            style: textTheme.bodySmall?.copyWith(
-                              color: semantic.info,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: SharedDesignTokens.spacingSm),
-              Text(
-                '${current.completedResponsibilities}/'
-                '${current.totalResponsibilities}',
-                style: DaywellTypography.withTabularFigures(
-                  textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: current.isDayQualified
-                            ? semantic.success
-                            : semantic.textPrimary,
-                      ) ??
-                      DaywellTypography.subhead(
-                        color: semantic.textPrimary,
-                      ),
-                ),
-              ),
-              const SizedBox(width: 2),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: DaywellIconSize.md,
-                color: semantic.textMuted,
-              ),
-            ],
+              child: summaryBody,
+            ),
           ),
-          const SizedBox(height: SharedDesignTokens.spacingSm),
-          DaywellProgressBar(
-            value: progress,
-            tone: tone,
-            minHeight: 5.0,
-            semanticLabel: '${current.completedResponsibilities} of '
-                '${current.totalResponsibilities} daily requirements done',
+          Divider(
+            height: hairline,
+            thickness: hairline,
+            color: semantic.separator,
           ),
-          if (errorMessage != null && errorMessage!.trim().isNotEmpty) ...[
-            const SizedBox(height: SharedDesignTokens.spacingXs),
-            Row(
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              SharedDesignTokens.spacingMd,
+              SharedDesignTokens.spacingXxs,
+              SharedDesignTokens.spacingSm,
+              SharedDesignTokens.spacingXxs,
+            ),
+            child: Row(
               children: [
                 Icon(
                   Icons.error_outline_rounded,
                   size: DaywellIconSize.xs,
                   color: semantic.error,
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: SharedDesignTokens.spacingXs),
                 Expanded(
                   child: Text(
                     errorMessage!,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: textTheme.labelSmall?.copyWith(
                       color: semantic.error,
@@ -230,13 +307,15 @@ class DailyRhythmDashboardSummaryCard extends StatelessWidget {
                     onPressed: onRetry,
                     style: TextButton.styleFrom(
                       minimumSize: const Size(48, 48),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: SharedDesignTokens.spacingSm,
+                      ),
                     ),
                     child: const Text('Retry'),
                   ),
               ],
             ),
-          ],
+          ),
         ],
       ),
     );
