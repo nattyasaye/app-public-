@@ -24,6 +24,7 @@ class DailyRhythmMonthlyHistorySection extends StatelessWidget {
   final VoidCallback onJumpToToday;
   final ValueChanged<String> onSelectDate;
   final ValueChanged<CalendarDate> onOpenInCalendar;
+  final Key? detailKey;
 
   const DailyRhythmMonthlyHistorySection({
     super.key,
@@ -37,6 +38,7 @@ class DailyRhythmMonthlyHistorySection extends StatelessWidget {
     required this.onJumpToToday,
     required this.onSelectDate,
     required this.onOpenInCalendar,
+    this.detailKey,
   });
 
   static const List<String> _weekdays = <String>[
@@ -89,8 +91,8 @@ class DailyRhythmMonthlyHistorySection extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
-    final today = CalendarDate.tryParse(timelineSummary.todayIso) ??
-        CalendarDate.today();
+    final today =
+        CalendarDate.tryParse(timelineSummary.todayIso) ?? CalendarDate.today();
     final isViewingTodayMonth = _isSameVisibleMonth(visibleMonthAnchor, today);
     final monthDays = _visibleMonthDays();
     final leadingEmpty = monthDays.isEmpty ? 0 : monthDays.first.weekday - 1;
@@ -236,7 +238,10 @@ class DailyRhythmMonthlyHistorySection extends StatelessWidget {
           ],
         ),
         const SizedBox(height: SharedDesignTokens.spacingCompact),
-        DailyRhythmCalendarDetailCard(inspection: selectedInspection),
+        DailyRhythmCalendarDetailCard(
+          key: detailKey,
+          inspection: selectedInspection,
+        ),
       ],
     );
   }

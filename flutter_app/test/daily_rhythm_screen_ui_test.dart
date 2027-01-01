@@ -21,11 +21,13 @@ import 'package:personal_management_app/data/repositories/notes_repository.dart'
 import 'package:personal_management_app/data/repositories/projects_repository.dart';
 import 'package:personal_management_app/data/repositories/tasks_repository.dart';
 import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_models.dart';
+import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_workflows.dart';
 import 'package:personal_management_app/ui/app_state.dart';
 import 'package:personal_management_app/ui/screens/daily_rhythm/daily_rhythm_screen.dart';
 import 'package:personal_management_app/ui/screens/dashboard_view.dart';
 import 'package:personal_management_app/ui/screens/more_view.dart';
 import 'package:personal_management_app/ui/shell/daywell_shell_routes.dart';
+import 'package:personal_management_app/ui/widgets/daily_rhythm/daily_rhythm_dashboard_summary_card.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
@@ -53,8 +55,7 @@ class _NoOpNotificationService implements INotificationService {
   Future<void> cancelAllReminders() async {}
 }
 
-class _DailyRhythmTestState extends ChangeNotifier
-    implements AppStateManager {
+class _DailyRhythmTestState extends ChangeNotifier implements AppStateManager {
   @override
   final FinanceController financeController;
   @override
@@ -544,21 +545,28 @@ void main() {
         await tester.pumpAndSettle();
         final todayJumpFinder = find.widgetWithText(TextButton, 'Today');
         expect(todayJumpFinder, findsOneWidget);
-        expect(tester.getSize(todayJumpFinder).height, greaterThanOrEqualTo(48));
-        final browsedTitleEth =
-            tester.widget<Text>(find.byKey(const ValueKey<String>('daily_rhythm_month_title'))).data;
+        expect(
+            tester.getSize(todayJumpFinder).height, greaterThanOrEqualTo(48));
+        final browsedTitleEth = tester
+            .widget<Text>(
+                find.byKey(const ValueKey<String>('daily_rhythm_month_title')))
+            .data;
         final gregOption = find.byKey(
           const ValueKey<String>('daily_rhythm_cal_gregorian'),
         );
         await tester.tap(gregOption);
         await tester.pumpAndSettle();
-        final browsedTitleGreg =
-            tester.widget<Text>(find.byKey(const ValueKey<String>('daily_rhythm_month_title'))).data;
+        final browsedTitleGreg = tester
+            .widget<Text>(
+                find.byKey(const ValueKey<String>('daily_rhythm_month_title')))
+            .data;
         expect(browsedTitleGreg, isNot(contains('November 2026')));
         await tester.tap(ethOption);
         await tester.pumpAndSettle();
-        final browsedTitleEthAfter =
-            tester.widget<Text>(find.byKey(const ValueKey<String>('daily_rhythm_month_title'))).data;
+        final browsedTitleEthAfter = tester
+            .widget<Text>(
+                find.byKey(const ValueKey<String>('daily_rhythm_month_title')))
+            .data;
         expect(browsedTitleEthAfter, equals(browsedTitleEth));
 
         // Freeze info progressive disclosure & no manual freeze activation
@@ -967,7 +975,8 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(state.dailyRhythmController.state.summary.todayIso, '2026-11-23');
+        expect(
+            state.dailyRhythmController.state.summary.todayIso, '2026-11-23');
         expect(
           state.dailyRhythmController.state.todayRecord.bibleStudyDone,
           isTrue,
@@ -980,7 +989,8 @@ void main() {
         await tester.pump(const Duration(seconds: 2));
         await tester.pumpAndSettle();
 
-        expect(state.dailyRhythmController.state.summary.todayIso, '2026-11-24');
+        expect(
+            state.dailyRhythmController.state.summary.todayIso, '2026-11-24');
         expect(
           state.dailyRhythmController.state.todayRecord.bibleStudyDone,
           isFalse,
@@ -1021,8 +1031,274 @@ void main() {
         );
         await tester.pump(const Duration(seconds: 2));
         await tester.pumpAndSettle();
-        expect(state.dailyRhythmController.state.summary.todayIso, '2026-11-24');
+        expect(
+            state.dailyRhythmController.state.summary.todayIso, '2026-11-24');
         expect(find.text(expectedAfter), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '10. Stage 2 — Dashboard summary card reflects partial Faith as In progress and surfaces cached error Retry',
+      (WidgetTester tester) async {
+        final fixedToday = CalendarDate(year: 2026, month: 11, day: 23);
+        EthiopiaClock.setClockForTesting(
+          () => DateTime.utc(2026, 11, 23, 6, 30),
+        );
+        final db = AppDatabase(NativeDatabase.memory());
+        await db.ensureInitialized();
+        final state = _DailyRhythmTestState(db: db);
+        addTearDown(() => _disposeHarness(tester, state, db));
+        await state.loadAllControllers();
+
+        await state.dailyRhythmController.updateFaith(
+          dateIso: fixedToday.toIsoString(),
+          bibleStudyDone: true,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: DashboardView(
+              state: state,
+              onOpenQuickCapture: () {},
+              onOpenDailyRhythm: () {},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('0/3'), findsOneWidget);
+        expect(find.text('· In progress'), findsOneWidget);
+        expect(find.text('· Not started'), findsNothing);
+
+        final todayIso = state.dailyRhythmController.state.summary.todayIso;
+        final overview = DailyRhythmWorkflows.buildDashboardOverview(
+          timelineSummary: state.dailyRhythmController.state.summary,
+          taskSnapshot: DailyRhythmWorkflows.buildTaskReviewSnapshot(
+            tasks: state.tasksController.state.tasks,
+            planningEntries: state.tasksController.state.dailyPlanningEntries,
+            targetDateIso: todayIso,
+            todayIso: todayIso,
+          ),
+          financeSummary: DailyRhythmWorkflows.inspectFinanceDay(
+            entries: state.financeController.state.journalEntries,
+            classificationsByEntryId:
+                state.financeController.state.classificationsByEntryId,
+            targetDateIso: todayIso,
+            todayIso: todayIso,
+          ),
+        );
+
+        var retried = false;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: Scaffold(
+              body: Padding(
+                padding: const EdgeInsets.all(16),
+                child: DailyRhythmDashboardSummaryCard(
+                  overview: overview,
+                  errorMessage: 'Sync warning',
+                  onRetry: () => retried = true,
+                  onOpenDailyRhythm: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('0/3'), findsOneWidget);
+        expect(find.text('· In progress'), findsOneWidget);
+        expect(find.text('Sync warning'), findsOneWidget);
+
+        final retryFinder = find.widgetWithText(TextButton, 'Retry');
+        expect(retryFinder, findsOneWidget);
+        final retrySize = tester.getSize(retryFinder);
+        expect(retrySize.width, greaterThanOrEqualTo(48));
+        expect(retrySize.height, greaterThanOrEqualTo(48));
+
+        await tester.tap(retryFinder);
+        await tester.pumpAndSettle();
+        expect(retried, isTrue);
+      },
+    );
+
+    testWidgets(
+      '11. Stage 2 — 7-day strip distinguishes unrecorded past days from today, clarifies copy, and supports Finance close Undo',
+      (WidgetTester tester) async {
+        final fixedToday = CalendarDate(year: 2026, month: 11, day: 23);
+        EthiopiaClock.setClockForTesting(
+          () => DateTime.utc(2026, 11, 23, 6, 30),
+        );
+        final db = AppDatabase(NativeDatabase.memory());
+        await db.ensureInitialized();
+        final state = _DailyRhythmTestState(db: db);
+        addTearDown(() => _disposeHarness(tester, state, db));
+        await state.loadAllControllers();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: DailyRhythmScreen(state: state),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final todayIso = fixedToday.toIsoString();
+        final yesterdayIso = fixedToday.addDays(-1).toIsoString();
+        final todayCell = find.byKey(
+          ValueKey<String>('daily_rhythm_7day_$todayIso'),
+        );
+        final yesterdayCell = find.byKey(
+          ValueKey<String>('daily_rhythm_7day_$yesterdayIso'),
+        );
+        expect(
+          find.descendant(of: todayCell, matching: find.text('·')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: yesterdayCell, matching: find.text('–')),
+          findsOneWidget,
+        );
+
+        expect(
+          find.textContaining('no need to finish every task'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('No qualifying ETB transactions today'),
+          findsOneWidget,
+        );
+
+        final financeCloseBtn = find.byKey(
+          const ValueKey<String>('daily_rhythm_finance_close_button'),
+        );
+        await tester.ensureVisible(financeCloseBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(financeCloseBtn);
+        await _waitForCondition(
+          tester,
+          () => state.dailyRhythmController.state.todayRecord.isFinanceComplete,
+        );
+
+        expect(
+          find.text(
+            'Finance day closed (no qualifying ETB transactions). '
+            'Balances unchanged.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Closed (no transactions)'),
+          findsOneWidget,
+        );
+
+        final undoFinder = find.widgetWithText(SnackBarAction, 'Undo');
+        expect(undoFinder, findsOneWidget);
+        await tester.tap(undoFinder);
+        await _waitForCondition(
+          tester,
+          () =>
+              !state.dailyRhythmController.state.todayRecord.isFinanceComplete,
+        );
+        expect(
+          state.dailyRhythmController.state.todayRecord.financeCloseStatus,
+          DailyRhythmFinanceCloseStatuses.open,
+        );
+      },
+    );
+
+    testWidgets(
+      '12. Stage 2 — Freeze disclosure avoids duplicate provisional text and exposes expanded semantics',
+      (WidgetTester tester) async {
+        final fixedToday = CalendarDate(year: 2026, month: 11, day: 23);
+        EthiopiaClock.setClockForTesting(
+          () => DateTime.utc(2026, 11, 23, 6, 30),
+        );
+        final db = AppDatabase(NativeDatabase.memory());
+        await db.ensureInitialized();
+        final state = _DailyRhythmTestState(db: db);
+        addTearDown(() => _disposeHarness(tester, state, db));
+
+        final repo = DriftDailyRhythmRepository(db);
+        for (var offset = -16; offset <= -2; offset += 1) {
+          await repo.upsertDay(
+            _qualifyingDay(fixedToday.addDays(offset).toIsoString()),
+          );
+        }
+        await state.loadAllControllers();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: DailyRhythmScreen(state: state),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final todayIso = state.dailyRhythmController.state.summary.todayIso;
+        final overview = DailyRhythmWorkflows.buildDashboardOverview(
+          timelineSummary: state.dailyRhythmController.state.summary,
+          taskSnapshot: DailyRhythmWorkflows.buildTaskReviewSnapshot(
+            tasks: state.tasksController.state.tasks,
+            planningEntries: state.tasksController.state.dailyPlanningEntries,
+            targetDateIso: todayIso,
+            todayIso: todayIso,
+          ),
+          financeSummary: DailyRhythmWorkflows.inspectFinanceDay(
+            entries: state.financeController.state.journalEntries,
+            classificationsByEntryId:
+                state.financeController.state.classificationsByEntryId,
+            targetDateIso: todayIso,
+            todayIso: todayIso,
+          ),
+        );
+        expect(overview.provisionalFreezeActive, isTrue);
+
+        expect(find.text('Provisional freeze active'), findsOneWidget);
+        final disclosureTextFinder = find.text(
+          'Provisional freeze active — complete today to finalize automatic '
+          'protection.',
+        );
+        await tester.ensureVisible(disclosureTextFinder);
+        await tester.pumpAndSettle();
+        expect(disclosureTextFinder, findsOneWidget);
+        expect(find.text(overview.freezeStatusSummary), findsNothing);
+
+        final toggleFinder = find.byKey(
+          const ValueKey<String>('daily_rhythm_freeze_rules_toggle'),
+        );
+        await tester.ensureVisible(toggleFinder);
+        await tester.pumpAndSettle();
+
+        final toggleSemanticsFinder = find.ancestor(
+          of: toggleFinder,
+          matching: find.byWidgetPredicate(
+            (Widget widget) =>
+                widget is Semantics && widget.properties.expanded != null,
+          ),
+        );
+        expect(
+          tester
+              .widget<Semantics>(toggleSemanticsFinder.first)
+              .properties
+              .expanded,
+          isFalse,
+        );
+
+        await tester.tap(toggleFinder);
+        await tester.pumpAndSettle();
+
+        expect(
+          tester
+              .widget<Semantics>(toggleSemanticsFinder.first)
+              .properties
+              .expanded,
+          isTrue,
+        );
+        expect(find.textContaining('Activate freeze'), findsNothing);
+        expect(find.textContaining('Use freeze'), findsNothing);
       },
     );
   });

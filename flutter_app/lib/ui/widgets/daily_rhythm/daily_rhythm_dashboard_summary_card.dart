@@ -65,11 +65,13 @@ class DailyRhythmDashboardSummaryCard extends StatelessWidget {
             ? DaywellStatusTone.warning
             : DaywellStatusTone.info;
 
+    final bool hasPartialFaith =
+        current.bibleStudyDone || current.prayerDone;
     final String statusLabel = current.isDayQualified
         ? 'Qualified'
         : current.financeNeedsReconfirmation
             ? 'Needs reconfirmation'
-            : current.completedResponsibilities == 0
+            : (current.completedResponsibilities == 0 && !hasPartialFaith)
                 ? 'Not started'
                 : 'In progress';
 
@@ -201,10 +203,41 @@ class DailyRhythmDashboardSummaryCard extends StatelessWidget {
             value: progress,
             tone: tone,
             minHeight: 5.0,
-            semanticLabel:
-                '${current.completedResponsibilities} of '
+            semanticLabel: '${current.completedResponsibilities} of '
                 '${current.totalResponsibilities} daily requirements done',
           ),
+          if (errorMessage != null && errorMessage!.trim().isNotEmpty) ...[
+            const SizedBox(height: SharedDesignTokens.spacingXs),
+            Row(
+              children: [
+                Icon(
+                  Icons.error_outline_rounded,
+                  size: DaywellIconSize.xs,
+                  color: semantic.error,
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    errorMessage!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.labelSmall?.copyWith(
+                      color: semantic.error,
+                    ),
+                  ),
+                ),
+                if (onRetry != null)
+                  TextButton(
+                    onPressed: onRetry,
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    child: const Text('Retry'),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );

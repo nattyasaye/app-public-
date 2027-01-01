@@ -615,8 +615,7 @@ void main() {
             prevClassificationsByEntryId: etbOnlyCls,
             nextEntries: [etbEntry, usdEntry],
             nextPostings: [...etbPostings, ...usdPostings],
-            nextClassificationsByEntryId:
-                DoubleEntryEngine.classifyAllEntries(
+            nextClassificationsByEntryId: DoubleEntryEngine.classifyAllEntries(
               accounts: accounts,
               entries: [etbEntry, usdEntry],
               postings: [...etbPostings, ...usdPostings],
@@ -636,8 +635,7 @@ void main() {
             prevClassificationsByEntryId: etbOnlyCls,
             nextEntries: [voidedPrevEtb],
             nextPostings: etbOnlyPostings,
-            nextClassificationsByEntryId:
-                DoubleEntryEngine.classifyAllEntries(
+            nextClassificationsByEntryId: DoubleEntryEngine.classifyAllEntries(
               accounts: accounts,
               entries: [voidedPrevEtb],
               postings: etbOnlyPostings,

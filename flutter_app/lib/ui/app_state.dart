@@ -717,7 +717,9 @@ class AppStateManager extends ChangeNotifier {
   /// Re-evaluates Daily Rhythm against the authoritative Africa/Addis_Ababa
   /// clock if midnight has passed while the app remained open.
   bool refreshDailyRhythmForCurrentDate() {
-    if (_isDisposed || !_isInitialized || dailyRhythmController.state.isLoading) {
+    if (_isDisposed ||
+        !_isInitialized ||
+        dailyRhythmController.state.isLoading) {
       return false;
     }
     return dailyRhythmController.ensureTodayIsCurrent(

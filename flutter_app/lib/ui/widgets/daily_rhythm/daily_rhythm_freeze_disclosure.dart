@@ -95,7 +95,10 @@ class _DailyRhythmFreezeDisclosureState
               ),
               const SizedBox(height: SharedDesignTokens.spacingXs),
               Text(
-                overview.freezeStatusSummary,
+                overview.provisionalFreezeActive
+                    ? 'Provisional freeze active — complete today to finalize '
+                        'automatic protection.'
+                    : overview.freezeStatusSummary,
                 style: textTheme.bodySmall?.copyWith(
                   color: semantic.textMuted,
                 ),
@@ -103,96 +106,101 @@ class _DailyRhythmFreezeDisclosureState
             ],
           ),
         ),
-        Material(
-          color: Colors.transparent,
-          child: InkWell(
-            key: const ValueKey<String>('daily_rhythm_freeze_rules_toggle'),
-            onTap: () => setState(() => _expanded = !_expanded),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 48),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: SharedDesignTokens.spacingMd,
-                  vertical: SharedDesignTokens.spacingCompact,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'How automatic freezes work',
-                            style: textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: semantic.textPrimary,
+        Semantics(
+          button: true,
+          expanded: _expanded,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              key: const ValueKey<String>('daily_rhythm_freeze_rules_toggle'),
+              onTap: () => setState(() => _expanded = !_expanded),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: SharedDesignTokens.spacingMd,
+                    vertical: SharedDesignTokens.spacingCompact,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'How automatic freezes work',
+                              style: textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: semantic.textPrimary,
+                              ),
                             ),
                           ),
-                        ),
-                        AnimatedRotation(
-                          turns: _expanded ? 0.5 : 0.0,
-                          duration: const Duration(milliseconds: 180),
-                          child: Icon(
-                            Icons.expand_more_rounded,
-                            size: DaywellIconSize.md,
-                            color: semantic.textMuted,
+                          AnimatedRotation(
+                            turns: _expanded ? 0.5 : 0.0,
+                            duration: const Duration(milliseconds: 180),
+                            child: Icon(
+                              Icons.expand_more_rounded,
+                              size: DaywellIconSize.md,
+                              color: semantic.textMuted,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    AnimatedSize(
-                      duration: const Duration(milliseconds: 200),
-                      curve: Curves.easeOutCubic,
-                      alignment: Alignment.topCenter,
-                      child: _expanded
-                          ? Padding(
-                              padding: const EdgeInsets.only(
-                                top: SharedDesignTokens.spacingSm,
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  for (final rule in overview.freezeRules)
-                                    Padding(
-                                      padding: const EdgeInsets.only(bottom: 6),
-                                      child: Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            '• ',
-                                            style: textTheme.bodySmall
-                                                ?.copyWith(
-                                              color: semantic.textSecondary,
-                                            ),
-                                          ),
-                                          Expanded(
-                                            child: Text(
-                                              rule,
-                                              style: textTheme.bodySmall
-                                                  ?.copyWith(
+                        ],
+                      ),
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeOutCubic,
+                        alignment: Alignment.topCenter,
+                        child: _expanded
+                            ? Padding(
+                                padding: const EdgeInsets.only(
+                                  top: SharedDesignTokens.spacingSm,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    for (final rule in overview.freezeRules)
+                                      Padding(
+                                        padding:
+                                            const EdgeInsets.only(bottom: 6),
+                                        child: Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              '• ',
+                                              style:
+                                                  textTheme.bodySmall?.copyWith(
                                                 color: semantic.textSecondary,
                                               ),
                                             ),
-                                          ),
-                                        ],
+                                            Expanded(
+                                              child: Text(
+                                                rule,
+                                                style: textTheme.bodySmall
+                                                    ?.copyWith(
+                                                  color: semantic.textSecondary,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    Text(
+                                      'Freezes apply automatically. They '
+                                      'cannot be activated manually.',
+                                      style: textTheme.labelSmall?.copyWith(
+                                        color: semantic.textMuted,
+                                        fontStyle: FontStyle.italic,
                                       ),
                                     ),
-                                  Text(
-                                    'Freezes apply automatically. They cannot '
-                                    'be activated manually.',
-                                    style: textTheme.labelSmall?.copyWith(
-                                      color: semantic.textMuted,
-                                      fontStyle: FontStyle.italic,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                  ],
+                                  ],
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

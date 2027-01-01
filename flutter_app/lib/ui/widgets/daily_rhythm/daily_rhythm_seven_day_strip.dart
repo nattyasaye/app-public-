@@ -29,8 +29,8 @@ class DailyRhythmSevenDayStrip extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
-    final today = CalendarDate.tryParse(timelineSummary.todayIso) ??
-        CalendarDate.today();
+    final today =
+        CalendarDate.tryParse(timelineSummary.todayIso) ?? CalendarDate.today();
     final dates = List<CalendarDate>.generate(
       7,
       (int i) => today.addDays(i - 6),
@@ -127,7 +127,9 @@ class _SevenDayCell extends StatelessWidget {
     final String weekday = date.shortEnglishWeekdayName.substring(0, 1);
     final String glyph = inspection.shortMarkerGlyph.isNotEmpty
         ? inspection.shortMarkerGlyph
-        : '·';
+        : inspection.isToday
+            ? '·'
+            : '–';
 
     final Color indicatorColor = switch (inspection.calendarStatus) {
       DailyRhythmCalendarDisplayStatus.complete => semantic.success,
@@ -167,9 +169,8 @@ class _SevenDayCell extends StatelessWidget {
                     BorderRadius.circular(SharedDesignTokens.radiusMd),
                 border: isSelected || inspection.isToday
                     ? Border.all(
-                        color: isSelected
-                            ? colorScheme.primary
-                            : semantic.border,
+                        color:
+                            isSelected ? colorScheme.primary : semantic.border,
                         width: isSelected ? 1.5 : 1.0,
                       )
                     : null,
@@ -182,9 +183,8 @@ class _SevenDayCell extends StatelessWidget {
                     weekday,
                     maxLines: 1,
                     style: textTheme.labelSmall?.copyWith(
-                      color: isSelected
-                          ? colorScheme.primary
-                          : semantic.textMuted,
+                      color:
+                          isSelected ? colorScheme.primary : semantic.textMuted,
                       fontWeight: FontWeight.w600,
                     ),
                   ),

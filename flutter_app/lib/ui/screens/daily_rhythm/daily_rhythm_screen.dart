@@ -6,6 +6,7 @@ import '../../../application/daily_rhythm/daily_rhythm_controller.dart';
 import '../../../core/date/shared_date.dart';
 import '../../../core/shared_foundation.dart';
 import '../../../core/theme/daywell_theme.dart';
+import '../../../domain/daily_rhythm/daily_rhythm_models.dart';
 import '../../../domain/daily_rhythm/daily_rhythm_workflows.dart';
 import '../../app_state.dart';
 import '../../widgets/daily_rhythm/daily_rhythm_freeze_disclosure.dart';
@@ -48,6 +49,8 @@ class _DailyRhythmScreenState extends State<DailyRhythmScreen> {
   late String _lastKnownTodayIso;
   Future<void>? _activeRefreshFuture;
   Timer? _midnightTimer;
+  bool _isMutationInFlight = false;
+  final GlobalKey _calendarDetailKey = GlobalKey();
 
   @override
   void initState() {
@@ -164,13 +167,28 @@ class _DailyRhythmScreenState extends State<DailyRhythmScreen> {
     unawaited(Navigator.of(context).maybePop());
   }
 
-  void _selectDate(String dateIso) {
+  void _selectDate(String dateIso, {bool revealDetail = false}) {
     final parsed = CalendarDate.tryParse(dateIso);
     if (parsed == null) return;
     setState(() {
       _selectedDateIso = dateIso;
       _visibleMonthAnchor = parsed;
     });
+    if (revealDetail) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final detailContext = _calendarDetailKey.currentContext;
+        if (detailContext == null || !detailContext.mounted) return;
+        unawaited(
+          Scrollable.ensureVisible(
+            detailContext,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            alignment: 0.15,
+          ),
+        );
+      });
+    }
   }
 
   void _previousMonth() {
@@ -205,42 +223,86 @@ class _DailyRhythmScreenState extends State<DailyRhythmScreen> {
   }
 
   Future<void> _toggleBibleStudy(String todayIso, bool value) async {
-    await widget.state.dailyRhythmController.updateFaith(
-      dateIso: todayIso,
-      bibleStudyDone: value,
-    );
+    if (_isMutationInFlight) return;
+    _isMutationInFlight = true;
+    try {
+      await widget.state.dailyRhythmController.updateFaith(
+        dateIso: todayIso,
+        bibleStudyDone: value,
+      );
+    } finally {
+      _isMutationInFlight = false;
+    }
   }
 
   Future<void> _togglePrayer(String todayIso, bool value) async {
-    await widget.state.dailyRhythmController.updateFaith(
-      dateIso: todayIso,
-      prayerDone: value,
-    );
+    if (_isMutationInFlight) return;
+    _isMutationInFlight = true;
+    try {
+      await widget.state.dailyRhythmController.updateFaith(
+        dateIso: todayIso,
+        prayerDone: value,
+      );
+    } finally {
+      _isMutationInFlight = false;
+    }
   }
 
   Future<void> _confirmFinanceClose({
     required String todayIso,
     required bool wasNeedsReconfirmation,
+    required int qualifyingTxCount,
   }) async {
-    final financeState = widget.state.financeController.state;
-    final result = await widget.state.dailyRhythmController.confirmFinanceClose(
-      dateIso: todayIso,
-      entries: financeState.journalEntries,
-      classificationsByEntryId: financeState.classificationsByEntryId,
-    );
-    if (!mounted || !result.applied) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            wasNeedsReconfirmation
-                ? 'Finance day reconfirmed.'
-                : 'Finance day closed.',
-          ),
-          duration: const Duration(seconds: 2),
-        ),
+    if (_isMutationInFlight) return;
+    _isMutationInFlight = true;
+    final drCtrl = widget.state.dailyRhythmController;
+    final previousStatus = drCtrl.state.dayFor(todayIso).financeCloseStatus;
+    final undoTargetStatus =
+        previousStatus == DailyRhythmFinanceCloseStatuses.needsReconfirmation
+            ? DailyRhythmFinanceCloseStatuses.needsReconfirmation
+            : DailyRhythmFinanceCloseStatuses.open;
+    try {
+      final financeState = widget.state.financeController.state;
+      final result = await drCtrl.confirmFinanceClose(
+        dateIso: todayIso,
+        entries: financeState.journalEntries,
+        classificationsByEntryId: financeState.classificationsByEntryId,
       );
+      if (!mounted || !result.applied) return;
+      final String message = wasNeedsReconfirmation
+          ? 'Finance day reconfirmed. Balances unchanged.'
+          : qualifyingTxCount == 0
+              ? 'Finance day closed (no qualifying ETB transactions). '
+                  'Balances unchanged.'
+              : 'Finance day closed. Balances unchanged.';
+      final canUndo = !DailyRhythmFinanceCloseStatuses.isClosed(previousStatus);
+      var undoExecuted = false;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(message),
+            duration: const Duration(seconds: 4),
+            action: canUndo
+                ? SnackBarAction(
+                    label: 'Undo',
+                    onPressed: () {
+                      if (undoExecuted) return;
+                      undoExecuted = true;
+                      unawaited(
+                        drCtrl.reopenFinanceDay(
+                          dateIso: todayIso,
+                          targetStatus: undoTargetStatus,
+                        ),
+                      );
+                    },
+                  )
+                : null,
+          ),
+        );
+    } finally {
+      _isMutationInFlight = false;
+    }
   }
 
   void _openTasksToday() {
@@ -395,7 +457,8 @@ class _DailyRhythmScreenState extends State<DailyRhythmScreen> {
                           timelineSummary: summary,
                           calendarSystem: _calendarSystem,
                           selectedDateIso: _selectedDateIso,
-                          onSelectDate: _selectDate,
+                          onSelectDate: (String iso) =>
+                              _selectDate(iso, revealDetail: true),
                         ),
                         const SizedBox(height: SharedDesignTokens.spacingLg),
                         DailyRhythmRequirementsSection(
@@ -412,6 +475,8 @@ class _DailyRhythmScreenState extends State<DailyRhythmScreen> {
                               todayIso: todayIso,
                               wasNeedsReconfirmation:
                                   overview.financeNeedsReconfirmation,
+                              qualifyingTxCount:
+                                  overview.financeTodayTransactionCount,
                             ),
                           ),
                           onOpenFinance: () => widget.onOpenFinance?.call(),
@@ -422,6 +487,7 @@ class _DailyRhythmScreenState extends State<DailyRhythmScreen> {
                           calendarSystem: _calendarSystem,
                           visibleMonthAnchor: _visibleMonthAnchor,
                           selectedDateIso: _selectedDateIso,
+                          detailKey: _calendarDetailKey,
                           onCalendarSystemChanged: _handleCalendarSystemChanged,
                           onPreviousMonth: _previousMonth,
                           onNextMonth: _nextMonth,

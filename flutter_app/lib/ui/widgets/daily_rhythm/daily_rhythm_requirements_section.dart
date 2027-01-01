@@ -62,25 +62,31 @@ class DailyRhythmRequirementsSection extends StatelessWidget {
                 : 'Close (no transactions)';
 
     final String financeDetailText = overview.financeNeedsReconfirmation
-        ? 'Today\'s ledger changed after your previous close. '
-            'Reconfirm when ready.'
+        ? 'Today\'s qualifying ETB ledger changed after your previous close. '
+            'Reconfirm when ready. Balances stay unchanged.'
         : overview.financeComplete
-            ? (financeTime != null
-                ? 'Closed at $financeTime'
-                : 'Closed for today')
+            ? (overview.financeCloseStatus ==
+                    DailyRhythmFinanceCloseStatuses.closedNoTransactions
+                ? (financeTime != null
+                    ? 'Closed (no transactions) at $financeTime'
+                    : 'Closed (no transactions) for today')
+                : (financeTime != null
+                    ? 'Closed (transactions reviewed) at $financeTime'
+                    : 'Closed (transactions reviewed) for today'))
             : overview.financeTodayTransactionCount == 1
-                ? '1 transaction recorded today · Ready to close anytime'
+                ? '1 qualifying ETB transaction today · Ready to close anytime'
                 : overview.financeTodayTransactionCount > 1
-                    ? '${overview.financeTodayTransactionCount} transactions '
-                        'recorded today · Ready to close anytime'
-                    : 'No transactions recorded yet · Empty days never '
-                        'auto-qualify';
+                    ? '${overview.financeTodayTransactionCount} qualifying ETB '
+                        'transactions today · Ready to close anytime'
+                    : 'No qualifying ETB transactions today · '
+                        'Confirm explicitly to close';
 
     final String tasksDetailText = overview.tasksComplete
         ? (taskTime != null
             ? 'Reviewed at $taskTime'
             : 'Daily review confirmed for today')
-        : 'Overdue ${overview.tasksOverdueCount} · '
+        : 'Confirm your daily review (no need to finish every task) · '
+            'Overdue ${overview.tasksOverdueCount} · '
             'Today ${overview.tasksTodayCount} · '
             'My Day ${overview.tasksPlannedCount}';
 
@@ -357,9 +363,8 @@ class _FaithCheckRow extends StatelessWidget {
                         Text(
                           subtitle,
                           style: textTheme.bodySmall?.copyWith(
-                            color: checked
-                                ? semantic.success
-                                : semantic.textMuted,
+                            color:
+                                checked ? semantic.success : semantic.textMuted,
                           ),
                         ),
                       ],
