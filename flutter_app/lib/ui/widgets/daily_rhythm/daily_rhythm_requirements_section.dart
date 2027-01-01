@@ -404,7 +404,7 @@ class _FaithCheckRow extends StatelessWidget {
                         AnimatedDefaultTextStyle(
                           duration: transitionDuration,
                           style: (textTheme.bodyMedium ??
-                                  DaywellTypography.body(
+                                  DaywellTypography.semanticBody(
                                     color: semantic.textPrimary,
                                   ))
                               .copyWith(
