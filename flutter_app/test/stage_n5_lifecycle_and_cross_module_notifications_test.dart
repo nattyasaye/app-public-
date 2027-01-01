@@ -17,6 +17,7 @@ import 'package:personal_management_app/domain/notifications/notification_models
 import 'package:personal_management_app/main.dart';
 import 'package:personal_management_app/services/notifications/local_notification_service.dart';
 import 'package:personal_management_app/ui/app_state.dart';
+import 'package:personal_management_app/ui/screens/daily_rhythm/daily_rhythm_screen.dart';
 import 'package:personal_management_app/ui/shell/daywell_shell_routes.dart';
 import 'package:timezone/timezone.dart' as tz;
 
@@ -377,11 +378,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(shell.currentTab, DaywellTabId.finance);
 
-      // Daily Rhythm -> Today tab with zero duplicate routes.
+      // Daily Rhythm -> opens sole DailyRhythmScreen route on top of Today.
       state.notificationsController.handleTapPayload('daily_rhythm');
       await tester.pumpAndSettle();
       expect(shell.currentTab, DaywellTabId.today);
+      expect(
+        shell.secondaryRouteStack,
+        const <DaywellSecondaryRoute>[DaywellSecondaryRoute.dailyRhythm],
+      );
+      expect(find.byType(DailyRhythmScreen), findsOneWidget);
+
+      // Back returns cleanly to Today root with zero stacked routes.
+      expect(shell.handleBackNavigation(), isTrue);
+      await tester.pumpAndSettle();
+      expect(shell.currentTab, DaywellTabId.today);
       expect(shell.hasSecondaryRoute, isFalse);
+      expect(shell.isAtTodayRoot, isTrue);
       expect(tester.takeException(), isNull);
     });
   });

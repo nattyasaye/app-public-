@@ -123,9 +123,8 @@ class _DashboardViewState extends State<DashboardView> {
       unawaited(
         Scrollable.ensureVisible(
           sectionContext,
-          duration: reduceMotion
-              ? Duration.zero
-              : const Duration(milliseconds: 260),
+          duration:
+              reduceMotion ? Duration.zero : const Duration(milliseconds: 260),
           curve: Curves.easeOutCubic,
           alignment: 0.08,
         ),

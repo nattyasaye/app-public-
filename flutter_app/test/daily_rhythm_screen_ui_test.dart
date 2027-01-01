@@ -248,7 +248,7 @@ void main() {
         expect(find.text('Daily Rhythm'), findsOneWidget);
         expect(find.text('15-day streak'), findsOneWidget);
         expect(find.text('0/3'), findsOneWidget);
-        expect(find.text('· Freeze active'), findsOneWidget);
+        expect(find.text('· Provisional freeze active'), findsOneWidget);
         expect(find.byIcon(Icons.chevron_right_rounded), findsWidgets);
 
         await tester.tap(summaryCard);
@@ -1680,7 +1680,7 @@ void main() {
         addTearDown(() => _disposeHarness(tester, state, db));
 
         final repo = DriftDailyRhythmRepository(db);
-        for (var i = 8; i >= 2; i -= 1) {
+        for (var i = 16; i >= 2; i -= 1) {
           await repo.upsertDay(
             _qualifyingDay(fixedToday.addDays(-i).toIsoString()),
           );
@@ -1751,7 +1751,7 @@ void main() {
         expect(banner.tone, DaywellStatusTone.info);
         expect(find.text('1/2 incomplete'), findsOneWidget);
         expect(find.text('Completed today · Tap to undo'), findsOneWidget);
-        expect(find.text('Completed today'), findsOneWidget);
+        expect(find.text('Completed'), findsOneWidget);
       },
     );
 

@@ -3658,7 +3658,10 @@ class _TasksViewState extends State<TasksView>
                                       tasks: moduleState.tasks,
                                       planningEntries:
                                           moduleState.dailyPlanningEntries,
-                                      today: CalendarDate.today(),
+                                      today: CalendarDate.tryParse(
+                                            drCtrl.state.summary.todayIso,
+                                          ) ??
+                                          CalendarDate.today(),
                                     );
                                     if (!context.mounted || !res.applied) {
                                       return;
@@ -3799,7 +3802,8 @@ class _TasksViewState extends State<TasksView>
     required TasksModuleState moduleState,
     required DailyRhythmController drCtrl,
   }) {
-    final today = CalendarDate.today();
+    final today = CalendarDate.tryParse(drCtrl.state.summary.todayIso) ??
+        CalendarDate.today();
     final todayIso = today.toIsoString();
     final reviewSnapshot = DailyRhythmWorkflows.buildTaskReviewSnapshot(
       tasks: moduleState.tasks,

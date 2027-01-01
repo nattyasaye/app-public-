@@ -453,7 +453,8 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
         });
         _shellController.selectTab(DaywellTabId.finance);
       case NotificationCategory.dailyRhythm:
-        _shellController.openSecondaryRoute(
+        _shellController.openSecondaryRouteOnTab(
+          DaywellTabId.today,
           DaywellSecondaryRoute.dailyRhythm,
         );
     }

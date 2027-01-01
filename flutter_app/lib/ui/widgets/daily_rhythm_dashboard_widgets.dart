@@ -564,7 +564,7 @@ class _DailyRhythmDashboardCardState extends State<DailyRhythmDashboardCard> {
           if (overview.provisionalFreezeActive) ...[
             const SizedBox(height: SharedDesignTokens.spacingSm),
             DaywellStatusBanner(
-              tone: DaywellStatusTone.warning,
+              tone: DaywellStatusTone.info,
               icon: Icons.ac_unit,
               title: 'Provisional freeze active',
               message: overview.freezeStatusSummary,

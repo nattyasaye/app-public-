@@ -260,6 +260,35 @@ class DaywellShellController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Switches to [tab] and ensures [route] is the sole active secondary route
+  /// on top without duplicate entries or intermediate notifications.
+  void openSecondaryRouteOnTab(
+    DaywellTabId tab,
+    DaywellSecondaryRoute route,
+  ) {
+    _lastRootBackAttemptAt = null;
+    final alreadyOnTarget = _currentTab == tab &&
+        _secondaryRouteStack.length == 1 &&
+        _secondaryRouteStack.first == route;
+    if (alreadyOnTarget) {
+      return;
+    }
+    _currentTab = tab;
+    _visitedTabs.add(tab);
+    if (tab == DaywellTabId.today) {
+      _tabHistory
+        ..clear()
+        ..add(DaywellTabId.today);
+    } else {
+      _tabHistory.remove(tab);
+      _tabHistory.add(tab);
+    }
+    _secondaryRouteStack
+      ..clear()
+      ..add(route);
+    notifyListeners();
+  }
+
   /// Unwinds an active secondary route synchronously and returns true when
   /// handled. Used by secondary AppBar back buttons and unit tests.
   bool handleBackNavigation() {

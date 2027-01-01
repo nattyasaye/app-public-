@@ -27,6 +27,7 @@ import 'package:personal_management_app/ui/screens/dashboard_view.dart';
 import 'package:personal_management_app/ui/screens/finance_view.dart';
 import 'package:personal_management_app/ui/shell/daywell_shell_routes.dart';
 import 'package:personal_management_app/ui/widgets/daily_rhythm_dashboard_widgets.dart';
+import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
 
@@ -461,6 +462,10 @@ void main() {
 
         expect(tester.takeException(), isNull);
         expect(find.text('Provisional freeze active'), findsOneWidget);
+        final freezeBanner = tester.widget<DaywellStatusBanner>(
+          find.byType(DaywellStatusBanner).first,
+        );
+        expect(freezeBanner.tone, DaywellStatusTone.info);
         expect(find.text('How streak freezes work'), findsOneWidget);
 
         // Expand freeze rules without overflow

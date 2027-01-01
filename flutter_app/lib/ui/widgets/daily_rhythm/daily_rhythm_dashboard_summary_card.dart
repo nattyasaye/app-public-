@@ -184,7 +184,7 @@ class DailyRhythmDashboardSummaryCard extends StatelessWidget {
                       ),
                       if (current.provisionalFreezeActive)
                         Text(
-                          '· Freeze active',
+                          '· Provisional freeze active',
                           style: textTheme.bodySmall?.copyWith(
                             color: semantic.info,
                             fontWeight: FontWeight.w600,

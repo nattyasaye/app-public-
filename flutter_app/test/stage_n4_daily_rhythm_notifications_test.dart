@@ -18,6 +18,7 @@ import 'package:personal_management_app/domain/notifications/notification_policy
 import 'package:personal_management_app/main.dart';
 import 'package:personal_management_app/services/notifications/local_notification_service.dart';
 import 'package:personal_management_app/ui/app_state.dart';
+import 'package:personal_management_app/ui/screens/daily_rhythm/daily_rhythm_screen.dart';
 import 'package:personal_management_app/ui/shell/daywell_shell_routes.dart';
 import 'package:timezone/timezone.dart' as tz;
 
@@ -509,7 +510,7 @@ void main() {
     });
 
     testWidgets(
-        'tapping daily_rhythm selects Today tab and repeated taps do not stack duplicate routes',
+        'tapping daily_rhythm opens DailyRhythmScreen once on Today and pops cleanly on Back',
         (WidgetTester tester) async {
       final nowUtc = DateTime.utc(2026, 12, 7, 3, 0);
       final osStore = _FakeOsAlarmStore();
@@ -538,7 +539,12 @@ void main() {
       });
       final shell = DaywellShellController();
       shell.selectTab(DaywellTabId.finance);
+      shell.openSecondaryRoute(DaywellSecondaryRoute.backup);
+      var shellNotifyCount = 0;
+      void countNotifies() => shellNotifyCount += 1;
+      shell.addListener(countNotifies);
       addTearDown(() async {
+        shell.removeListener(countNotifies);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
         service.dispose();
@@ -565,18 +571,60 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(shell.currentTab, DaywellTabId.finance);
+      expect(
+        shell.secondaryRouteStack,
+        const <DaywellSecondaryRoute>[DaywellSecondaryRoute.backup],
+      );
 
-      // Tap notification -> switches cleanly to Today.
+      // Tap notification -> switches underlying tab to Today and opens one
+      // DailyRhythmScreen atomically, replacing any stale secondary route.
+      shellNotifyCount = 0;
       state.notificationsController.handleTapPayload('daily_rhythm');
       await tester.pumpAndSettle();
+      expect(shellNotifyCount, 1);
       expect(shell.currentTab, DaywellTabId.today);
-      expect(shell.hasSecondaryRoute, isFalse);
+      expect(
+        shell.secondaryRouteStack,
+        const <DaywellSecondaryRoute>[DaywellSecondaryRoute.dailyRhythm],
+      );
+      expect(find.byType(DailyRhythmScreen), findsOneWidget);
 
-      // Repeated tap (including with stale/past date target) stays on Today with no duplicate stacked route.
+      // Repeated tap (including with stale/past date target) is a no-op with
+      // zero duplicate routes and zero extra shell notifications.
+      shellNotifyCount = 0;
       state.notificationsController.handleTapPayload('daily_rhythm:2025-01-01');
+      await tester.pumpAndSettle();
+      expect(shellNotifyCount, 0);
+      expect(shell.currentTab, DaywellTabId.today);
+      expect(
+        shell.secondaryRouteStack,
+        const <DaywellSecondaryRoute>[DaywellSecondaryRoute.dailyRhythm],
+      );
+      expect(find.byType(DailyRhythmScreen), findsOneWidget);
+
+      // AppBar Back pops DailyRhythmScreen cleanly back to Today root.
+      await tester.tap(
+        find.byKey(const ValueKey<String>('daily_rhythm_back_button')),
+      );
       await tester.pumpAndSettle();
       expect(shell.currentTab, DaywellTabId.today);
       expect(shell.hasSecondaryRoute, isFalse);
+      expect(shell.isAtTodayRoot, isTrue);
+      expect(find.byType(DailyRhythmScreen), findsNothing);
+
+      // Re-open via notification and verify Android system back contract.
+      state.notificationsController.handleTapPayload('daily_rhythm');
+      await tester.pumpAndSettle();
+      expect(
+        shell.secondaryRouteStack,
+        const <DaywellSecondaryRoute>[DaywellSecondaryRoute.dailyRhythm],
+      );
+      final backOutcome = await shell.handleSystemBack();
+      await tester.pumpAndSettle();
+      expect(backOutcome, DaywellShellBackOutcome.handledSecondaryRoute);
+      expect(shell.currentTab, DaywellTabId.today);
+      expect(shell.hasSecondaryRoute, isFalse);
+      expect(shell.isAtTodayRoot, isTrue);
       expect(tester.takeException(), isNull);
     });
   });
