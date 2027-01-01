@@ -65,8 +65,7 @@ class DailyRhythmDashboardSummaryCard extends StatelessWidget {
             ? DaywellStatusTone.warning
             : DaywellStatusTone.info;
 
-    final bool hasPartialFaith =
-        current.bibleStudyDone || current.prayerDone;
+    final bool hasPartialFaith = current.bibleStudyDone || current.prayerDone;
     final String statusLabel = current.isDayQualified
         ? 'Qualified'
         : current.financeNeedsReconfirmation
