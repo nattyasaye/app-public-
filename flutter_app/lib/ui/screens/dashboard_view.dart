@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../application/daily_rhythm/daily_rhythm_controller.dart';
 import '../../application/finance/finance_state.dart';
 import '../../core/date/shared_date.dart';
 import '../../core/shared_foundation.dart';
@@ -20,9 +21,10 @@ import '../../domain/tasks/task_recurrence_engine.dart';
 import '../../domain/tasks/task_summary_engine.dart';
 import '../app_state.dart';
 import '../shell/daywell_shell_routes.dart';
-import '../widgets/daily_rhythm_dashboard_widgets.dart';
+import '../widgets/daily_rhythm/daily_rhythm_dashboard_summary_card.dart';
 import '../widgets/finance/finance_transaction_detail_sheet.dart';
 import '../widgets/shared_ui_widgets.dart';
+import 'daily_rhythm/daily_rhythm_screen.dart';
 import 'finance/finance_formatters.dart';
 import 'projects/project_detail_screen.dart';
 
@@ -40,6 +42,7 @@ class DashboardView extends StatefulWidget {
   final VoidCallback? onOpenBackup;
   final VoidCallback? onOpenProjects;
   final VoidCallback? onOpenMore;
+  final VoidCallback? onOpenDailyRhythm;
   final int? requestedDailyRhythmFocusNonce;
 
   const DashboardView({
@@ -55,6 +58,7 @@ class DashboardView extends StatefulWidget {
     this.onOpenBackup,
     this.onOpenProjects,
     this.onOpenMore,
+    this.onOpenDailyRhythm,
     this.requestedDailyRhythmFocusNonce,
   });
 
@@ -67,11 +71,35 @@ class _DashboardViewState extends State<DashboardView> {
   final GlobalKey _dailyRhythmSectionKey = GlobalKey();
   int? _lastHandledDailyRhythmFocusNonce;
   bool _isFinanceDetailOpen = false;
+  Timer? _midnightTimer;
 
   @override
   void initState() {
     super.initState();
     _maybeScheduleDailyRhythmFocus();
+    _scheduleMidnightRollover();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      widget.state.dailyRhythmController.ensureTodayIsCurrent();
+    });
+  }
+
+  @override
+  void dispose() {
+    _midnightTimer?.cancel();
+    super.dispose();
+  }
+
+  void _scheduleMidnightRollover() {
+    _midnightTimer?.cancel();
+    final delay = DailyRhythmController.timeUntilNextEthiopiaMidnight(
+      EthiopiaClock.nowUtc(),
+    );
+    _midnightTimer = Timer(delay, () {
+      if (!mounted) return;
+      widget.state.dailyRhythmController.ensureTodayIsCurrent();
+      _scheduleMidnightRollover();
+    });
   }
 
   @override
@@ -188,10 +216,6 @@ class _DashboardViewState extends State<DashboardView> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final textTheme = theme.textTheme;
-    final dualDate = SharedDateFormatter.formatDual(
-      CalendarDate.today(),
-      useAmharic: false,
-    );
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final double? adaptiveToolbarHeight = textScale > 1.3
         ? (kToolbarHeight * textScale.clamp(1.0, 2.1)).ceilToDouble()
@@ -200,28 +224,41 @@ class _DashboardViewState extends State<DashboardView> {
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: adaptiveToolbarHeight,
-        title: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Dashboard',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            Text(
-              dualDate,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: textTheme.labelMedium?.copyWith(
-                color: colorScheme.primary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
+        title: ListenableBuilder(
+          listenable: widget.state.dailyRhythmController,
+          builder: (BuildContext context, Widget? _) {
+            final today = CalendarDate.tryParse(
+                  widget.state.dailyRhythmController.state.summary.todayIso,
+                ) ??
+                CalendarDate.today();
+            final dualDate = SharedDateFormatter.formatDual(
+              today,
+              useAmharic: false,
+            );
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Dashboard',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  dualDate,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: textTheme.labelMedium?.copyWith(
+                    color: colorScheme.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            );
+          },
         ),
         actions: [
           DaywellIconButton(
@@ -266,6 +303,7 @@ class _DashboardViewState extends State<DashboardView> {
                 DashboardDailyRhythmSection(
                   key: _dailyRhythmSectionKey,
                   state: widget.state,
+                  onOpenDailyRhythm: widget.onOpenDailyRhythm,
                   onOpenFaith: widget.onOpenMore ?? () {},
                   onOpenTasksReview: () {
                     widget.state.tasksController.openDashboardFilter(
@@ -275,6 +313,11 @@ class _DashboardViewState extends State<DashboardView> {
                     _openTasksTab(0);
                   },
                   onOpenFinanceReview: () => _openFinanceTab(1),
+                  onOpenCalendarDate: (CalendarDate date) {
+                    widget.state.calendarController
+                        .openDateFromNavigation(date);
+                    _goToTab(DaywellTabId.calendar);
+                  },
                   onOpenCalendarHistory: () {
                     widget.state.calendarController
                         .openDateFromNavigation(CalendarDate.today());
@@ -3077,23 +3120,61 @@ class DashboardInboxSection extends StatelessWidget {
   }
 }
 
-/// Scoped Daily Rhythm Dashboard overview section subscribing exclusively to
+/// Scoped Daily Rhythm Dashboard entry section subscribing exclusively to
 /// [DailyRhythmController], [TasksController], and [FinanceController].
 class DashboardDailyRhythmSection extends StatelessWidget {
   final AppStateManager state;
+  final VoidCallback? onOpenDailyRhythm;
   final VoidCallback onOpenFaith;
   final VoidCallback onOpenTasksReview;
   final VoidCallback onOpenFinanceReview;
   final VoidCallback onOpenCalendarHistory;
+  final ValueChanged<CalendarDate>? onOpenCalendarDate;
 
   const DashboardDailyRhythmSection({
     super.key,
     required this.state,
+    this.onOpenDailyRhythm,
     required this.onOpenFaith,
     required this.onOpenTasksReview,
     required this.onOpenFinanceReview,
     required this.onOpenCalendarHistory,
+    this.onOpenCalendarDate,
   });
+
+  void _openDailyRhythm(BuildContext context) {
+    if (onOpenDailyRhythm != null) {
+      onOpenDailyRhythm!();
+      return;
+    }
+    unawaited(
+      Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (BuildContext routeContext) => DailyRhythmScreen(
+            state: state,
+            onBack: () => Navigator.of(routeContext).pop(),
+            onOpenTasksToday: () {
+              Navigator.of(routeContext).pop();
+              onOpenTasksReview();
+            },
+            onOpenFinance: () {
+              Navigator.of(routeContext).pop();
+              onOpenFinanceReview();
+            },
+            onOpenCalendarDate: (CalendarDate date) {
+              Navigator.of(routeContext).pop();
+              if (onOpenCalendarDate != null) {
+                onOpenCalendarDate!(date);
+              } else {
+                state.calendarController.openDateFromNavigation(date);
+                onOpenCalendarHistory();
+              }
+            },
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -3119,6 +3200,7 @@ class DashboardDailyRhythmSection extends StatelessWidget {
         );
         final financeSummary = DailyRhythmWorkflows.inspectFinanceDay(
           entries: financeState.journalEntries,
+          classificationsByEntryId: financeState.classificationsByEntryId,
           targetDateIso: todayIso,
           todayIso: todayIso,
         );
@@ -3128,26 +3210,12 @@ class DashboardDailyRhythmSection extends StatelessWidget {
           financeSummary: financeSummary,
         );
 
-        return DailyRhythmDashboardCard(
+        return DailyRhythmDashboardSummaryCard(
           overview: overview,
           isLoading: rhythmState.isLoading,
-          isSaving: rhythmState.isSaving,
           errorMessage: rhythmState.errorMessage,
           onRetry: () => unawaited(state.dailyRhythmController.loadAll()),
-          onCompleteFaithStep: (DailyRhythmFaithStep step) {
-            unawaited(
-              state.dailyRhythmController.updateFaith(
-                dateIso: todayIso,
-                bibleStudyDone:
-                    step == DailyRhythmFaithStep.bibleStudy ? true : null,
-                prayerDone: step == DailyRhythmFaithStep.prayer ? true : null,
-              ),
-            );
-          },
-          onOpenFaith: onOpenFaith,
-          onOpenTasksReview: onOpenTasksReview,
-          onOpenFinanceReview: onOpenFinanceReview,
-          onOpenCalendarHistory: onOpenCalendarHistory,
+          onOpenDailyRhythm: () => _openDailyRhythm(context),
         );
       },
     );

@@ -9,6 +9,7 @@ import 'package:personal_management_app/data/repositories/daily_rhythm_repositor
 import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_models.dart';
 import 'package:personal_management_app/domain/daily_rhythm/daily_rhythm_workflows.dart';
 import 'package:personal_management_app/domain/finance/double_entry_engine.dart';
+import 'package:personal_management_app/domain/finance/finance_sms_models.dart';
 import 'package:personal_management_app/domain/tasks/daily_planning_engine.dart';
 import 'package:personal_management_app/domain/tasks/task_models.dart';
 import 'package:personal_management_app/ui/app_state.dart';
@@ -420,6 +421,504 @@ void main() {
         expect(taskConfirmed, isTrue);
         expect(filterTodayTapped, isTrue);
         expect(financeConfirmed, isTrue);
+      },
+    );
+
+    test(
+      '5. Stage 1.5 — inspectFinanceDay and didLedgerChangeAffectDate enforce canonical ETB eligibility',
+      () {
+        final etbAccount = AccountModel(
+          id: 'acc-etb',
+          name: 'CBE ETB',
+          type: AccountType.asset,
+          subType: AccountSubType.bank,
+          currencyCode: 'ETB',
+          openingBalanceCents: 100000,
+          openingBalanceDate: '2026-11-01',
+        );
+        final usdAccount = AccountModel(
+          id: 'acc-usd',
+          name: 'USD Bank',
+          type: AccountType.asset,
+          subType: AccountSubType.bank,
+          currencyCode: 'USD',
+          openingBalanceCents: 50000,
+          openingBalanceDate: '2026-11-01',
+        );
+        final expenseCtrl = AccountModel(
+          id: SystemControlAccounts.expense,
+          name: 'Expense Control',
+          type: AccountType.expense,
+          subType: AccountSubType.nominalExpense,
+          isSystem: true,
+        );
+        final accounts = [etbAccount, usdAccount, expenseCtrl];
+
+        final etbEntry = JournalEntryModel(
+          id: 'je-etb',
+          entryType: EntryType.standard,
+          description: 'Lunch ETB',
+          occurrenceDate: fixedTodayIso,
+          createdAt: DateTime.utc(2026, 11, 23, 9, 0),
+        );
+        final etbPostings = [
+          PostingModel(
+            id: 'p-etb-1',
+            entryId: 'je-etb',
+            accountId: etbAccount.id,
+            amountCents: 25000,
+            direction: PostingDirection.credit,
+            accountMovementDate: fixedTodayIso,
+          ),
+          PostingModel(
+            id: 'p-etb-2',
+            entryId: 'je-etb',
+            accountId: expenseCtrl.id,
+            amountCents: 25000,
+            direction: PostingDirection.debit,
+            accountMovementDate: fixedTodayIso,
+          ),
+        ];
+
+        final usdEntry = JournalEntryModel(
+          id: 'je-usd',
+          entryType: EntryType.standard,
+          description: 'Subscription USD',
+          occurrenceDate: fixedTodayIso,
+          createdAt: DateTime.utc(2026, 11, 23, 10, 0),
+        );
+        final usdPostings = [
+          PostingModel(
+            id: 'p-usd-1',
+            entryId: 'je-usd',
+            accountId: usdAccount.id,
+            amountCents: 1500,
+            direction: PostingDirection.credit,
+            accountMovementDate: fixedTodayIso,
+          ),
+          PostingModel(
+            id: 'p-usd-2',
+            entryId: 'je-usd',
+            accountId: expenseCtrl.id,
+            amountCents: 1500,
+            direction: PostingDirection.debit,
+            accountMovementDate: fixedTodayIso,
+          ),
+        ];
+
+        final voidedEtbEntry = JournalEntryModel(
+          id: 'je-etb-void',
+          entryType: EntryType.standard,
+          description: 'Voided coffee',
+          occurrenceDate: fixedTodayIso,
+          isVoided: true,
+          createdAt: DateTime.utc(2026, 11, 23, 11, 0),
+        );
+        final voidedEtbPostings = [
+          PostingModel(
+            id: 'p-void-1',
+            entryId: 'je-etb-void',
+            accountId: etbAccount.id,
+            amountCents: 5000,
+            direction: PostingDirection.credit,
+            accountMovementDate: fixedTodayIso,
+          ),
+          PostingModel(
+            id: 'p-void-2',
+            entryId: 'je-etb-void',
+            accountId: expenseCtrl.id,
+            amountCents: 5000,
+            direction: PostingDirection.debit,
+            accountMovementDate: fixedTodayIso,
+          ),
+        ];
+
+        // Mixed day: 1 qualifying ETB + 1 USD + 1 voided ETB -> count must be 1.
+        final allEntries = [etbEntry, usdEntry, voidedEtbEntry];
+        final allPostings = [
+          ...etbPostings,
+          ...usdPostings,
+          ...voidedEtbPostings,
+        ];
+        final allClassifications = DoubleEntryEngine.classifyAllEntries(
+          accounts: accounts,
+          entries: allEntries,
+          postings: allPostings,
+        );
+        expect(allClassifications['je-etb']?.isEligibleEtb, isTrue);
+        expect(allClassifications['je-usd']?.isEligibleEtb, isFalse);
+        expect(allClassifications['je-etb-void']?.isEligibleEtb, isFalse);
+
+        final mixedSummary = DailyRhythmWorkflows.inspectFinanceDay(
+          entries: allEntries,
+          classificationsByEntryId: allClassifications,
+          targetDateIso: fixedTodayIso,
+          today: fixedToday,
+        );
+        expect(mixedSummary.hasTransactions, isTrue);
+        expect(mixedSummary.transactionCount, 1);
+        expect(mixedSummary.todayEntries.single.id, 'je-etb');
+
+        // Explicitly excluded/ambiguous classification must also be ignored.
+        final excludedSummary = DailyRhythmWorkflows.inspectFinanceDay(
+          entries: [etbEntry],
+          classificationsByEntryId: const {
+            'je-etb': EntryCurrencyClassification(
+              entryId: 'je-etb',
+              status: EntryCurrencyStatus.mixedOrAmbiguous,
+            ),
+          },
+          targetDateIso: fixedTodayIso,
+          today: fixedToday,
+        );
+        expect(excludedSummary.hasTransactions, isFalse);
+        expect(excludedSummary.transactionCount, 0);
+
+        // Non-ETB-only day must report no qualifying transactions.
+        final usdOnlyClassifications = DoubleEntryEngine.classifyAllEntries(
+          accounts: accounts,
+          entries: [usdEntry],
+          postings: usdPostings,
+        );
+        final usdOnlySummary = DailyRhythmWorkflows.inspectFinanceDay(
+          entries: [usdEntry],
+          classificationsByEntryId: usdOnlyClassifications,
+          targetDateIso: fixedTodayIso,
+          today: fixedToday,
+        );
+        expect(usdOnlySummary.hasTransactions, isFalse);
+        expect(usdOnlySummary.transactionCount, 0);
+        expect(usdOnlySummary.confirmActionLabel, 'No transactions today');
+
+        // Empty day must remain 0 / unqualified.
+        final emptySummary = DailyRhythmWorkflows.inspectFinanceDay(
+          entries: const [],
+          classificationsByEntryId: const {},
+          targetDateIso: fixedTodayIso,
+          today: fixedToday,
+        );
+        expect(emptySummary.hasTransactions, isFalse);
+        expect(emptySummary.transactionCount, 0);
+
+        // Adding a non-ETB entry does NOT trigger didLedgerChangeAffectDate.
+        final etbOnlyEntries = [etbEntry];
+        final etbOnlyPostings = [...etbPostings];
+        final etbOnlyCls = DoubleEntryEngine.classifyAllEntries(
+          accounts: accounts,
+          entries: etbOnlyEntries,
+          postings: etbOnlyPostings,
+        );
+        expect(
+          DailyRhythmWorkflows.didLedgerChangeAffectDate(
+            prevEntries: etbOnlyEntries,
+            prevPostings: etbOnlyPostings,
+            prevClassificationsByEntryId: etbOnlyCls,
+            nextEntries: [etbEntry, usdEntry],
+            nextPostings: [...etbPostings, ...usdPostings],
+            nextClassificationsByEntryId:
+                DoubleEntryEngine.classifyAllEntries(
+              accounts: accounts,
+              entries: [etbEntry, usdEntry],
+              postings: [...etbPostings, ...usdPostings],
+            ),
+            targetDateIso: fixedTodayIso,
+            today: fixedToday,
+          ),
+          isFalse,
+        );
+
+        // Voiding a previously qualifying ETB entry MUST trigger reconfirmation.
+        final voidedPrevEtb = etbEntry.copyWith(isVoided: true);
+        expect(
+          DailyRhythmWorkflows.didLedgerChangeAffectDate(
+            prevEntries: etbOnlyEntries,
+            prevPostings: etbOnlyPostings,
+            prevClassificationsByEntryId: etbOnlyCls,
+            nextEntries: [voidedPrevEtb],
+            nextPostings: etbOnlyPostings,
+            nextClassificationsByEntryId:
+                DoubleEntryEngine.classifyAllEntries(
+              accounts: accounts,
+              entries: [voidedPrevEtb],
+              postings: etbOnlyPostings,
+            ),
+            targetDateIso: fixedTodayIso,
+            today: fixedToday,
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      '6. Stage 1.5 — controller ignores non-ETB mutations, reopens on qualifying ETB and SMS arrivals, and closes non-ETB-only day as closed_no_transactions',
+      () async {
+        final db = AppDatabase(NativeDatabase.memory());
+        await db.ensureInitialized();
+        addTearDown(db.close);
+
+        final ctrl = DailyRhythmController(
+          repository: DriftDailyRhythmRepository(db),
+        );
+        addTearDown(ctrl.dispose);
+
+        final etbAccount = AccountModel(
+          id: 'acc-etb-2',
+          name: 'Telebirr',
+          type: AccountType.asset,
+          subType: AccountSubType.mobileWallet,
+          currencyCode: 'ETB',
+          openingBalanceCents: 200000,
+          openingBalanceDate: '2026-11-01',
+        );
+        final usdAccount = AccountModel(
+          id: 'acc-usd-2',
+          name: 'USD Card',
+          type: AccountType.asset,
+          subType: AccountSubType.bank,
+          currencyCode: 'USD',
+          openingBalanceCents: 50000,
+          openingBalanceDate: '2026-11-01',
+        );
+        final expenseCtrl = AccountModel(
+          id: SystemControlAccounts.expense,
+          name: 'Expense Control',
+          type: AccountType.expense,
+          subType: AccountSubType.nominalExpense,
+          isSystem: true,
+        );
+        final accounts = [etbAccount, usdAccount, expenseCtrl];
+
+        final usdEntry = JournalEntryModel(
+          id: 'je-usd-only',
+          entryType: EntryType.standard,
+          description: 'USD expense',
+          occurrenceDate: fixedTodayIso,
+          createdAt: DateTime.utc(2026, 11, 23, 8, 0),
+        );
+        final usdPostings = [
+          PostingModel(
+            id: 'p-u1',
+            entryId: usdEntry.id,
+            accountId: usdAccount.id,
+            amountCents: 1000,
+            direction: PostingDirection.credit,
+            accountMovementDate: fixedTodayIso,
+          ),
+          PostingModel(
+            id: 'p-u2',
+            entryId: usdEntry.id,
+            accountId: expenseCtrl.id,
+            amountCents: 1000,
+            direction: PostingDirection.debit,
+            accountMovementDate: fixedTodayIso,
+          ),
+        ];
+        final usdCls = DoubleEntryEngine.classifyAllEntries(
+          accounts: accounts,
+          entries: [usdEntry],
+          postings: usdPostings,
+        );
+
+        final closeUtc = DateTime.utc(2026, 11, 23, 17, 15);
+        await ctrl.loadAll(today: fixedToday, todayInstant: closeUtc);
+
+        // Non-ETB-only day closes as closed_no_transactions.
+        final closed = await ctrl.confirmFinanceClose(
+          dateIso: fixedTodayIso,
+          entries: [usdEntry],
+          classificationsByEntryId: usdCls,
+          today: fixedToday,
+          todayInstant: closeUtc,
+          nowIso: closeUtc.toIso8601String(),
+        );
+        expect(closed.applied, isTrue);
+        expect(
+          ctrl.state.dayFor(fixedTodayIso).financeCloseStatus,
+          DailyRhythmFinanceCloseStatuses.closedNoTransactions,
+        );
+
+        final snooze = await ctrl.snoozeFinanceReviewReminder(
+          todayIso: fixedTodayIso,
+          nowUtc: closeUtc,
+        );
+        expect(snooze, isNotNull);
+
+        // Non-ETB edit must NOT reopen or clear snooze.
+        final editedUsd = usdEntry.copyWith(description: 'USD expense updated');
+        final nonEtbMutation = await ctrl.handleFinanceLedgerMutation(
+          prevEntries: [usdEntry],
+          prevPostings: usdPostings,
+          prevClassificationsByEntryId: usdCls,
+          nextEntries: [editedUsd],
+          nextPostings: usdPostings,
+          nextClassificationsByEntryId: DoubleEntryEngine.classifyAllEntries(
+            accounts: accounts,
+            entries: [editedUsd],
+            postings: usdPostings,
+          ),
+          today: fixedToday,
+          todayInstant: closeUtc.add(const Duration(minutes: 5)),
+        );
+        expect(nonEtbMutation, isNull);
+        expect(
+          ctrl.state.dayFor(fixedTodayIso).financeCloseStatus,
+          DailyRhythmFinanceCloseStatuses.closedNoTransactions,
+        );
+        expect(ctrl.state.financeReviewSnooze, equals(snooze));
+
+        // Qualifying ETB addition MUST reopen Finance review and clear snooze.
+        final etbEntry = JournalEntryModel(
+          id: 'je-etb-new',
+          entryType: EntryType.standard,
+          description: 'Bus fare',
+          occurrenceDate: fixedTodayIso,
+          createdAt: closeUtc.add(const Duration(minutes: 10)),
+        );
+        final etbPostings = [
+          PostingModel(
+            id: 'p-e1',
+            entryId: etbEntry.id,
+            accountId: etbAccount.id,
+            amountCents: 2000,
+            direction: PostingDirection.credit,
+            accountMovementDate: fixedTodayIso,
+          ),
+          PostingModel(
+            id: 'p-e2',
+            entryId: etbEntry.id,
+            accountId: expenseCtrl.id,
+            amountCents: 2000,
+            direction: PostingDirection.debit,
+            accountMovementDate: fixedTodayIso,
+          ),
+        ];
+        final etbMutation = await ctrl.handleFinanceLedgerMutation(
+          prevEntries: [editedUsd],
+          prevPostings: usdPostings,
+          prevClassificationsByEntryId: DoubleEntryEngine.classifyAllEntries(
+            accounts: accounts,
+            entries: [editedUsd],
+            postings: usdPostings,
+          ),
+          nextEntries: [editedUsd, etbEntry],
+          nextPostings: [...usdPostings, ...etbPostings],
+          nextClassificationsByEntryId: DoubleEntryEngine.classifyAllEntries(
+            accounts: accounts,
+            entries: [editedUsd, etbEntry],
+            postings: [...usdPostings, ...etbPostings],
+          ),
+          today: fixedToday,
+          todayInstant: closeUtc.add(const Duration(minutes: 10)),
+        );
+        expect(etbMutation, isNotNull);
+        expect(
+          ctrl.state.dayFor(fixedTodayIso).financeCloseStatus,
+          DailyRhythmFinanceCloseStatuses.needsReconfirmation,
+        );
+        expect(ctrl.state.financeReviewSnooze, isNull);
+
+        // Reconfirm with qualifying ETB entry -> closed_with_transactions.
+        final reconfirmUtc = closeUtc.add(const Duration(minutes: 20));
+        await ctrl.confirmFinanceClose(
+          dateIso: fixedTodayIso,
+          entries: [editedUsd, etbEntry],
+          classificationsByEntryId: DoubleEntryEngine.classifyAllEntries(
+            accounts: accounts,
+            entries: [editedUsd, etbEntry],
+            postings: [...usdPostings, ...etbPostings],
+          ),
+          today: fixedToday,
+          todayInstant: reconfirmUtc,
+          nowIso: reconfirmUtc.toIso8601String(),
+        );
+        expect(
+          ctrl.state.dayFor(fixedTodayIso).financeCloseStatus,
+          DailyRhythmFinanceCloseStatuses.closedWithTransactions,
+        );
+
+        // New same-day relevant SMS draft after close reopens Finance review.
+        final smsRes = await ctrl.handleFinanceSmsDraftsImported(
+          newlyImportedDrafts: [
+            FinanceSmsDraftModel(
+              id: 'sms-stage15-1',
+              provider: SmsProvider.cbe,
+              fingerprint: 'fp-stage15-1',
+              suggestedType: SmsSuggestedTransactionType.expense,
+              direction: SmsDirection.outgoing,
+              principalCents: 15000,
+              receivedAtUtc: reconfirmUtc.add(const Duration(minutes: 10)),
+              transactionDateIso: fixedTodayIso,
+              confidence: SmsParseConfidence.high,
+              status: SmsDraftStatus.needsReview,
+              rawSmsText: 'Debited ETB 150.00',
+            ),
+          ],
+          today: fixedToday,
+          todayInstant: reconfirmUtc.add(const Duration(minutes: 10)),
+        );
+        expect(smsRes, isNotNull);
+        expect(
+          ctrl.state.dayFor(fixedTodayIso).financeCloseStatus,
+          DailyRhythmFinanceCloseStatuses.needsReconfirmation,
+        );
+      },
+    );
+
+    test(
+      '7. Stage 1.5 — timeUntilNextEthiopiaMidnight and ensureTodayIsCurrent roll cleanly across UTC+3 midnight',
+      () async {
+        // 2026-11-23 23:59:59 EAT == 2026-11-23 20:59:59 UTC
+        final beforeMidnightUtc = DateTime.utc(2026, 11, 23, 20, 59, 59);
+        final wait = DailyRhythmController.timeUntilNextEthiopiaMidnight(
+          beforeMidnightUtc,
+        );
+        expect(wait, const Duration(milliseconds: 1050));
+
+        final db = AppDatabase(NativeDatabase.memory());
+        await db.ensureInitialized();
+        addTearDown(db.close);
+
+        final ctrl = DailyRhythmController(
+          repository: DriftDailyRhythmRepository(db),
+        );
+        addTearDown(ctrl.dispose);
+
+        await ctrl.loadAll(todayInstant: beforeMidnightUtc);
+        expect(ctrl.state.summary.todayIso, '2026-11-23');
+        await ctrl.updateFaith(
+          dateIso: '2026-11-23',
+          bibleStudyDone: true,
+          todayInstant: beforeMidnightUtc,
+        );
+        await ctrl.snoozeFinanceReviewReminder(
+          todayIso: '2026-11-23',
+          nowUtc: beforeMidnightUtc,
+        );
+
+        // No-op before midnight
+        expect(
+          ctrl.ensureTodayIsCurrent(todayInstant: beforeMidnightUtc),
+          isFalse,
+        );
+
+        // Advance past midnight EAT: 2026-11-24 00:00:01 EAT == 2026-11-23 21:00:01 UTC
+        final afterMidnightUtc = DateTime.utc(2026, 11, 23, 21, 0, 1);
+        expect(
+          ctrl.ensureTodayIsCurrent(todayInstant: afterMidnightUtc),
+          isTrue,
+        );
+        expect(ctrl.state.summary.todayIso, '2026-11-24');
+        expect(ctrl.state.todayRecord.bibleStudyDone, isFalse);
+        expect(ctrl.state.financeReviewSnooze, isNull);
+        // Yesterday stays preserved as historical record and is write-locked.
+        expect(ctrl.state.dayFor('2026-11-23').bibleStudyDone, isTrue);
+        final blocked = await ctrl.updateFaith(
+          dateIso: '2026-11-23',
+          bibleStudyDone: false,
+          todayInstant: afterMidnightUtc,
+        );
+        expect(blocked.applied, isFalse);
       },
     );
   });

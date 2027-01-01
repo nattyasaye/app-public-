@@ -15,6 +15,7 @@ import 'domain/notifications/notification_models.dart';
 import 'ui/app_state.dart';
 import 'ui/screens/backup_view.dart';
 import 'ui/screens/calendar_view.dart';
+import 'ui/screens/daily_rhythm/daily_rhythm_screen.dart';
 import 'ui/screens/dashboard_view.dart';
 import 'ui/screens/finance/finance_composer_sheet.dart';
 import 'ui/screens/finance/finance_formatters.dart';
@@ -206,8 +207,6 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
   int _financeSmsDraftsNonce = 0;
   int? _requestedFinanceDailyReviewNonce;
   int _financeDailyReviewNonce = 0;
-  int? _requestedDailyRhythmFocusNonce;
-  int _dailyRhythmFocusNonce = 0;
   int _financeVoidedNonceCounter = 0;
   ({String filter, int nonce})? _requestedProjectsFilter;
   int _projectsFilterNonce = 0;
@@ -262,6 +261,7 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
         _state.isInitialized &&
         !_state.isDisposed) {
       unawaited(_state.notificationsController.refreshPermissionStatus());
+      _state.refreshDailyRhythmForCurrentDate();
       unawaited(_state.tasksController.syncTaskReminders());
       unawaited(_state.calendarController.reconcileReminders());
       unawaited(_state.syncFinanceDailyReminder());
@@ -453,10 +453,9 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
         });
         _shellController.selectTab(DaywellTabId.finance);
       case NotificationCategory.dailyRhythm:
-        setState(() {
-          _requestedDailyRhythmFocusNonce = ++_dailyRhythmFocusNonce;
-        });
-        _shellController.selectTab(DaywellTabId.today);
+        _shellController.openSecondaryRoute(
+          DaywellSecondaryRoute.dailyRhythm,
+        );
     }
   }
 
@@ -631,7 +630,6 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
       case DaywellTabId.today:
         return DashboardView(
           state: _state,
-          requestedDailyRhythmFocusNonce: _requestedDailyRhythmFocusNonce,
           onOpenQuickCapture: () => _openQuickCapture(),
           onSelectTab: _shellController.selectTab,
           onOpenTasksSubTab: (int tabIndex) {
@@ -677,6 +675,9 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
           },
           onOpenMore: () => _shellController.openSecondaryRoute(
             DaywellSecondaryRoute.more,
+          ),
+          onOpenDailyRhythm: () => _shellController.openSecondaryRoute(
+            DaywellSecondaryRoute.dailyRhythm,
           ),
         );
       case DaywellTabId.tasks:
@@ -891,6 +892,31 @@ class _MainDaywellScreenState extends State<MainDaywellScreen>
           onBack: _shellController.handleBackNavigation,
           onOpenTaskReminders: () =>
               _shellController.selectTab(DaywellTabId.tasks),
+        );
+      case DaywellSecondaryRoute.dailyRhythm:
+        return DailyRhythmScreen(
+          state: _state,
+          onBack: _shellController.handleBackNavigation,
+          onOpenTasksToday: () {
+            setState(() {
+              _requestedTasksSubTab = (tabIndex: 0, nonce: ++_tasksSubTabNonce);
+            });
+            _shellController.selectTab(DaywellTabId.tasks);
+          },
+          onOpenFinance: () {
+            setState(() {
+              _requestedFinancePeopleFocus = null;
+              _requestedFinanceTab = (
+                tabIndex: 1,
+                nonce: ++_financeTabNonce,
+              );
+            });
+            _shellController.selectTab(DaywellTabId.finance);
+          },
+          onOpenCalendarDate: (CalendarDate date) {
+            _state.calendarController.openDateFromNavigation(date);
+            _shellController.selectTab(DaywellTabId.calendar);
+          },
         );
     }
   }

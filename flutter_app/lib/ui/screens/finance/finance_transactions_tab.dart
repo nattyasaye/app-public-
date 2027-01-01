@@ -734,9 +734,11 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
             ? DailyRhythmFinanceCloseStatuses.needsReconfirmation
             : DailyRhythmFinanceCloseStatuses.open;
     try {
+      final financeState = widget.controller.state;
       final result = await drCtrl.confirmFinanceClose(
         dateIso: todayIso,
-        entries: widget.controller.state.journalEntries,
+        entries: financeState.journalEntries,
+        classificationsByEntryId: financeState.classificationsByEntryId,
         todayInstant: nowUtc,
       );
       if (!mounted) return;
@@ -1028,6 +1030,7 @@ class _FinanceTransactionsTabState extends State<FinanceTransactionsTab> {
         (drCtrl != null && reminderEval != null && reminderEval.isVisible)
             ? DailyRhythmWorkflows.inspectFinanceDay(
                 entries: state.journalEntries,
+                classificationsByEntryId: state.classificationsByEntryId,
                 targetDateIso: todayIso,
                 todayInstant: nowUtc,
               )

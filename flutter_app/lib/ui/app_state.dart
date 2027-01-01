@@ -267,6 +267,8 @@ class AppStateManager extends ChangeNotifier {
   bool _lastObservedFinanceSetupCompleted = false;
   List<JournalEntryModel> _lastObservedFinanceEntries = const [];
   List<PostingModel> _lastObservedFinancePostings = const [];
+  Map<String, EntryCurrencyClassification> _lastObservedFinanceClassifications =
+      const {};
 
   bool _isInitializing = false;
   bool _isInitialized = false;
@@ -504,6 +506,7 @@ class AppStateManager extends ChangeNotifier {
     _hasFinanceLedgerBaseline = false;
     _lastObservedFinanceEntries = const [];
     _lastObservedFinancePostings = const [];
+    _lastObservedFinanceClassifications = const {};
     _hasObservedNotificationPolicy = false;
     _hasObservedDailyRhythmClose = false;
     _lastObservedTodayFinanceCloseDateIso = null;
@@ -704,7 +707,22 @@ class AppStateManager extends ChangeNotifier {
     _lastObservedFinancePostings = List<PostingModel>.unmodifiable(
       financeController.state.postings,
     );
+    _lastObservedFinanceClassifications =
+        Map<String, EntryCurrencyClassification>.unmodifiable(
+      financeController.state.classificationsByEntryId,
+    );
     _hasFinanceLedgerBaseline = true;
+  }
+
+  /// Re-evaluates Daily Rhythm against the authoritative Africa/Addis_Ababa
+  /// clock if midnight has passed while the app remained open.
+  bool refreshDailyRhythmForCurrentDate() {
+    if (_isDisposed || !_isInitialized || dailyRhythmController.state.isLoading) {
+      return false;
+    }
+    return dailyRhythmController.ensureTodayIsCurrent(
+      todayInstant: _nowUtcProvider().toUtc(),
+    );
   }
 
   void _onFinanceStateChanged() {
@@ -716,6 +734,7 @@ class AppStateManager extends ChangeNotifier {
       _lastObservedFinanceSetupCompleted = financeState.isSetupCompleted;
       final nextEntries = financeState.journalEntries;
       final nextPostings = financeState.postings;
+      final nextClassifications = financeState.classificationsByEntryId;
       if (!_isRestoreInProgress && !dailyRhythmController.state.isLoading) {
         unawaited(
           dailyRhythmController.handleFinanceLedgerMutation(
@@ -723,6 +742,9 @@ class AppStateManager extends ChangeNotifier {
             prevPostings: _lastObservedFinancePostings,
             nextEntries: nextEntries,
             nextPostings: nextPostings,
+            prevClassificationsByEntryId: _lastObservedFinanceClassifications,
+            nextClassificationsByEntryId: nextClassifications,
+            todayInstant: _nowUtcProvider().toUtc(),
           ),
         );
       }
@@ -733,6 +755,10 @@ class AppStateManager extends ChangeNotifier {
           List<JournalEntryModel>.unmodifiable(nextEntries);
       _lastObservedFinancePostings =
           List<PostingModel>.unmodifiable(nextPostings);
+      _lastObservedFinanceClassifications =
+          Map<String, EntryCurrencyClassification>.unmodifiable(
+        nextClassifications,
+      );
     }
     if (_isInitialized) {
       unawaited(syncFinanceDueReminders());

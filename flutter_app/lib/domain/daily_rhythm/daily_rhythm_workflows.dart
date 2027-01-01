@@ -515,6 +515,7 @@ class DailyRhythmWorkflows {
 
   static DailyRhythmFinanceDaySummary inspectFinanceDay({
     required List<JournalEntryModel> entries,
+    Map<String, EntryCurrencyClassification>? classificationsByEntryId,
     String? targetDateIso,
     String? todayIso,
     CalendarDate? today,
@@ -527,9 +528,13 @@ class DailyRhythmWorkflows {
       todayInstant: todayInstant,
     );
     final targetIso = dates.target.toIsoString();
-    final todayEntries = entries
-        .where((e) => !e.isVoided && e.occurrenceDate == targetIso)
-        .toList(growable: false);
+    final todayEntries = entries.where((e) {
+      if (e.isVoided || e.occurrenceDate != targetIso) return false;
+      if (classificationsByEntryId != null) {
+        return classificationsByEntryId[e.id]?.isEligibleEtb == true;
+      }
+      return true;
+    }).toList(growable: false);
     final hasTransactions = todayEntries.isNotEmpty;
     return DailyRhythmFinanceDaySummary(
       targetDateIso: targetIso,
@@ -731,8 +736,9 @@ class DailyRhythmWorkflows {
   static List<String> _buildDateLedgerSignatures(
     List<JournalEntryModel> entries,
     List<PostingModel> postings,
-    String targetIso,
-  ) {
+    String targetIso, {
+    Map<String, EntryCurrencyClassification>? classificationsByEntryId,
+  }) {
     final postingsByEntry = <String, List<PostingModel>>{};
     final affectedIds = <String>{};
 
@@ -752,6 +758,10 @@ class DailyRhythmWorkflows {
     final signatures = <String>[];
     for (final entry in entries) {
       if (!affectedIds.contains(entry.id)) continue;
+      if (classificationsByEntryId != null &&
+          classificationsByEntryId[entry.id]?.isEligibleEtb != true) {
+        continue;
+      }
       final postingSigs = (postingsByEntry[entry.id] ?? const <PostingModel>[])
           .map(
             (p) => [
@@ -782,12 +792,21 @@ class DailyRhythmWorkflows {
   }
 
   /// Returns true strictly when a Finance ledger mutation added, removed,
-  /// voided, unvoided, replaced, or modified an entry or posting touching [targetDateIso].
+  /// voided, unvoided, replaced, or modified a qualifying entry or posting
+  /// touching [targetDateIso].
+  ///
+  /// When [prevClassificationsByEntryId] and [nextClassificationsByEntryId] are
+  /// provided (canonical Finance [EntryCurrencyClassification] maps), only
+  /// qualifying ETB entries (`isEligibleEtb == true`) are compared so non-ETB
+  /// or explicitly excluded edits cannot reopen Finance review, while voiding
+  /// a previously qualifying ETB entry still triggers reconfirmation.
   static bool didLedgerChangeAffectDate({
     required List<JournalEntryModel> prevEntries,
     required List<PostingModel> prevPostings,
     required List<JournalEntryModel> nextEntries,
     required List<PostingModel> nextPostings,
+    Map<String, EntryCurrencyClassification>? prevClassificationsByEntryId,
+    Map<String, EntryCurrencyClassification>? nextClassificationsByEntryId,
     String? targetDateIso,
     String? todayIso,
     CalendarDate? today,
@@ -800,10 +819,18 @@ class DailyRhythmWorkflows {
       todayInstant: todayInstant,
     );
     final targetIso = dates.target.toIsoString();
-    final prevSigs =
-        _buildDateLedgerSignatures(prevEntries, prevPostings, targetIso);
-    final nextSigs =
-        _buildDateLedgerSignatures(nextEntries, nextPostings, targetIso);
+    final prevSigs = _buildDateLedgerSignatures(
+      prevEntries,
+      prevPostings,
+      targetIso,
+      classificationsByEntryId: prevClassificationsByEntryId,
+    );
+    final nextSigs = _buildDateLedgerSignatures(
+      nextEntries,
+      nextPostings,
+      targetIso,
+      classificationsByEntryId: nextClassificationsByEntryId,
+    );
     if (prevSigs.length != nextSigs.length) return true;
     for (var i = 0; i < prevSigs.length; i += 1) {
       if (prevSigs[i] != nextSigs[i]) return true;

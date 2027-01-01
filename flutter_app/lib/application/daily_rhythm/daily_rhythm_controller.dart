@@ -113,6 +113,56 @@ class DailyRhythmController extends ChangeNotifier {
     _safeNotify();
   }
 
+  /// Returns the duration remaining until the next Africa/Addis_Ababa (UTC+3)
+  /// midnight boundary plus a small safety buffer so single-shot rollover
+  /// timers fire strictly inside the new civil day.
+  static Duration timeUntilNextEthiopiaMidnight(DateTime nowUtc) {
+    final utc = nowUtc.toUtc();
+    final nowLocal = LocalDateTime.fromUtcInstant(utc);
+    final nextMidnightUtc = LocalDateTime(
+      date: nowLocal.date.addDays(1),
+      hour: 0,
+      minute: 0,
+      second: 0,
+    ).toUtcInstant();
+    final diff = nextMidnightUtc.difference(utc);
+    if (diff.isNegative || diff == Duration.zero) {
+      return const Duration(seconds: 1);
+    }
+    return diff + const Duration(milliseconds: 50);
+  }
+
+  /// Re-evaluates the in-memory timeline summary if the authoritative
+  /// Africa/Addis_Ababa (UTC+3) date has advanced past `state.summary.todayIso`.
+  ///
+  /// Returns `false` with zero notifications when already on the current date.
+  bool ensureTodayIsCurrent({
+    CalendarDate? today,
+    DateTime? todayInstant,
+  }) {
+    final resolvedToday = DailyRhythmEngine.resolveToday(
+      today: today,
+      todayInstant: todayInstant,
+    );
+    final targetIso = resolvedToday.toIsoString();
+    if (_state.summary.todayIso == targetIso) {
+      return false;
+    }
+    final summary = DailyRhythmEngine.evaluateTimeline(
+      _state.days,
+      today: resolvedToday,
+      todayInstant: todayInstant,
+    );
+    final staleSnooze = _state.financeReviewSnooze != null &&
+        _state.financeReviewSnooze!.dateIso != targetIso;
+    _state = _state.copyWith(
+      summary: summary,
+      clearFinanceReviewSnooze: staleSnooze,
+    );
+    _safeNotify();
+    return true;
+  }
+
   /// Persists a date-aware 2-hour snooze for today's Daily Finance review
   /// reminder under `app_settings` key
   /// [DailyRhythmWorkflows.financeReviewReminderSnoozeKey].
@@ -272,12 +322,14 @@ class DailyRhythmController extends ChangeNotifier {
   Future<DailyRhythmMutationResult> confirmFinanceClose({
     required String dateIso,
     required List<JournalEntryModel> entries,
+    Map<String, EntryCurrencyClassification>? classificationsByEntryId,
     String? nowIso,
     CalendarDate? today,
     DateTime? todayInstant,
   }) async {
     final summary = DailyRhythmWorkflows.inspectFinanceDay(
       entries: entries,
+      classificationsByEntryId: classificationsByEntryId,
       targetDateIso: dateIso,
       today: today,
       todayInstant: todayInstant,
@@ -304,6 +356,8 @@ class DailyRhythmController extends ChangeNotifier {
     required List<PostingModel> prevPostings,
     required List<JournalEntryModel> nextEntries,
     required List<PostingModel> nextPostings,
+    Map<String, EntryCurrencyClassification>? prevClassificationsByEntryId,
+    Map<String, EntryCurrencyClassification>? nextClassificationsByEntryId,
     String? nowIso,
     CalendarDate? today,
     DateTime? todayInstant,
@@ -318,6 +372,8 @@ class DailyRhythmController extends ChangeNotifier {
       prevPostings: prevPostings,
       nextEntries: nextEntries,
       nextPostings: nextPostings,
+      prevClassificationsByEntryId: prevClassificationsByEntryId,
+      nextClassificationsByEntryId: nextClassificationsByEntryId,
       targetDateIso: todayIso,
       today: resolvedToday,
       todayInstant: todayInstant,

@@ -214,7 +214,7 @@ void main() {
     );
 
     testWidgets(
-      '2. DashboardDailyRhythmSection completes next Faith step via DailyRhythmController, preserves layout seam, and routes to Tasks/Finance/Calendar',
+      '2. DashboardDailyRhythmSection opens DailyRhythmScreen, completes Faith step via DailyRhythmController, and routes to Tasks/Finance/Calendar',
       (WidgetTester tester) async {
         final db = AppDatabase(NativeDatabase.memory());
         await db.ensureInitialized();
@@ -249,15 +249,30 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('DAILY RHYTHM'), findsOneWidget);
-        expect(find.text('1/2'), findsOneWidget);
-        expect(find.text('Complete prayer'), findsWidgets);
+        // Compact Dashboard entry summary replaces oversized card
+        final summaryCard = find.byKey(
+          const ValueKey<String>('daily_rhythm_dashboard_summary_card'),
+        );
+        expect(summaryCard, findsOneWidget);
+        expect(find.text('Daily Rhythm'), findsOneWidget);
+        expect(find.text('0/3'), findsOneWidget);
+        expect(find.text('Complete prayer'), findsNothing);
 
-        // Tap direct Faith action -> Prayer completes without creating tasks
-        final prayerBtn = find.text('Complete prayer').first;
-        await tester.ensureVisible(prayerBtn);
+        // Tap compact summary card -> opens dedicated DailyRhythmScreen
+        await tester.ensureVisible(summaryCard);
         await tester.pumpAndSettle();
-        await tester.tap(prayerBtn);
+        await tester.tap(summaryCard);
+        await tester.pumpAndSettle();
+
+        expect(find.text('1/2'), findsOneWidget);
+
+        // Complete Prayer on DailyRhythmScreen
+        final prayerRow = find.byKey(
+          const ValueKey<String>('daily_rhythm_toggle_prayer'),
+        );
+        await tester.ensureVisible(prayerRow);
+        await tester.pumpAndSettle();
+        await tester.tap(prayerRow);
         await tester.pumpAndSettle();
         final saveWatch = Stopwatch()..start();
         while (!state.dailyRhythmController.state.todayRecord.prayerDone &&
@@ -270,10 +285,13 @@ void main() {
         await tester.pumpAndSettle();
         final todayRecord = state.dailyRhythmController.state.todayRecord;
         expect(todayRecord.prayerDone, isTrue);
-        expect(find.text('2/2'), findsOneWidget);
+        expect(find.text('1/2'), findsNothing);
+        expect(find.text('1/3'), findsWidgets);
 
-        // Route to Tasks daily review
-        final tasksBtn = find.text('Open daily review').first;
+        // Route to Tasks Today review
+        final tasksBtn = find.byKey(
+          const ValueKey<String>('daily_rhythm_open_tasks_today'),
+        );
         await tester.ensureVisible(tasksBtn);
         await tester.pumpAndSettle();
         await tester.tap(tasksBtn);
@@ -281,16 +299,28 @@ void main() {
         expect(openedTasksSubTab, 0);
         expect(state.tasksController.state.dueDateFilter, 'today');
 
-        // Route to Finance Transactions tab
-        final financeBtn = find.text('Review & close').first;
+        // Re-open DailyRhythmScreen and route to Finance Transactions tab
+        await tester.ensureVisible(summaryCard);
+        await tester.pumpAndSettle();
+        await tester.tap(summaryCard);
+        await tester.pumpAndSettle();
+        final financeBtn = find.byKey(
+          const ValueKey<String>('daily_rhythm_view_in_finance'),
+        );
         await tester.ensureVisible(financeBtn);
         await tester.pumpAndSettle();
         await tester.tap(financeBtn);
         await tester.pumpAndSettle();
         expect(openedFinanceTab, 1);
 
-        // Route to Calendar history
-        final historyBtn = find.text('Calendar history');
+        // Re-open DailyRhythmScreen and route to Calendar history
+        await tester.ensureVisible(summaryCard);
+        await tester.pumpAndSettle();
+        await tester.tap(summaryCard);
+        await tester.pumpAndSettle();
+        final historyBtn = find.byKey(
+          const ValueKey<String>('daily_rhythm_open_in_calendar'),
+        );
         await tester.ensureVisible(historyBtn);
         await tester.pumpAndSettle();
         await tester.tap(historyBtn);
