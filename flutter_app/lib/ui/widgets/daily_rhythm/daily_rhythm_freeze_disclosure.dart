@@ -35,9 +35,55 @@ class _DailyRhythmFreezeDisclosureState
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final rotationDuration =
         reduceMotion ? Duration.zero : const Duration(milliseconds: 180);
-    final sizeDuration =
-        reduceMotion ? Duration.zero : const Duration(milliseconds: 200);
     final overview = widget.overview;
+
+    final Widget rulesContent = _expanded
+        ? Padding(
+            padding: const EdgeInsets.only(
+              top: SharedDesignTokens.spacingCompact,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final rule in overview.freezeRules)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ExcludeSemantics(
+                          child: Text(
+                            '• ',
+                            style: textTheme.bodySmall?.copyWith(
+                              color: semantic.textSecondary,
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            rule,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: semantic.textSecondary,
+                              height: 1.35,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 2),
+                Text(
+                  'Freezes apply automatically. They '
+                  'cannot be activated manually.',
+                  style: textTheme.labelSmall?.copyWith(
+                    color: semantic.textMuted,
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+              ],
+            ),
+          )
+        : const SizedBox.shrink();
 
     final bool atCap = overview.availableFreezes >= overview.maxFreezes;
     final String progressLabel = atCap
@@ -199,62 +245,15 @@ class _DailyRhythmFreezeDisclosureState
                           ),
                         ],
                       ),
-                      AnimatedSize(
-                        duration: sizeDuration,
-                        curve: Curves.easeOutCubic,
-                        alignment: Alignment.topCenter,
-                        child: _expanded
-                            ? Padding(
-                                padding: const EdgeInsets.only(
-                                  top: SharedDesignTokens.spacingCompact,
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    for (final rule in overview.freezeRules)
-                                      Padding(
-                                        padding:
-                                            const EdgeInsets.only(bottom: 6),
-                                        child: Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            ExcludeSemantics(
-                                              child: Text(
-                                                '• ',
-                                                style: textTheme.bodySmall
-                                                    ?.copyWith(
-                                                  color: semantic.textSecondary,
-                                                ),
-                                              ),
-                                            ),
-                                            Expanded(
-                                              child: Text(
-                                                rule,
-                                                style: textTheme.bodySmall
-                                                    ?.copyWith(
-                                                  color: semantic.textSecondary,
-                                                  height: 1.35,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'Freezes apply automatically. They '
-                                      'cannot be activated manually.',
-                                      style: textTheme.labelSmall?.copyWith(
-                                        color: semantic.textMuted,
-                                        fontStyle: FontStyle.italic,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              )
-                            : const SizedBox.shrink(),
-                      ),
+                      if (reduceMotion)
+                        rulesContent
+                      else
+                        AnimatedSize(
+                          duration: const Duration(milliseconds: 200),
+                          curve: Curves.easeOutCubic,
+                          alignment: Alignment.topCenter,
+                          child: rulesContent,
+                        ),
                     ],
                   ),
                 ),

@@ -1845,7 +1845,7 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await tester.pump();
 
         final financeBtnBusy = tester.widget<DaywellButton>(
           find.byKey(
