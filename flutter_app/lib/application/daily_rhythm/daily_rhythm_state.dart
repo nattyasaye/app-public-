@@ -49,7 +49,10 @@ class DailyRhythmState {
     final nextDays = days ?? this.days;
     return DailyRhythmState(
       days: nextDays,
-      summary: summary ?? DailyRhythmEngine.evaluateTimeline(nextDays),
+      summary: summary ??
+          (days == null
+              ? this.summary
+              : DailyRhythmEngine.evaluateTimeline(nextDays)),
       financeReviewSnooze: clearFinanceReviewSnooze
           ? null
           : (financeReviewSnooze ?? this.financeReviewSnooze),

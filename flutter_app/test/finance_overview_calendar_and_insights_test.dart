@@ -170,26 +170,28 @@ Future<
     }
 
     // Additional distinct expense categories for "Other" remainder check.
-    final monthStart = today.startOfGregorianMonth;
+    // Avoid colliding with `today` when the test runs on the 1st of a month.
+    final otherDayInMonth =
+        today.day == 1 ? today.addDays(1) : today.startOfGregorianMonth;
     await controller.recordDirectExpense(
       accountId: 'acc-cbe',
       categoryId: expenseCategoryIds[2],
       amountCents: 30000,
-      date: monthStart,
+      date: otherDayInMonth,
       description: 'Power Bill',
     );
     await controller.recordDirectExpense(
       accountId: 'acc-telebirr',
       categoryId: expenseCategoryIds[3],
       amountCents: 20000,
-      date: monthStart,
+      date: otherDayInMonth,
       description: 'Internet Fee',
     );
     await controller.recordDirectExpense(
       accountId: 'acc-cbe',
       categoryId: expenseCategoryIds[4],
       amountCents: 10000,
-      date: monthStart,
+      date: otherDayInMonth,
       description: 'Bookstore',
     );
 

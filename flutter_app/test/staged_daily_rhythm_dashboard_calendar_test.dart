@@ -376,6 +376,12 @@ void main() {
         // Select the qualified day
         state.calendarController.setSelectedCalendarDate(qualifiedDay);
         await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Daily Rhythm history'),
+          200.0,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
         expect(find.text('✓ Complete · Qualified'), findsOneWidget);
         expect(find.text('Complete (2/2)'), findsOneWidget);
 
