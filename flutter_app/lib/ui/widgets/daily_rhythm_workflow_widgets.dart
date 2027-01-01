@@ -113,9 +113,7 @@ class DailyFaithCheckInCard extends StatelessWidget {
                     ? (isToday
                         ? 'Completed at $bibleTime · Tap to undo'
                         : 'Completed at $bibleTime')
-                    : (isToday
-                        ? 'Completed today · Tap to undo'
-                        : 'Completed'))
+                    : (isToday ? 'Completed today · Tap to undo' : 'Completed'))
                 : 'Mark Bible study complete',
             value: record.bibleStudyDone,
             enabled: isToday && !isSaving,
@@ -140,9 +138,7 @@ class DailyFaithCheckInCard extends StatelessWidget {
                     ? (isToday
                         ? 'Completed at $prayerTime · Tap to undo'
                         : 'Completed at $prayerTime')
-                    : (isToday
-                        ? 'Completed today · Tap to undo'
-                        : 'Completed'))
+                    : (isToday ? 'Completed today · Tap to undo' : 'Completed'))
                 : 'Mark prayer complete',
             value: record.prayerDone,
             enabled: isToday && !isSaving,
