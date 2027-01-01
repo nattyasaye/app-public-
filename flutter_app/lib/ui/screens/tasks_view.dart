@@ -4059,18 +4059,20 @@ class _TasksViewState extends State<TasksView>
                               : semantic.textMuted,
                         ),
                         const SizedBox(width: 2),
-                        Text(
-                          TaskReminderEngine.formatReminderSummary(
-                            reminder.triggerTimeUtc,
-                          ),
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: reminder.isActive
-                                ? colorScheme.primary
-                                : semantic.textMuted,
-                            fontWeight: reminder.isActive
-                                ? FontWeight.w600
-                                : FontWeight.normal,
+                        Flexible(
+                          child: Text(
+                            TaskReminderEngine.formatReminderSummary(
+                              reminder.triggerTimeUtc,
+                            ),
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: reminder.isActive
+                                  ? colorScheme.primary
+                                  : semantic.textMuted,
+                              fontWeight: reminder.isActive
+                                  ? FontWeight.w600
+                                  : FontWeight.normal,
+                            ),
                           ),
                         ),
                       ],
@@ -4085,13 +4087,15 @@ class _TasksViewState extends State<TasksView>
                           color: colorScheme.primary,
                         ),
                         const SizedBox(width: 2),
-                        Text(
-                          TaskRecurrenceEngine.formatSummary(
-                            TaskRecurrenceEngine.resolveEffectiveConfig(task),
-                          ),
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: semantic.textSecondary,
+                        Flexible(
+                          child: Text(
+                            TaskRecurrenceEngine.formatSummary(
+                              TaskRecurrenceEngine.resolveEffectiveConfig(task),
+                            ),
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: semantic.textSecondary,
+                            ),
                           ),
                         ),
                       ],

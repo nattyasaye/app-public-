@@ -251,7 +251,7 @@ class _FinanceViewState extends State<FinanceView> {
   }
 
   void _openSmsImportScreen() {
-    if (!mounted) return;
+    if (!mounted || !widget.effectiveController.state.isSetupCompleted) return;
     unawaited(
       FinanceSmsDraftsSheet.openReviewScreen(
         context,
@@ -516,15 +516,19 @@ class _FinanceViewState extends State<FinanceView> {
 
     if (smsDraftsUpdated) {
       _lastHandledSmsDraftsNonce = widget.requestedSmsDraftsNonce;
-      if (_lastViewportWasWide) {
-        _selectDestination(
-          FinanceDestination.smsDrafts,
-          resetPhoneMoreAnchor: true,
-        );
-      } else {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _openSmsImportScreen();
-        });
+      if (widget.effectiveController.state.isSetupCompleted) {
+        if (_lastViewportWasWide) {
+          _selectDestination(
+            FinanceDestination.smsDrafts,
+            resetPhoneMoreAnchor: true,
+          );
+        } else {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && widget.effectiveController.state.isSetupCompleted) {
+              _openSmsImportScreen();
+            }
+          });
+        }
       }
     } else if (peopleFocusUpdated) {
       _lastHandledPeopleFocusNonce = widget.requestedPeopleFocus!.nonce;
