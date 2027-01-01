@@ -42,7 +42,8 @@ class DailyRhythmScreen extends StatefulWidget {
   State<DailyRhythmScreen> createState() => _DailyRhythmScreenState();
 }
 
-class _DailyRhythmScreenState extends State<DailyRhythmScreen> {
+class _DailyRhythmScreenState extends State<DailyRhythmScreen>
+    with WidgetsBindingObserver {
   late CalendarSystem _calendarSystem;
   late CalendarDate _visibleMonthAnchor;
   late String _selectedDateIso;
@@ -50,11 +51,13 @@ class _DailyRhythmScreenState extends State<DailyRhythmScreen> {
   Future<void>? _activeRefreshFuture;
   Timer? _midnightTimer;
   bool _isMutationInFlight = false;
+  String? _activeMutationTarget;
   final GlobalKey _calendarDetailKey = GlobalKey();
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final initialToday = CalendarDate.tryParse(
           widget.state.dailyRhythmController.state.summary.todayIso,
         ) ??
@@ -73,6 +76,14 @@ class _DailyRhythmScreenState extends State<DailyRhythmScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      widget.state.dailyRhythmController.ensureTodayIsCurrent();
+      _scheduleMidnightRollover();
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant DailyRhythmScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.state.dailyRhythmController !=
@@ -88,6 +99,7 @@ class _DailyRhythmScreenState extends State<DailyRhythmScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _midnightTimer?.cancel();
     widget.state.dailyRhythmController.removeListener(_handleRhythmChanged);
     super.dispose();
@@ -228,6 +240,7 @@ class _DailyRhythmScreenState extends State<DailyRhythmScreen> {
   Future<void> _toggleBibleStudy(String todayIso, bool value) async {
     if (_isMutationInFlight) return;
     _isMutationInFlight = true;
+    setState(() => _activeMutationTarget = 'bible');
     try {
       await widget.state.dailyRhythmController.updateFaith(
         dateIso: todayIso,
@@ -235,12 +248,16 @@ class _DailyRhythmScreenState extends State<DailyRhythmScreen> {
       );
     } finally {
       _isMutationInFlight = false;
+      if (mounted) {
+        setState(() => _activeMutationTarget = null);
+      }
     }
   }
 
   Future<void> _togglePrayer(String todayIso, bool value) async {
     if (_isMutationInFlight) return;
     _isMutationInFlight = true;
+    setState(() => _activeMutationTarget = 'prayer');
     try {
       await widget.state.dailyRhythmController.updateFaith(
         dateIso: todayIso,
@@ -248,6 +265,9 @@ class _DailyRhythmScreenState extends State<DailyRhythmScreen> {
       );
     } finally {
       _isMutationInFlight = false;
+      if (mounted) {
+        setState(() => _activeMutationTarget = null);
+      }
     }
   }
 
@@ -258,6 +278,7 @@ class _DailyRhythmScreenState extends State<DailyRhythmScreen> {
   }) async {
     if (_isMutationInFlight) return;
     _isMutationInFlight = true;
+    setState(() => _activeMutationTarget = 'finance');
     final drCtrl = widget.state.dailyRhythmController;
     final previousStatus = drCtrl.state.dayFor(todayIso).financeCloseStatus;
     final undoTargetStatus =
@@ -305,6 +326,9 @@ class _DailyRhythmScreenState extends State<DailyRhythmScreen> {
         );
     } finally {
       _isMutationInFlight = false;
+      if (mounted) {
+        setState(() => _activeMutationTarget = null);
+      }
     }
   }
 
@@ -491,7 +515,12 @@ class _DailyRhythmScreenState extends State<DailyRhythmScreen> {
                         DailyRhythmRequirementsSection(
                           overview: overview,
                           isSaving: rhythmState.isSaving,
+                          isFinanceSaving: rhythmState.isSaving &&
+                              _activeMutationTarget == 'finance',
                           errorMessage: rhythmState.errorMessage,
+                          onRetry: () => unawaited(
+                            widget.state.dailyRhythmController.loadAll(),
+                          ),
                           onToggleBibleStudy: (bool value) =>
                               unawaited(_toggleBibleStudy(todayIso, value)),
                           onTogglePrayer: (bool value) =>

@@ -933,9 +933,7 @@ class DailyRhythmCalendarDetailCard extends StatelessWidget {
       DailyRhythmCalendarDisplayStatus.complete => DaywellStatusTone.success,
       DailyRhythmCalendarDisplayStatus.partial => DaywellStatusTone.warning,
       DailyRhythmCalendarDisplayStatus.freezeProtected =>
-        inspection.isProvisionalFreeze
-            ? DaywellStatusTone.warning
-            : DaywellStatusTone.info,
+        DaywellStatusTone.info,
       DailyRhythmCalendarDisplayStatus.missed => DaywellStatusTone.error,
       DailyRhythmCalendarDisplayStatus.untouched ||
       DailyRhythmCalendarDisplayStatus.unrecorded =>
@@ -947,6 +945,8 @@ class DailyRhythmCalendarDetailCard extends StatelessWidget {
     final taskTime = _formatEthiopiaTime(inspection.taskReviewedAt);
     final financeTime = _formatEthiopiaTime(inspection.financeClosedAt);
     final ev = inspection.taskReviewEvidence;
+    final faithDoneCount =
+        (inspection.bibleStudyDone ? 1 : 0) + (inspection.prayerDone ? 1 : 0);
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final hairline = context.daywellHairline;
@@ -959,9 +959,8 @@ class DailyRhythmCalendarDetailCard extends StatelessWidget {
       borderRadius: SharedDesignTokens.radiusLg,
       padding: const EdgeInsets.all(SharedDesignTokens.spacingMd),
       child: AnimatedSwitcher(
-        duration: reduceMotion
-            ? Duration.zero
-            : const Duration(milliseconds: 180),
+        duration:
+            reduceMotion ? Duration.zero : const Duration(milliseconds: 180),
         switchInCurve: Curves.easeOutCubic,
         switchOutCurve: Curves.easeInCubic,
         child: Column(
@@ -1029,9 +1028,7 @@ class DailyRhythmCalendarDetailCard extends StatelessWidget {
             if (inspection.freezeExplanation != null) ...[
               const SizedBox(height: SharedDesignTokens.spacingSm),
               DaywellStatusBanner(
-                tone: inspection.isProvisionalFreeze
-                    ? DaywellStatusTone.warning
-                    : DaywellStatusTone.info,
+                tone: DaywellStatusTone.info,
                 icon: Icons.ac_unit,
                 message: inspection.freezeExplanation!,
               ),
@@ -1046,11 +1043,14 @@ class DailyRhythmCalendarDetailCard extends StatelessWidget {
               _HistoryRow(
                 icon: Icons.menu_book_outlined,
                 label: 'Faith',
-                status:
-                    inspection.faithComplete ? 'Complete (2/2)' : 'Incomplete',
+                status: inspection.faithComplete
+                    ? 'Complete (2/2)'
+                    : '$faithDoneCount/2 incomplete',
                 tone: inspection.faithComplete
                     ? semantic.success
-                    : semantic.textMuted,
+                    : faithDoneCount == 1
+                        ? semantic.warning
+                        : semantic.textMuted,
                 detail:
                     'Bible study: ${inspection.bibleStudyDone ? (bibleTime != null ? 'Done ($bibleTime)' : 'Done') : 'Not done'} · '
                     'Prayer: ${inspection.prayerDone ? (prayerTime != null ? 'Done ($prayerTime)' : 'Done') : 'Not done'}',

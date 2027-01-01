@@ -418,8 +418,11 @@ class MoreView extends StatelessWidget {
               const SizedBox(height: SharedDesignTokens.spacingSm),
               Builder(
                 builder: (BuildContext context) {
-                  final todayIso = CalendarDate.today().toIsoString();
                   final drCtrl = state.dailyRhythmController;
+                  final summaryTodayIso = drCtrl.state.summary.todayIso;
+                  final todayIso =
+                      CalendarDate.tryParse(summaryTodayIso)?.toIsoString() ??
+                          CalendarDate.today().toIsoString();
                   final todayRecord = drCtrl.state.dayFor(todayIso);
                   return DailyFaithCheckInCard(
                     dateIso: todayIso,

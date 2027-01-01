@@ -119,10 +119,13 @@ class _DashboardViewState extends State<DashboardView> {
       if (!mounted) return;
       final sectionContext = _dailyRhythmSectionKey.currentContext;
       if (sectionContext == null || !sectionContext.mounted) return;
+      final reduceMotion = MediaQuery.disableAnimationsOf(context);
       unawaited(
         Scrollable.ensureVisible(
           sectionContext,
-          duration: const Duration(milliseconds: 260),
+          duration: reduceMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 260),
           curve: Curves.easeOutCubic,
           alignment: 0.08,
         ),

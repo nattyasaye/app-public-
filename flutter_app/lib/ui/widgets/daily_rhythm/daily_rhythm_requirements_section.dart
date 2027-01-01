@@ -23,7 +23,9 @@ String? _formatEthiopiaTime(String? iso) {
 class DailyRhythmRequirementsSection extends StatelessWidget {
   final DailyRhythmDashboardOverview overview;
   final bool isSaving;
+  final bool? isFinanceSaving;
   final String? errorMessage;
+  final VoidCallback? onRetry;
   final ValueChanged<bool> onToggleBibleStudy;
   final ValueChanged<bool> onTogglePrayer;
   final VoidCallback onOpenTasksToday;
@@ -34,7 +36,9 @@ class DailyRhythmRequirementsSection extends StatelessWidget {
     super.key,
     required this.overview,
     this.isSaving = false,
+    this.isFinanceSaving,
     this.errorMessage,
+    this.onRetry,
     required this.onToggleBibleStudy,
     required this.onTogglePrayer,
     required this.onOpenTasksToday,
@@ -101,6 +105,8 @@ class DailyRhythmRequirementsSection extends StatelessWidget {
             tone: DaywellStatusTone.error,
             liveRegion: true,
             message: errorMessage!,
+            actionLabel: onRetry != null ? 'Retry' : null,
+            onActionPressed: onRetry,
           ),
           const SizedBox(height: SharedDesignTokens.spacingSm),
         ],
@@ -174,7 +180,7 @@ class DailyRhythmRequirementsSection extends StatelessWidget {
               primaryActionVariant: overview.financeComplete
                   ? DaywellButtonVariant.text
                   : DaywellButtonVariant.primary,
-              isSaving: isSaving,
+              isSaving: isFinanceSaving ?? isSaving,
               onPrimaryAction: isSaving ? null : onConfirmFinanceClose,
               secondaryActionLabel: 'View in Finance',
               secondaryActionKey: const ValueKey<String>(

@@ -28,6 +28,9 @@ import 'package:personal_management_app/ui/screens/dashboard_view.dart';
 import 'package:personal_management_app/ui/screens/more_view.dart';
 import 'package:personal_management_app/ui/shell/daywell_shell_routes.dart';
 import 'package:personal_management_app/ui/widgets/daily_rhythm/daily_rhythm_dashboard_summary_card.dart';
+import 'package:personal_management_app/ui/widgets/daily_rhythm/daily_rhythm_requirements_section.dart';
+import 'package:personal_management_app/ui/widgets/daily_rhythm_dashboard_widgets.dart';
+import 'package:personal_management_app/ui/widgets/daily_rhythm_workflow_widgets.dart';
 import 'package:personal_management_app/ui/widgets/shared_ui_widgets.dart';
 
 import 'support/sqlite_test_helper.dart';
@@ -1590,6 +1593,267 @@ void main() {
           );
           expect(tester.takeException(), isNull);
         }
+      },
+    );
+
+    testWidgets(
+      '16. Stage 4 — summary card cached error isolates tap targets and Retry semantics',
+      (WidgetTester tester) async {
+        EthiopiaClock.setClockForTesting(
+          () => DateTime.utc(2026, 11, 23, 6, 30),
+        );
+        final db = AppDatabase(NativeDatabase.memory());
+        await db.ensureInitialized();
+        final state = _DailyRhythmTestState(db: db);
+        addTearDown(() => _disposeHarness(tester, state, db));
+        await state.loadAllControllers();
+
+        final todayIso = state.dailyRhythmController.state.summary.todayIso;
+        final overview = DailyRhythmWorkflows.buildDashboardOverview(
+          timelineSummary: state.dailyRhythmController.state.summary,
+          taskSnapshot: DailyRhythmWorkflows.buildTaskReviewSnapshot(
+            tasks: state.tasksController.state.tasks,
+            planningEntries: state.tasksController.state.dailyPlanningEntries,
+            targetDateIso: todayIso,
+            todayIso: todayIso,
+          ),
+          financeSummary: DailyRhythmWorkflows.inspectFinanceDay(
+            entries: state.financeController.state.journalEntries,
+            classificationsByEntryId:
+                state.financeController.state.classificationsByEntryId,
+            targetDateIso: todayIso,
+            todayIso: todayIso,
+          ),
+        );
+
+        var openCount = 0;
+        var retryCount = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: Scaffold(
+              body: DailyRhythmDashboardSummaryCard(
+                overview: overview,
+                errorMessage: 'Refresh failed temporarily.',
+                onRetry: () => retryCount += 1,
+                onOpenDailyRhythm: () => openCount += 1,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final card = tester.widget<DaywellCard>(
+          find.byKey(
+            const ValueKey<String>('daily_rhythm_dashboard_summary_card'),
+          ),
+        );
+        expect(card.onTap, isNull);
+
+        await tester.tap(find.text('Refresh failed temporarily.'));
+        await tester.pumpAndSettle();
+        expect(openCount, 0);
+        expect(retryCount, 0);
+
+        await tester.tap(find.widgetWithText(TextButton, 'Retry'));
+        await tester.pumpAndSettle();
+        expect(retryCount, 1);
+        expect(openCount, 0);
+
+        await tester.tap(find.text('Daily Rhythm'));
+        await tester.pumpAndSettle();
+        expect(openCount, 1);
+        expect(retryCount, 1);
+      },
+    );
+
+    testWidgets(
+      '17. Stage 4 — calendar detail uses info tone for provisional freeze and exact Faith count; More Faith matches undo wording',
+      (WidgetTester tester) async {
+        final fixedToday = CalendarDate(year: 2026, month: 11, day: 23);
+        EthiopiaClock.setClockForTesting(
+          () => DateTime.utc(2026, 11, 23, 6, 30),
+        );
+        final db = AppDatabase(NativeDatabase.memory());
+        await db.ensureInitialized();
+        final state = _DailyRhythmTestState(db: db);
+        addTearDown(() => _disposeHarness(tester, state, db));
+
+        final repo = DriftDailyRhythmRepository(db);
+        for (var i = 8; i >= 2; i -= 1) {
+          await repo.upsertDay(
+            _qualifyingDay(fixedToday.addDays(-i).toIsoString()),
+          );
+        }
+        await repo.upsertDay(
+          DailyRhythmDayEntity(
+            dateIso: fixedToday.toIsoString(),
+            bibleStudyDone: true,
+          ),
+        );
+        await state.loadAllControllers();
+
+        final summary = state.dailyRhythmController.state.summary;
+        final yesterdayInspection = DailyRhythmWorkflows.describeCalendarDay(
+          dateIso: fixedToday.addDays(-1).toIsoString(),
+          timelineSummary: summary,
+        );
+        final todayInspection = DailyRhythmWorkflows.describeCalendarDay(
+          dateIso: fixedToday.toIsoString(),
+          timelineSummary: summary,
+        );
+        expect(yesterdayInspection.isProvisionalFreeze, isTrue);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    DailyRhythmCalendarDetailCard(
+                      inspection: yesterdayInspection,
+                    ),
+                    DailyRhythmCalendarDetailCard(
+                      inspection: todayInspection,
+                    ),
+                    DailyFaithCheckInCard(
+                      dateIso: fixedToday.toIsoString(),
+                      record: DailyRhythmDayEntity(
+                        dateIso: fixedToday.toIsoString(),
+                        bibleStudyDone: true,
+                      ),
+                      isToday: true,
+                      onToggleBibleStudy: (_) {},
+                      onTogglePrayer: (_) {},
+                    ),
+                    DailyFaithCheckInCard(
+                      dateIso: fixedToday.addDays(-1).toIsoString(),
+                      record: DailyRhythmDayEntity(
+                        dateIso: fixedToday.addDays(-1).toIsoString(),
+                        bibleStudyDone: true,
+                      ),
+                      isToday: false,
+                      onToggleBibleStudy: (_) {},
+                      onTogglePrayer: (_) {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final banner = tester.widget<DaywellStatusBanner>(
+          find.byType(DaywellStatusBanner).first,
+        );
+        expect(banner.tone, DaywellStatusTone.info);
+        expect(find.text('1/2 incomplete'), findsOneWidget);
+        expect(find.text('Completed today · Tap to undo'), findsOneWidget);
+        expect(find.text('Completed today'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '18. Stage 4 — requirements section exposes cached-error Retry and scopes Finance saving spinner',
+      (WidgetTester tester) async {
+        EthiopiaClock.setClockForTesting(
+          () => DateTime.utc(2026, 11, 23, 6, 30),
+        );
+        final db = AppDatabase(NativeDatabase.memory());
+        await db.ensureInitialized();
+        final state = _DailyRhythmTestState(db: db);
+        addTearDown(() => _disposeHarness(tester, state, db));
+        await state.loadAllControllers();
+
+        final todayIso = state.dailyRhythmController.state.summary.todayIso;
+        final overview = DailyRhythmWorkflows.buildDashboardOverview(
+          timelineSummary: state.dailyRhythmController.state.summary,
+          taskSnapshot: DailyRhythmWorkflows.buildTaskReviewSnapshot(
+            tasks: state.tasksController.state.tasks,
+            planningEntries: state.tasksController.state.dailyPlanningEntries,
+            targetDateIso: todayIso,
+            todayIso: todayIso,
+          ),
+          financeSummary: DailyRhythmWorkflows.inspectFinanceDay(
+            entries: state.financeController.state.journalEntries,
+            classificationsByEntryId:
+                state.financeController.state.classificationsByEntryId,
+            targetDateIso: todayIso,
+            todayIso: todayIso,
+          ),
+        );
+
+        var retryCount = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: DailyRhythmRequirementsSection(
+                  overview: overview,
+                  isSaving: true,
+                  isFinanceSaving: false,
+                  errorMessage: 'Sync failed.',
+                  onRetry: () => retryCount += 1,
+                  onToggleBibleStudy: (_) {},
+                  onTogglePrayer: (_) {},
+                  onOpenTasksToday: () {},
+                  onConfirmFinanceClose: () {},
+                  onOpenFinance: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final financeBtnIdle = tester.widget<DaywellButton>(
+          find.byKey(
+            const ValueKey<String>('daily_rhythm_finance_close_button'),
+          ),
+        );
+        expect(financeBtnIdle.onPressed, isNull);
+        expect(financeBtnIdle.isLoading, isFalse);
+
+        final errorBanner = tester.widget<DaywellStatusBanner>(
+          find.byType(DaywellStatusBanner),
+        );
+        expect(errorBanner.liveRegion, isTrue);
+        expect(errorBanner.actionLabel, 'Retry');
+        await tester.tap(find.text('Retry'));
+        await tester.pumpAndSettle();
+        expect(retryCount, 1);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: DaywellTheme.light,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: DailyRhythmRequirementsSection(
+                  overview: overview,
+                  isSaving: true,
+                  isFinanceSaving: true,
+                  onToggleBibleStudy: (_) {},
+                  onTogglePrayer: (_) {},
+                  onOpenTasksToday: () {},
+                  onConfirmFinanceClose: () {},
+                  onOpenFinance: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final financeBtnBusy = tester.widget<DaywellButton>(
+          find.byKey(
+            const ValueKey<String>('daily_rhythm_finance_close_button'),
+          ),
+        );
+        expect(financeBtnBusy.onPressed, isNull);
+        expect(financeBtnBusy.isLoading, isTrue);
       },
     );
   });

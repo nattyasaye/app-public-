@@ -253,23 +253,29 @@ class DailyRhythmDashboardSummaryCard extends StatelessWidget {
       borderColor: semantic.separator.withValues(alpha: isDark ? 0.85 : 0.7),
       borderWidth: hairline,
       borderRadius: SharedDesignTokens.radiusLg,
-      onTap: onOpenDailyRhythm,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Semantics(
+            container: true,
             button: true,
             label: semanticSummary,
             excludeSemantics: true,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                SharedDesignTokens.spacingMd,
-                SharedDesignTokens.spacingCompact,
-                SharedDesignTokens.spacingMd,
-                SharedDesignTokens.spacingSm,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: onOpenDailyRhythm,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    SharedDesignTokens.spacingMd,
+                    SharedDesignTokens.spacingCompact,
+                    SharedDesignTokens.spacingMd,
+                    SharedDesignTokens.spacingSm,
+                  ),
+                  child: summaryBody,
+                ),
               ),
-              child: summaryBody,
             ),
           ),
           Divider(
